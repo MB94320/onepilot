@@ -19,7 +19,11 @@ function fixture(response:unknown=[record], range="50-50/51",status=206){
  const database=createClient("https://platform-fixture.example.invalid","public-fixture-key",{
   auth:{autoRefreshToken:false,persistSession:false,detectSessionInUrl:false},
   global:{fetch:async(input)=>{
-   requests.push(new URL(input instanceof Request?input.url:input.toString()));
+   const url=new URL(input instanceof Request?input.url:input.toString());
+   if(url.pathname.endsWith("/rpc/p6_admin_platform_organization_registry"))return Response.json({
+    code:"PGRST202",message:"Missing p6_admin_platform_organization_registry",
+   },{status:404});
+   requests.push(url);
    return Response.json(response,{status,headers:{"Content-Range":range}});
   }},
  }) as unknown as Parameters<typeof readAdminModel>[0];
@@ -108,4 +112,36 @@ test("an incompatible exact-reference receipt is treated as an unavailable sourc
  assert.ok(result.unavailable);
  assert.deepEqual(result.rows,[]);
  assert.equal(result.total,0);
+});
+
+test("the administrative registry calls the new RPC before legacy membership RLS, transmitting literal exact filters",async()=>{
+ const calls:unknown[]=[];
+ const database={
+  rpc:async(name:string,args:unknown)=>{
+   calls.push({name,args});
+   return {data:{scope:"platform",offset:0,limit:50,total:1,rows:[{...record,owner_user_id:"private"}]},error:null};
+  },
+  from:()=>{throw new Error("legacy RLS must not run when the RPC returns valid results");},
+ } as unknown as Parameters<typeof readAdminModel>[0];
+ const exact=parsePlatformOrganizationLookup(record.id,"reference");
+ const result=await readAdminModel(database,platform,"organizations",0,exact);
+ assert.deepEqual(result.rows,[{...record,organization:record.name}]);
+ assert.deepEqual(calls,[{name:"p6_admin_platform_organization_registry",args:{
+  p_offset:0,p_field:"reference",p_query:record.id,
+ }}]);
+});
+
+test("an active administrative RPC denial or wrong receipt must never fall back to another source",async()=>{
+ for(const receipt of [
+  {data:null,error:{code:"42501",message:"MFA_REQUIRED"}},
+  {data:null,error:{code:"PGRST202",message:"Another missing RPC"}},
+  {data:{scope:"tenant",offset:0,limit:50,total:1,rows:[record]},error:null},
+  {data:{scope:"platform",offset:0,limit:50,total:2,rows:[record]},error:null},
+  {data:{scope:"platform",offset:0,limit:50,total:1,rows:[{...record,id:"a1111111-1111-4111-8111-111111111112"}]},error:null},
+ ]){
+  const database={rpc:async()=>receipt,from:()=>{throw new Error("no fallback");}} as unknown as Parameters<typeof readAdminModel>[0];
+  const result=await readAdminModel(database,platform,"organizations",0,parsePlatformOrganizationLookup(record.id,"reference"));
+  assert.ok(result.unavailable);
+  assert.deepEqual(result.rows,[]);
+ }
 });

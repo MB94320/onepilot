@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { createClient } from "../../supabase/server";
 import type { AdminContext, AdminSection } from "../../admin/adminContext";
-import { literalOrganizationSearchPattern,type PlatformOrganizationLookup } from "../../admin/platformOrganizationLookup.ts";
+import { literalOrganizationSearchPattern,parsePlatformOrganizationRegistryPage,type PlatformOrganizationLookup } from "../../admin/platformOrganizationLookup.ts";
 import { parseAdminPlatformFeatureCatalogue,type AdminPlatformFeature } from "../../admin/adminPlatformFeatureCatalogue.ts";
 import { parseAdminPlatformAuditPage } from "../../admin/adminPlatformAudit.ts";
 import { adminInvitationOpenWindow } from "../../admin/adminInvitationGovernance.ts";
@@ -58,6 +58,25 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
  if(context.scope === "tenant" && ["organizations","plans","integrations"].includes(section))throw new Error("ROLE_DENIED");
  const pageSize=50;
  const base={scope:context.scope,activeTenantId:context.activeTenantId,total:0,pageSize,page,limited:false,unavailable:null as string|null,commercial:null as CommercialCatalogue|null,commercialState:'UNAVAILABLE' as 'PREPARED'|'LIVE'|'UNAVAILABLE',priceGuarantees:[] as AdminRow[],commercialEligibilities:[] as AdminRow[],commercialDiscounts:[] as AdminRow[],licenseRows:[] as AdminRow[],platformFeatures:null as AdminPlatformFeature[]|null};
+ if(section==="organizations"){
+  const lookup=organizationLookup??{state:"none"};
+  if(lookup.state==="invalid")return {...base,rows:[] as AdminRow[]};
+  const offset=page*pageSize;
+  const unavailable={...base,rows:[] as AdminRow[],unavailable:"La lecture du registre des entreprises est indisponible."};
+  if(!Number.isSafeInteger(offset)||offset<0||offset>100000)return unavailable;
+  const filter=lookup.state==="search"?lookup:null;
+  const receipt=await db.rpc("p6_admin_platform_organization_registry" as never,{
+   p_offset:offset,p_field:filter?.field??null,p_query:filter?.value??null,
+  } as never);
+  if(!receipt.error){
+   const projection=parsePlatformOrganizationRegistryPage(receipt.data,offset,lookup);
+   if(!projection)return unavailable;
+   const rows:AdminRow[]=projection.rows;
+   return {...base,rows,total:projection.total,limited:projection.total>pageSize};
+  }
+  // Existing versions and the SQL rollback can still read via the original membership RLS.
+  if(receipt.error.code!=="PGRST202"||!receipt.error.message.includes("p6_admin_platform_organization_registry"))return unavailable;
+ }
  if(section==="organizations"&&organizationLookup&&organizationLookup.state!=="none"){
   if(organizationLookup.state==="invalid")return {...base,rows:[] as AdminRow[]};
   const start=page*pageSize,end=start+pageSize-1;

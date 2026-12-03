@@ -16,6 +16,10 @@ test('the platform register reads the supported organization fields within the r
   const platform = resolveAdminContext({scope: 'platform', founder: true, actorId: 'synthetic-admin', tenant: null, membership: null, entitled: true, entitlements: []});
   const tenant = resolveAdminContext({scope: 'tenant', founder: true, actorId: 'synthetic-admin', tenant: {id: organization.id, name: organization.name, reference: organization.slug}, membership: null, entitled: true, entitlements: []});
   const db = {
+    async rpc(name: string) {
+      assert.equal(name, 'p6_admin_platform_organization_registry');
+      return {data: null, error: {code: 'PGRST202', message: 'Missing p6_admin_platform_organization_registry'}};
+    },
     from(table: string) {
       assert.equal(table, 'organizations');
       return {select(fields: string, options?: {count: string}) {
