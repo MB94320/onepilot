@@ -1,4 +1,4 @@
-param([switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$PlatformAuditCoverage)
+param([switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$PlatformAuditCoverage)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -6,6 +6,7 @@ $stage=Join-Path ([IO.Path]::GetTempPath()) ('p6-admin-delegation-'+[guid]::NewG
 $container='p6one-admin-delegation-'+[guid]::NewGuid().ToString('N')
 $utf=[System.Text.UTF8Encoding]::new($false)
 $started=$false
+$PlanningReadContext=$PlanningReadContext -or $ExternalPlanning
 $LicenceLifecycle=$LicenceLifecycle -or $PlatformAuditCoverage
 $LicenceCapacity=$LicenceCapacity -or $LicenceLifecycle
 $LicenceWindow=$LicenceWindow -or $LicenceCapacity -or $Multirole
@@ -66,8 +67,20 @@ try {
       'admin-platform-audit-role-licence-coverage.test.pg.sql')
   }
   if($Multirole){$sqlFiles+=@('admin-adm20-multirole.test.pg.sql')}
+  if($ExternalPlanning){
+    $sqlFiles+=@('admin-planning-external-read.sql','admin-planning-external-read-rollback.sql',
+      'admin-planning-external-read.test.pg.sql')
+  }
   foreach($file in $sqlFiles){
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
+  }
+  if($ExternalPlanning){
+    $planningFixture=Join-Path $stage 'admin-planning-read-context.test.pg.sql'
+    $planningSql=[IO.File]::ReadAllText($planningFixture)
+    $planningAnchor='\ir admin-planning-read-context-rollback.sql'
+    if(!$planningSql.Contains($planningAnchor)){throw 'Missing WBS context rollback'}
+    [IO.File]::WriteAllText($planningFixture,$planningSql.Replace($planningAnchor,
+      ('\ir admin-planning-external-read.test.pg.sql' + [char]10 + $planningAnchor)),$utf)
   }
   if($LicenceWindow){
     $roleFixture=Join-Path $stage 'admin-additional-project-role-assignments.test.pg.sql'
