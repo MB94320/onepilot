@@ -515,7 +515,7 @@ Les identifiants A-01 à A-09 du Lot A désignent déjà les exigences IA. Les e
 | ID | Exigence / source V5.4 | Priorité | Implémentation et intégration | Migration | Déploiement / recette | Statut | Preuve, écart et suite |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | ADM-01 | Founder complet sur tenants autorisés (A1) | P0 | Résolveur canonique actif | 20261203042519 active | QA, écritures BL ASTERIA et lecture registres trois tenants | PARTIAL | Preuves V5.2. Qualifier les autres actions et domaines, avec isolation X-01. |
-| ADM-02 | Super Admin, organisations, comptes, statuts et rattachements (A2) | P0 | Recherche serveur ; création d’entreprise synthétique intégrée au commit 652d8ef89d27173e4872cbafa533014397a287e2 | SQL de création en revue | NEXA par nom avec F5 et ORION par identifiant sur QA | PARTIAL | Activer le candidat, tester la création et raccorder l’audit visible et la licence. |
+| ADM-02 | Super Admin, organisations, comptes, statuts et rattachements (A2) | P0 | Formulaire synthétique et premier propriétaire | 20261203124007 / 4FzQLaCBkRhKhr-ev2I3S | Session Founder, POST RPC 404, aucune création | PARTIAL | Nommer les paramètres publics, activer la correction et recetter création, propriétaire, licence et audit. |
 | ADM-03 | Configuration, catalogue, audits et intégrations plateforme (A2) | P1 | Catalogue et Audit plateforme intégrés | 20261203092528 et 20261203110806 actives | Chrome Founder, Audit 27 événements, page 2 vérifiée | PARTIAL | Compléter commandes de configuration, intégrations et couverture des actions. |
 | ADM-04 | Création, invitation et rattachement tenant (A3) | P0 | Préparation et annulation raccordées ; affichage et copie de sa référence Auth | mnIsaFF4_6NRTp34U6tKH | Référence exacte et copie vérifiées sous ASTERIA writer AAL2 | PARTIAL | Qualifier le parcours complet d’invitation, vérification et activation. |
 | ADM-05 | Suspension, réactivation, prolongation, révocation, archivage tenant (A3) | P0 | Suspension, réactivation et pagination historique | 20261202214815, 20261203100153 et 20261203110809 actives | Lecture ciblée et RLS vérifiées | PARTIAL | Recette des mutations, pagination réelle, recalcul des droits et cycle étendu. |
@@ -536,7 +536,7 @@ Les identifiants A-01 à A-09 du Lot A désignent déjà les exigences IA. Les e
 | ADM-20 | Recette multirôle projets, contributeur, externe (A15 cas 5–8) | P0 | Harnais Playwright et coffre synthétique AAL2 réutilisables | mnIsaFF4_6NRTp34U6tKH | Administrateur et contributeur positifs après F5, refus Externe et intertenant | PARTIAL | Distinguer et démontrer les parcours positifs de Directeur et Chef de projet. |
 | ADM-21 | Recette délégations, expiration, sécurité et licences (A15 cas 9–12) | P0 | Couverture ciblée isolée et refus intertenant BL | Dépend des candidats A | Cas intégrés à faire | PARTIAL | Tests positifs, négatifs, confidentialité, anti-autoélévation, expiration et révocation. |
 | ADM-22 | Golden, aides, FR/EN, thèmes et responsive (A16) | P1 | Golden préservé, nouvelles surfaces à contrôler | Sans DDL dédié | Recette visuelle incomplète | PARTIAL | Référencer X-03, tester tableaux et formulaires sur le build servi. |
-| X-04 | Livraison A, migrations, rollback et preuves (A17–A20) | P0 | Build Administration V7 déployé | mnIsaFF4_6NRTp34U6tKH / rollback oZvLL-F1U4SvdU9QAXbIj | Santé OVHcloud, recettes QA sous Founder et AAL2 synthétique | PARTIAL | Achever les fonctions obligatoires et leurs recettes. |
+| X-04 | Livraison A, migrations, rollback et preuves (A17–A20) | P0 | Build Administration déployé | 4FzQLaCBkRhKhr-ev2I3S / rollback mnIsaFF4_6NRTp34U6tKH | HTTPS 200 et tentative Founder sur le parcours entreprise | PARTIAL | Rectifier le contrat RPC puis recetter les opérations métier. |
 
 - **X-04, bascule V5.3** — Commit 451f5087f9513658ba5aa1af41e3ed491256e87c, build actif H43pgP8ILNBFundHwANGM, manifeste HTTPS 200 et rollback 0bDGGW8O5Qt9l2HdVxApS. Registre de livraison vérifié sur l’hôte. Aucun nouveau DDL exécuté. Recette des commandes A ouverte.
 
@@ -697,5 +697,19 @@ Bilan A1 0/5, A2 0/3, A3 0/6, A4 0/4, A5 0/4, X-04 0/1. Total 23, 0 PASS, 22 PAR
 - **ADM-09 / ADM-12** — Migration DEMO `20261203121308` active. Les deux politiques DELETE exigent WRITE et ADMIN sur le même projet. Les trois colonnes d’édition des dépendances restent modifiables. Le contrôle canonique rejette atomiquement un retrait de lien sans droit suffisant.
 - **ADM-02** — Création d’une entreprise synthétique et de l’adhésion de son premier propriétaire, formulaire et commande préparés au commit 652d8ef89d27173e4872cbafa533014397a287e2. Candidat `admin-platform-organization-create.sql` SHA-256 `79ff351bf5a3dddd7f52919fcc2c522b23a8bbe0843fba61a2df33dd8479c43e`, rollback `fe272258162045493b0824e8a771cc3c572cd6c695244c305e31986346d05bab`. PostgreSQL isolé et préconditions DEMO concordants. Activation technique et recette restent ouvertes. Le rollback conserve les entreprises créées. Licence du nouveau tenant et exposition de son événement dans le registre Audit restent à raccorder.
 - **X-04** — OVHcloud QA sert mnIsaFF4_6NRTp34U6tKH, application f69d85788da5b19cc2a279ace2081baab9a235a5, archive SHA-256 2d96c39e258b62f0176a5b690bed9f607514b416fb6a019352a1ff39a96626fc. Build précédent oZvLL-F1U4SvdU9QAXbIj conservé comme rollback. Le lot ultérieur de preuve des rôles et de création d’entreprise est poussé et attend son propre déploiement.
+
+Bilan V7.0 – 1 PASS, 22 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23.
+
+### V7.0 — Création d’entreprise sur QA
+
+- **ADM-02 · PARTIAL** — Le formulaire est déployé. La migration 20261203124007 est active sur DEMO. Sous Founder, le formulaire renseigné a envoyé la demande. Supabase a répondu 404 sur la RPC, dont les cinq paramètres publics étaient anonymes alors que le SDK envoie des noms. L’absence de l’entreprise et de son adhésion a été confirmée après l’essai. La correction conserve l’implémentation, la session AAL2, le contrôle d’autorité et les ACL.
+
+- **ADM-03 / ADM-18 · PARTIAL** — Audit de la création et cycle des licences manuelles des sociétés synthétiques qualifiés sur PostgreSQL isolé. Candidats et rollbacks 47fbe89db5f71b579462d679c9a038fb1d9a3165 à contre-expertiser. Le cycle entreprise → propriétaire → licence reste à recetter sur DEMO.
+
+- **ADM-09 / ADM-11 / ADM-12 · PARTIAL** — Le droit d’approbation Projets est proposé par le catalogue canonique pour un objet projet précis. Qualification isolée de la durée, du périmètre et de l’autorité du délégant. À contre-expertiser puis à recetter dans un workflow Projet réel.
+
+- **ADM-16 · PARTIAL** — Sous ORION propriétaire AAL2, le registre Accès et partage renvoie 200 sur le bon tenant avec zéro ligne et 403 sur ASTERIA. Le cas avec lignes et le droit délégué isolé restent à qualifier.
+
+- **X-04 · PARTIAL** — OVHcloud QA sert 4FzQLaCBkRhKhr-ev2I3S au commit 652d8ef89d27173e4872cbafa533014397a287e2 par HTTPS, manifeste HTTP 200. Archive SHA-256 c57c7a663758fa3adcbd338dd34fb444270877e30d3925a27ce8d7304d73b45a. Rollback applicatif mnIsaFF4_6NRTp34U6tKH.
 
 Bilan V7.0 – 1 PASS, 22 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23.
