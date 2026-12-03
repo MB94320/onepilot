@@ -10,6 +10,7 @@ export type AdminProductOptions = {
  modules:Array<{key:string;label:string}>;
  projects:Array<{id:string;organization_id:string;name:string}>;
  grants:Array<{id:string;organization_id:string;user_id:string;scope_id:string|null;effect:string;starts_at:string|null;ends_at:string|null;revoked_at:string|null}>;
+ auditDelegations?: Array<{id:string;user_id:string;ends_at:string|null}>;
  accounts:Array<{id:string;full_name:string;email:string;memberships:Array<{organization_id:string;organization:string;role:string;status:string;module_keys:string[]}>}>;
 };
 type ReadDb = Awaited<ReturnType<typeof createClient>>;
@@ -93,12 +94,23 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
   const payload=people.data as unknown as {rows?:AdminRow[]}|null;
   const accountRows=payload?.rows ?? [];
   assertTenantProjection(context,accountRows);
+
+  let auditDelegations: AdminProductOptions['auditDelegations'];
+  if(context.scope==="tenant" && context.canManageAuditDelegations && accountRows.length>0){
+
+   const scoped=await db.rpc("p6_admin_audit_delegation_management" as never,{
+     p_tenant:context.activeTenantId,p_recipients:accountRows.map(row=>row.id),
+   } as never);
+   const payload=scoped.data as unknown as {organization_id?:string;rows?:AdminProductOptions['auditDelegations']}|null;
+   if(!scoped.error && payload?.organization_id===context.activeTenantId && Array.isArray(payload?.rows)) auditDelegations=payload.rows;
+  }
   const enabledModules=context.scope === "tenant" ? new Set(context.entitlements.filter(key=>key.startsWith("module.")).map(key=>key.slice(7))) : null;
   return {
    organizations:orgs.map(org=>({id:org.id,name:org.name})),
    modules:(modulesResult.data ?? []).filter(module=>!enabledModules || enabledModules.has(module.module_key)).map(module=>({key:module.module_key,label:module.fr_label})),
    projects:(projectsResult.data ?? []) as Array<{id:string;organization_id:string;name:string}>,
    grants:(grantsResult.data ?? []) as AdminProductOptions['grants'],
+   auditDelegations,
    accounts:accountRows.map(row=>({id:row.id,full_name:String(row.full_name ?? "Non renseigné"),email:String(row.email ?? "Non renseigné"),memberships:(row.memberships as AdminProductOptions["accounts"][number]["memberships"]|undefined) ?? []})),
   };
  };

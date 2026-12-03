@@ -35,6 +35,8 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
  const router=useRouter();
  const english=useP6SelectorLanguage()==="EN";
  const roleLabel=english?"Change primary role":"Modifier le rôle principal";
+ const grantAuditLabel=english?"Delegate audit access":"Déléguer la lecture de l’audit";
+ const revokeAuditLabel=english?"Revoke audit access":"Révoquer la lecture de l’audit";
  const memberships=((row.memberships as Membership[]|undefined) ?? []).filter(m=>context.scope === "platform" || m.organization_id===context.activeTenantId);
  const eligible=memberships.filter(m=>context.authoritySource!=="tenant_admin" || !["owner","tenant_owner","admin","tenant_admin"].includes(m.role));
  const [operation,setOperation]=useState<Operation>(null);
@@ -49,26 +51,39 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
  const [effect,setEffect]=useState("deny");
  const [requestType,setRequestType]=useState("rectification");
  const [targetId,setTargetId]=useState(row.id);
+ const [auditEndsAt,setAuditEndsAt]=useState("");
+ const auditRules=options.auditDelegations?.filter(grant=>grant.user_id===row.id)??[];
+ const auditAvailable=context.scope==="tenant"&&context.canManageAuditDelegations===true&&options.auditDelegations!==undefined;
  const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState("");const [success,setSuccess]=useState("");
  const actorProtected=row.id===context.actorId || String(row.role).includes("Platform Superadmin") || !eligible.length;
  const availableModules=options.modules;
  const lifecycleOnly=context.membershipLifecycleActions!==undefined;
  function begin(next:AdminCommand,target=row.id){
   const first=eligible[0];setTenantId(first?.organization_id ?? "");setModules(first?.module_keys ?? []);setProjectId(options.projects.find(p=>p.organization_id===first?.organization_id)?.id ?? "");setRole(["admin","manager","member"].includes(first?.role ?? "") ? first!.role : "member");
-  setFullName(String(row.full_name ?? ""));setEffect("deny");setRequestType("rectification");setTargetId(target);setReason("");setError("");setSuccess("");setOperation(next);
+  setFullName(String(row.full_name ?? ""));setEffect("deny");setRequestType("rectification");setTargetId(target);setAuditEndsAt("");setReason("");setError("");setSuccess("");setOperation(next);
  }
  function changeTenant(value:string){const next=eligible.find(item=>item.organization_id===value);setTenantId(value);setModules(next?.module_keys ?? []);setProjectId(options.projects.find(p=>p.organization_id===value)?.id ?? "");setRole(["admin","manager","member"].includes(next?.role ?? "") ? next!.role : "member");if(operation==="suspend_membership"||operation==="reactivate_membership")setOperation(next?.status==="suspended"?"reactivate_membership":"suspend_membership");}
  async function submit(){
   if(!operation || !tenantId || !reasonValid(reason) || loading)return;
-  const payload:Record<string,unknown>=operation==="modify_profile"?{full_name:fullName.trim()}:operation==="set_membership_role"?{role}:operation==="set_membership_modules"?{module_keys:modules}:operation==="create_project_grant"?{project_id:projectId,effect}:operation==="create_privacy_request"?{request_type:requestType}:{};
+  const payload:Record<string,unknown>=operation==="modify_profile"?{full_name:fullName.trim()}:operation==="set_membership_role"?{role}:operation==="set_membership_modules"?{module_keys:modules}:operation==="create_project_grant"?{project_id:projectId,effect}:operation==="create_privacy_request"?{request_type:requestType}:operation==="create_audit_delegation"&&auditEndsAt?{ends_at:new Date(auditEndsAt).toISOString()}:{};
   setLoading(true);setError("");
-  try{await runCommand(context,{action:operation,targetId,tenantId,reason,payload});setSuccess("Action enregistrée, auditée et confirmée par seconde lecture.");setOperation(null);router.refresh();}
-  catch(cause){setError(cause instanceof Error ? cause.message : "Le service est indisponible.");}
+try{
+   await runCommand(context,{action:operation,targetId,tenantId,reason,payload});
+   setSuccess(english?"Action saved, audited and verified.":"Action enregistrée, auditée et confirmée par seconde lecture.");
+   setOperation(null);router.refresh();
+  }catch(cause){
+   const audit=operation==="create_audit_delegation"||operation==="revoke_audit_delegation";
+   if(audit&&english&&cause instanceof AdminCommandError){
+    const labels:Record<string,string>={MFA_REQUIRED:"Two-step verification is required.",TENANT_DENIED:"This account is outside the authorized organization.",ROLE_DENIED:"Your role does not allow this action.",ADMIN_CUTOVER_REQUIRED:"Audit delegation is unavailable.",CONFLICT:"A rule already exists or conflicts with this delegation.",MUTATION_VERIFICATION_PENDING:"The action was recorded but could not be verified. Reload before retrying."};
+    setError(labels[String(cause.code)]??"The audit delegation action could not be completed.");
+   }else setError(cause instanceof Error ? cause.message : "Le service est indisponible.");
+  }
   finally{setLoading(false);}
  }
  if(actorProtected)return <P6ActionMenu label={String(row.full_name ?? "utilisateur")} onView={onView}/>;
- const title=operation==="modify_profile"?"Modifier l’identité":operation==="set_membership_role"?roleLabel:operation==="suspend_membership"?"Suspendre l’appartenance":operation==="reactivate_membership"?"Réactiver l’appartenance":operation==="set_membership_modules"?"Gérer les modules":operation==="create_project_grant"?"Créer un accès projet":operation==="revoke_project_grant"?"Révoquer l’accès projet":operation==="create_privacy_request"?"Créer une demande de confidentialité":"Action administrateur";
- const valid=reasonValid(reason) && Boolean(tenantId) && (operation!=="modify_profile" || fullName.trim().length>=2) && (operation!=="create_project_grant" || Boolean(projectId)) &&
+ const title=operation==="create_audit_delegation"?grantAuditLabel:operation==="revoke_audit_delegation"?revokeAuditLabel:operation==="modify_profile"?"Modifier l’identité":operation==="set_membership_role"?roleLabel:operation==="suspend_membership"?"Suspendre l’appartenance":operation==="reactivate_membership"?"Réactiver l’appartenance":operation==="set_membership_modules"?"Gérer les modules":operation==="create_project_grant"?"Créer un accès projet":operation==="revoke_project_grant"?"Révoquer l’accès projet":operation==="create_privacy_request"?"Créer une demande de confidentialité":"Action administrateur";
+ const auditOperation=operation==="create_audit_delegation"||operation==="revoke_audit_delegation";
+ const valid=reasonValid(reason) && (!auditOperation || (reason.trim().length>=8 && (!auditEndsAt||Number.isFinite(Date.parse(auditEndsAt))))) && Boolean(tenantId) && (operation!=="modify_profile" || fullName.trim().length>=2) && (operation!=="create_project_grant" || Boolean(projectId)) &&
   (operation!=="set_membership_role" || !lifecycleOnly || role!==membership?.role);
  const lifecycle=membership?.status==="suspended"?"reactivate_membership":"suspend_membership";
  const lifecycleAction={label:lifecycle==="reactivate_membership"?"Réactiver l’appartenance":"Suspendre l’appartenance",icon:lifecycle==="reactivate_membership"?RotateCcw:PauseCircle,onSelect:()=>begin(lifecycle),tone:lifecycle==="reactivate_membership"?"emerald" as const:"amber" as const};
@@ -76,7 +91,7 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
   !["owner","tenant_owner","admin","tenant_admin"].includes(membership.role) &&
   context.membershipLifecycleActions?.includes(lifecycle));
  const roleAction={label:roleLabel,icon:ShieldCheck,onSelect:()=>begin("set_membership_role"),tone:"emerald" as const};
- const menuItems=lifecycleOnly ? [
+ const baseMenuItems=lifecycleOnly ? [
   ...(adminCanOfferMembershipRoleChange(context,membership)?[roleAction]:[]),
   ...(lifecycleEligible?[lifecycleAction]:[]),
  ] : [
@@ -88,10 +103,16 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
   {label:"Créer une demande de confidentialité",icon:LockKeyhole,onSelect:()=>begin("create_privacy_request")},
   ...grants.map(grant=>({label:`Révoquer accès ${grant.effect==="deny"?"refusé":"accordé"}`,icon:KeyRound,onSelect:()=>begin("revoke_project_grant",grant.id),tone:"rose" as const})),
  ];
+
+ const menuItems=[...baseMenuItems,...(auditAvailable?[
+  ...(auditRules.length===0&&membership?.status==="active"&&["manager","member","user"].includes(membership.role)
+    ?[{label:grantAuditLabel,icon:KeyRound,onSelect:()=>begin("create_audit_delegation"),tone:"sky" as const}]:[]),
+  ...auditRules.map(grant=>({label:revokeAuditLabel,icon:KeyRound,onSelect:()=>begin("revoke_audit_delegation",grant.id),tone:"rose" as const})),
+ ]:[])];
  return <div className="flex items-center gap-1" data-admin-product-actions="user">
   <P6ActionMenu label={String(row.full_name ?? "utilisateur")} onView={onView} extraItems={menuItems}/>
   {success && <span role="status" className="text-xs text-emerald-700 dark:text-emerald-300">{success}</span>}
-  <P6Modal title={title} open={Boolean(operation)} onClose={()=>setOperation(null)} destructive={["suspend_membership","revoke_project_grant"].includes(String(operation))} loading={loading} onConfirm={valid?submit:undefined}>
+  <P6Modal title={title} open={Boolean(operation)} onClose={()=>setOperation(null)} destructive={["suspend_membership","revoke_project_grant","revoke_audit_delegation"].includes(String(operation))} loading={loading} onConfirm={valid?submit:undefined}>
    <p className="text-sm">Compte : {String(row.full_name)}. Toute action est bornée au tenant sélectionné et nécessite un motif.</p>
    <label className="block text-sm">Organisation<select className={goldenInputClassName} value={tenantId} disabled={loading || context.scope==="tenant"} onChange={event=>changeTenant(event.target.value)}>{eligible.map(item=><option key={item.organization_id} value={item.organization_id}>{item.organization}</option>)}</select></label>
    {operation==="modify_profile" && <label className="block text-sm">Nom affiché<input className={goldenInputClassName} value={fullName} maxLength={160} onChange={event=>setFullName(event.target.value)}/></label>}
@@ -99,6 +120,8 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
    {operation==="set_membership_modules" && <fieldset className="space-y-2"><legend className="text-sm font-semibold">Modules autorisés par le plan</legend>{availableModules.map(module=><label key={module.key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={modules.includes(module.key)} onChange={event=>setModules(current=>event.target.checked?[...new Set([...current,module.key])]:current.filter(key=>key!==module.key))}/>{module.label}</label>)}</fieldset>}
    {operation==="create_project_grant" && <><label className="block text-sm">Projet<select className={goldenInputClassName} value={projectId} onChange={event=>setProjectId(event.target.value)}>{options.projects.filter(project=>project.organization_id===tenantId).map(project=><option key={project.id} value={project.id}>{project.name}</option>)}</select></label><label className="block text-sm">Effet<select className={goldenInputClassName} value={effect} onChange={event=>setEffect(event.target.value)}><option value="deny">Refuser explicitement</option><option value="allow">Autoriser explicitement</option></select></label></>}
    {operation==="create_privacy_request" && <label className="block text-sm">Type de demande<select className={goldenInputClassName} value={requestType} onChange={event=>setRequestType(event.target.value)}><option value="export">Export des données</option><option value="rectification">Rectification</option><option value="erasure">Effacement à instruire</option><option value="anonymization">Anonymisation à instruire</option></select></label>}
+   {auditOperation&&<p className="text-sm">{english?"Read-only access to this organization’s delegated audit log.":"Lecture seule du journal d’audit délégué de cette organisation."}</p>}
+   {operation==="create_audit_delegation"&&<label className="block text-sm">{english?"Expiry (optional)":"Expiration (facultative)"}<input type="datetime-local" value={auditEndsAt} onChange={event=>setAuditEndsAt(event.target.value)} className={goldenInputClassName}/></label>}
    <P6ReasonField value={reason} onChange={setReason} disabled={loading}/>
    {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
   </P6Modal>

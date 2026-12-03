@@ -122,3 +122,16 @@ test("role action follows live capabilities and rejects inactive or protected ta
  assert.equal(adminCanOfferMembershipRoleChange(enabled,member),false);
  assert.equal(adminCanOfferMembershipRoleChange({...owner,membershipLifecycleActions:enabled.membershipLifecycleActions},member),true);
 });
+test("Audit delegation commands remain tenant-only and cannot accept caller-supplied scope",()=>{
+ const tenant="a5700000-0000-4000-8000-000000000001";
+ const target="b6300000-0000-4000-8000-000000000004";
+ const context=resolveAdminContext({...base,tenant:{...base.tenant,id:tenant},membership:{...member,organization_id:tenant}});
+ const baseCommand={action:"create_audit_delegation",targetId:target.toUpperCase(),reason:"Validation documentée"};
+ assert.equal(parseAdminCommand(context,{...baseCommand,payload:{ends_at:"2027-01-01T10:00:00Z"}}).targetId,target);
+ assert.throws(()=>parseAdminCommand(context,{...baseCommand,payload:{scope:"tenant"}}),/VALIDATION_ERROR/);
+ assert.throws(()=>parseAdminCommand(context,{...baseCommand,payload:{ends_at:"2027-01-01"}}),/VALIDATION_ERROR/);
+ assert.throws(()=>parseAdminCommand(context,{...baseCommand,tenantId:target}),/TENANT_DENIED/);
+ const global=resolveAdminContext({...base,scope:"platform",tenant:null,founder:true});
+ assert.throws(()=>parseAdminCommand(global,{...baseCommand,tenantId:tenant}),/ROLE_DENIED/);
+ assert.throws(()=>parseAdminCommand(context,{...baseCommand,action:"revoke_audit_delegation",payload:{ends_at:"2027-01-01T10:00:00Z"}}),/VALIDATION_ERROR/);
+});

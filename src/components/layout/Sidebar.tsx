@@ -58,6 +58,7 @@ export default function Sidebar({simulation,isOpen,onToggle,mobileOpen,onMobileC
  {!orgId&&canOpenPlatform&&link(copy.sidebar.goldenCatalogue,'/internal/p6-golden',Palette,path.startsWith('/internal/p6-golden'))}
  </nav><nav data-p6-sidebar-utilities aria-label={copy.sidebar.userSpace} className="shrink-0 space-y-0.5 border-t border-slate-200 px-3 py-1.5 dark:border-slate-800">
  {adminTarget&&link(copy.sidebar.administration,adminTarget==='tenant'?`${base}/admin`:'/platform/admin',ShieldCheck,adminTarget==='tenant'?relative.startsWith('/admin'):path.startsWith('/platform/admin'),adminTarget==='tenant'?copy.sidebar.organizationAdministration:copy.sidebar.platformAdministration,true)}
+ {!adminTarget&&orgId&&!simulation?.active&&context.canReadDelegatedAdminAudit&&link(language==="EN"?"Audit log":"Journal d’audit",base+"/admin/audit",ShieldCheck,relative==="/admin/audit",undefined,true)}
  {link(copy.sidebar.help,orgId?`${base}/help`:'/help',LifeBuoy,relative==='/help',copy.sidebar.help,true)}{link(copy.sidebar.profile,'/profile',UserRound,path==='/profile',copy.sidebar.profile,true)}
  </nav></aside></>;
 }

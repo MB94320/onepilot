@@ -16,6 +16,7 @@ export type AdminContext = Readonly<{
   entitlements: readonly string[];
   entitlementPlanVersionId: string | null;
   membershipLifecycleActions?: readonly AdminMembershipLifecycleAction[];
+  canManageAuditDelegations?: boolean;
 }>;
 export function adminMembershipLifecycleActions(value: unknown, authority: AdminContext["authoritySource"]): AdminMembershipLifecycleAction[] {
   if (!value || typeof value !== "object" || !("authority" in value) || value.authority !== authority ||

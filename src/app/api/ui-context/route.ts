@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { UiContextUnavailable } from "@/lib/server/auth/uiContextErrors";
 import { pilotageRegistryAccess } from "@/lib/server/authorization/pilotageRegistryAccess";
 import { getUiContext } from "@/lib/server/auth/uiContext";
+import { getDelegatedAuditCapability } from "@/lib/server/admin/delegatedAudit";
 import { canOpenPrivateDemo, privateDemoForHost } from "@/lib/server/auth/privateDemo";
 
 export async function GET(request: Request) {
@@ -14,7 +15,8 @@ export async function GET(request: Request) {
       organizationId: tenant.id,
       hasPilotageRead: context.allowedModules.includes("pilotage"),
     }) : null;
-    const payload = context ? { ...context, canAccessPilotageRegistry: registryAccess === "standard" || registryAccess === "delegated", canOpenDemo: canOpenPrivateDemo(deployment, context) } : { error: 'FORBIDDEN' };
+    const canReadDelegatedAdminAudit = Boolean(tenant && context && !context.canAdmin && (await getDelegatedAuditCapability(tenant.id)).canRead);
+    const payload = context ? { ...context, canAccessPilotageRegistry: registryAccess === "standard" || registryAccess === "delegated", canReadDelegatedAdminAudit, canOpenDemo: canOpenPrivateDemo(deployment, context) } : { error: 'FORBIDDEN' };
     return NextResponse.json(payload, { status: context ? 200 : 401, headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     if (error instanceof Error && error.message === "TENANT_DENIED") {

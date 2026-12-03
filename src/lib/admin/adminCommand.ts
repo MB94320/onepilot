@@ -4,7 +4,7 @@ export const ADMIN_COMMANDS=[
  "suspend_membership","reactivate_membership","set_membership_role","change_plan",
  "modify_profile","set_membership_modules","create_project_grant","revoke_project_grant",
  "create_invitation","cancel_invitation","attach_resource","detach_resource",
- "create_privacy_request","cancel_privacy_request",
+ "create_privacy_request","cancel_privacy_request","create_audit_delegation","revoke_audit_delegation",
 ] as const;
 export type AdminCommand=(typeof ADMIN_COMMANDS)[number];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -25,7 +25,7 @@ export function parseAdminCommand(context:AdminContext,input:unknown) {
   modify_profile:["full_name"],set_membership_modules:["module_keys"],create_project_grant:["project_id","effect"],revoke_project_grant:[],
   create_invitation:["email","first_name","last_name","role","module_keys"],cancel_invitation:[],
   attach_resource:["user_id","expected_email","confirmed"],detach_resource:["user_id","confirmed"],
-  create_privacy_request:["request_type"],cancel_privacy_request:[],
+  create_privacy_request:["request_type"],cancel_privacy_request:[],create_audit_delegation:["ends_at"],revoke_audit_delegation:[],
  };
  if(Object.keys(patch).some(key=>!keys[action].includes(key)))throw new Error("VALIDATION_ERROR");
  if(action === "set_membership_role" && !["admin","manager","member"].includes(String(patch.role)))throw new Error("ROLE_DENIED");
@@ -37,5 +37,13 @@ export function parseAdminCommand(context:AdminContext,input:unknown) {
  if(["attach_resource","detach_resource"].includes(action) && (typeof patch.user_id!=="string" || !uuid.test(patch.user_id) || patch.confirmed!==true))throw new Error("VALIDATION_ERROR");
  if(action === "attach_resource" && (typeof patch.expected_email!=="string" || !/^\S+@\S+\.\S+$/.test(patch.expected_email)))throw new Error("VALIDATION_ERROR");
  if(action === "create_privacy_request" && !["export","rectification","erasure","anonymization"].includes(String(patch.request_type)))throw new Error("VALIDATION_ERROR");
+
+ if(action === "create_audit_delegation" || action === "revoke_audit_delegation"){
+  if(context.scope!=="tenant" || context.authoritySource==="platform_superadmin")throw new Error("ROLE_DENIED");
+  if(body.reason.trim().length<8 || (patch.ends_at!==undefined && patch.ends_at!==null &&
+     (typeof patch.ends_at!=="string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(?:Z|[+-][0-9]{2}:[0-9]{2})$/i.test(patch.ends_at) ||
+       !Number.isFinite(Date.parse(patch.ends_at)))))throw new Error("VALIDATION_ERROR");
+  return {action,targetId:body.targetId.toLowerCase(),tenantId,reason:body.reason.trim(),payload:patch};
+ }
  return {action,targetId:body.targetId,tenantId,reason:body.reason.trim(),payload:patch};
 }

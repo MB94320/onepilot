@@ -76,6 +76,36 @@ export async function handleAdminCommand(request:Request,scope:AdminScope,refere
  try{
    const context=await getAdminContext(scope,reference);
    const command=parseAdminCommand(context,JSON.parse(text));
+
+   if(command.action==="create_audit_delegation" || command.action==="revoke_audit_delegation"){
+    if(context.canManageAuditDelegations!==true)return failure("ADMIN_CUTOVER_REQUIRED",503);
+    const db=await createClient();
+    const creating=command.action==="create_audit_delegation";
+    const result=await db.rpc("p6_admin_audit_delegation" as never,{
+      p_tenant:command.tenantId,p_action:creating?"create":"revoke",p_target:command.targetId,
+      p_reason:command.reason,p_ends_at:command.payload.ends_at??null,
+    } as never);
+    if(result.error){
+     if(result.error.code==="PGRST202")return failure("ADMIN_CUTOVER_REQUIRED",503);
+     const code=Object.keys(errors).find(key=>result.error.message.includes(key))??"FORBIDDEN";
+     return failure(code,code==="VALIDATION_ERROR"?400:code==="CONFLICT"?409:code==="NOT_FOUND"?404:403);
+    }
+    const receipt=result.data as unknown as {id?:string;organization_id?:string;user_id?:string;scope?:string;permission?:string;revoked_at?:string|null}|null;
+    if(!receipt?.id || !receipt.user_id || receipt.organization_id!==command.tenantId ||
+       receipt.scope!=="admin.audit" || receipt.permission!=="READ" ||
+       (creating ? receipt.user_id!==command.targetId || receipt.revoked_at!==null : receipt.id!==command.targetId || !receipt.revoked_at))
+      return failure("MUTATION_VERIFICATION_PENDING",409);
+
+    const read=await db.rpc("p6_admin_audit_delegation_management" as never,{
+     p_tenant:command.tenantId,p_grant:receipt.id,
+    } as never);
+    const verification=read.data as unknown as {organization_id?:string;rows?:{id:string;user_id:string;revoked_at:string|null}[]}|null;
+    const grant=verification?.rows?.[0];
+    if(read.error || verification?.organization_id!==receipt.organization_id || verification.rows?.length!==1
+      || grant?.id!==receipt.id || grant.user_id!==receipt.user_id || grant.revoked_at!==receipt.revoked_at)
+      return failure("MUTATION_VERIFICATION_PENDING",409);
+    return NextResponse.json({ok:true,verified:true,action:command.action,tenantId:command.tenantId,targetId:command.targetId,result:receipt},{headers});
+   }
    if (context.membershipLifecycleActions && !context.membershipLifecycleActions.some(action=>action===command.action))
     return failure("ADMIN_CUTOVER_REQUIRED",503);
    const db=await createClient();
