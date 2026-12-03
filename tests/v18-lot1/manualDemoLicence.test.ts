@@ -6,6 +6,7 @@ import {
   assignableManualLicenceVersion,
   manualDemoLicenceEnvironment,
   manualLicenceTargets,
+  manualLicenceOrganizations,
   manualLicenceActions,
   manualLicenceExtension,
   manualLicenceFailure,
@@ -47,6 +48,15 @@ test("assignment distinguishes verified tenants, denied tenants, missing RPC and
   assert.equal(manualLicenceTargets({ data: null, error: { code: "PGRST202", message: "Missing public.p6_admin_manual_subscription_targets" } }).state, "not_deployed");
   assert.equal(manualLicenceTargets({ data: null, error: { code: "42501", message: "permission denied" } }).state, "unavailable");
   assert.equal(manualLicenceTargets({ data: ["tenant-a", null], error: null }).state, "unavailable");
+});
+
+test("the licence selector keeps authoritative targets outside the membership register", () => {
+  const listed = [{ id: "orion", name: "ORION" }, { id: "nexa", name: "NEXA" }];
+  assert.deepEqual(manualLicenceOrganizations(listed, ["orion", "synthetic", "synthetic"], "Référence"), [
+    { id: "orion", name: "ORION" },
+    { id: "synthetic", name: "Référence synthetic" },
+  ]);
+  assert.deepEqual(manualLicenceOrganizations(listed, [], "Référence"), []);
 });
 
 test("only the hosted DEMO tolerates a known missing historical capacity projection", () => {

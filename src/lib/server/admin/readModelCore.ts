@@ -8,6 +8,8 @@ import { adminInvitationOpenWindow } from "../../admin/adminInvitationGovernance
 import type { AdminUserAccessSources, AdminUserExplicitRule, AdminUserRolePermission } from "../../admin/adminUserAccessScope";
 import type { CommercialCatalogue } from "../../subscription/commercial";
 import preparedCatalogue from "../../subscription/prepared-catalogue.json" with {type:"json"};
+import { ModuleRegistry } from "../../v18-core/index.ts";
+import { domainLabel } from "../../p6-ui/domainLabels.ts";
 
 export type AdminRow = { id:string; organization_id?:string|null; organization?:string; [key:string]:unknown };
 export type AdminProductOptions = {
@@ -176,14 +178,15 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
   if(section==="invitations" && context.scope==="tenant" && context.activeTenantId &&
      context.actorPlatformRole===null && context.invitationActions?.includes("create_invitation")){
    const tenant=context.activeTenantId;
-   // The invitation claim checks this same tenant SHARE decision. A subscription read
-   // alone does not establish delegation rights and can omit the tenant's delegated view.
-   const decisions=await Promise.all(catalogue.map(module=>db.rpc("p6one_authorize" as never,{
+   // The canonical tenant registry may be hidden by RLS. Registry keys only
+   // nominate choices; a live tenant SHARE decision must approve every option.
+   const candidates=catalogue.length?catalogue:ModuleRegistry.map(module_key=>({module_key,fr_label:domainLabel(module_key)}));
+   const decisions=await Promise.all(candidates.map(module=>db.rpc("p6one_authorize" as never,{
     p_organization_id:tenant,p_module_key:module.module_key,p_permission_key:"SHARE",
     p_scope_key:"tenant",p_scope_id:null,
    } as never)));
    if(decisions.some(decision=>decision.error || typeof decision.data!=="boolean"))throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
-   modules=catalogue.filter((_,index)=>decisions[index].data===true);
+   modules=candidates.filter((_,index)=>decisions[index].data===true);
   }
   return {
    organizations:orgs.map(org=>({id:org.id,name:org.name})),

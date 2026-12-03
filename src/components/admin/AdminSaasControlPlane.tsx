@@ -37,7 +37,7 @@ import {P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {
   assignableManualLicencePlans, manualDemoLicenceEnvironment, manualLicenceActions, manualLicenceExtension,
-  manualLicenceFailure, manualLicenceLifecycleIds, manualLicenceModulePreview, manualLicenceTargets, missingSubscriptionCapacity, validManualLicence,
+  manualLicenceFailure, manualLicenceLifecycleIds, manualLicenceModulePreview, manualLicenceOrganizations, manualLicenceTargets, missingSubscriptionCapacity, validManualLicence,
   type ManualLicenceAction,
 } from "@/lib/subscription/manualDemoLicence";
 
@@ -209,9 +209,10 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
     [plans],
   );
   const subscriptions = useMemo(() => query.data?.subscriptions || [], [query.data?.subscriptions]);
-  const assignmentOrganizations = (query.data?.organizations || []).filter(
-    (organization) => !demoLicence || licenceTargets.data?.ids.includes(organization.id),
-  );
+  const organizations = query.data?.organizations ?? [];
+  const assignmentOrganizations = demoLicence
+    ? manualLicenceOrganizations(organizations, licenceTargets.data?.ids ?? [], english ? "Reference" : "Référence")
+    : organizations;
   const assignmentPlans = assignableManualLicencePlans(plans, query.data?.versions ?? []);
   const targetVersionId = assignment?.planVersionId ?? null;
   const currentVersionId = assignment

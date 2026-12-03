@@ -43,6 +43,16 @@ export function manualLicenceTargets(result: { data: unknown; error: { code?: st
   }
   return { state: result.data.length ? "available" : "restricted", ids: result.data };
 }
+export function manualLicenceOrganizations(
+  organizations: readonly { id: string; name: string }[],
+  verifiedIds: readonly string[],
+  referenceLabel: string,
+) {
+  const available = new Set(verifiedIds);
+  const known = organizations.filter(({ id }) => available.delete(id));
+  return [...known, ...Array.from(available, (id) => ({ id, name: referenceLabel + " " + id }))];
+}
+
 export type ManualLicenceAction = "extend" | "suspend" | "reactivate" | "revoke";
 
 export function manualLicenceLifecycleIds(result: { data: unknown; error: unknown }): string[] {
