@@ -26,6 +26,7 @@ const fr={
  empty:"Aucune délégation gérée pour ce compte.",delegations:"Délégations gérées",wbsLink:"Lien WBS du bénéficiaire",
  introduction:"Les choix proviennent du catalogue délégable. Les droits effectifs sont vérifiés par le serveur pour chaque action.",
  error:"La délégation n’a pas pu être confirmée. Actualisez le registre avant toute nouvelle tentative.",
+ projectApproval:"Approbations prévues par les workflows sur ce projet. Le droit de lecture du bénéficiaire et sa session renforcée restent requis.",
  checkingProject:"Vérification des droits sur ce projet…",projectUnavailable:"Le catalogue de ce projet est indisponible.",
  projectDenied:"Cette permission ne peut pas être attribuée sur le projet sélectionné.",finishBy:"Échéance maximale",
  validation:"Vérifiez la période et le périmètre saisis.",denied:"Votre session ou votre périmètre ne permettent pas cette action.",
@@ -39,6 +40,7 @@ const en:typeof fr={
  empty:"No managed delegations for this account.",delegations:"Managed delegations",wbsLink:"Recipient WBS link",
  introduction:"Choices come from the delegable catalogue. The server verifies effective permissions on every action.",
  error:"The delegation could not be verified. Refresh the register before trying again.",
+ projectApproval:"Approvals supported by this project's workflows. The recipient still needs read access and a verified MFA session.",
  checkingProject:"Checking access to this project…",projectUnavailable:"The catalogue for this project is unavailable.",
  projectDenied:"This permission cannot be granted for the selected project.",finishBy:"Latest expiry",
  validation:"Check the selected validity window and scope.",denied:"Your session or scope does not allow this action.",
@@ -190,6 +192,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
      </select>
     </label>
     {selected?.scope_key==="projects.planning"&&<p className="text-xs sm:col-span-2">{copy.planningRead}</p>}
+    {selected?.permission_key==="APPROVE"&&<p className="text-xs sm:col-span-2">{copy.projectApproval}</p>}
     <label className="grid gap-1 text-sm sm:col-span-2">{copy.project}
      <select className={goldenInputClassName} value={projectId} disabled={!selected||saving} onChange={event=>setProjectId(event.target.value)}>
       <option value="">{copy.select}</option>

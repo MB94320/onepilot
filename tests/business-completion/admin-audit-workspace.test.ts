@@ -64,8 +64,9 @@ test('the mounted Admin journal shows the event and target IDs from its read-onl
  assert.match(workspace,/\['id',auditCopy\.eventId\],\['target_id',auditCopy\.targetId\]/);
 });
 
-test('role assignment and manual licence lifecycle use specific bilingual audit labels',()=>{
+test('organization creation, role assignment and manual licence lifecycle use specific bilingual audit labels',()=>{
  const actions=[
+  ['admin.create_organization','Création d’une entreprise de recette','Test organization created'],
   ['admin.project_role_assignment.create','Attribution d’un rôle additionnel','Additional role assigned'],
   ['admin.project_role_assignment.extend','Prolongation d’un rôle additionnel','Additional role extended'],
   ['admin.project_role_assignment.suspend','Suspension d’un rôle additionnel','Additional role suspended'],

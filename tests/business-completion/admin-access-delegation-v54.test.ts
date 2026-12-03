@@ -130,6 +130,22 @@ test("WBS creation requires an exact advertised READ and an individual project",
  });
  assert.deepEqual(ready.calls[1],{name:"p6_admin_access_delegation_read",args:{p_tenant:tenant,p_grant:grant}});
 });
+test("project approval appears only for an exact, server advertised tuple",async()=>{
+ const approve={...option,module_key:"projects",permission_key:"APPROVE"};
+ const patch={...approve,scope_id:project,starts_at:start,ends_at:end};
+ const input={action:"create_access_delegation",tenantId:tenant,targetId:user,reason,payload:patch};
+ assert.deepEqual(parseAdminCommand(context,input).payload,patch);
+ assert.throws(()=>parseAdminCommand(context,{...input,payload:{...patch,module_key:"finance"}}),/VALIDATION_ERROR/);
+ assert.throws(()=>parseAdminCommand(context,{...input,payload:{...patch,scope_key:"projects.planning"}}),/VALIDATION_ERROR/);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([approve],"external"),[]);
+ const persisted={...record,...approve};
+ const ready=fixture({rpc:persisted,read:{...persisted,effect:"allow"}});
+ assert.deepEqual(await port.manageAdminAccess(ready.db,"create_access_delegation",tenant,user,reason,patch,[option]),{error:"ROLE_DENIED"});
+ assert.equal(ready.calls.length,0);
+ assert.deepEqual(await port.manageAdminAccess(ready.db,"create_access_delegation",tenant,user,reason,patch,[approve]),{receipt:persisted});
+ assert.equal(ready.calls[0].args.p_permission,"APPROVE");
+});
+
 test("extend and revoke verify the exact original grant and second read",async()=>{
  const extended={...record,ends_at:"2026-12-05T08:00:00Z"};
  const revoked={...record,revoked_at:"2026-12-03T11:00:00Z"};

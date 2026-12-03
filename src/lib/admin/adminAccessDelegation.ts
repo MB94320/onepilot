@@ -19,9 +19,10 @@ export const sameDelegationOption=(a:AdminAccessDelegationOption,b:AdminAccessDe
  a.module_key===b.module_key&&a.permission_key===b.permission_key&&a.scope_key===b.scope_key;
 
 export function isAdminProjectDelegationOption(value:AdminAccessDelegationOption){
- if(value.permission_key!=="READ")return false;
- if(value.scope_key==="projects.planning")return value.module_key==="projects";
- return value.scope_key==="project"&&(value.module_key==="projects"||value.module_key==="finance");
+ if(value.scope_key==="projects.planning")return value.module_key==="projects"&&value.permission_key==="READ";
+ if(value.scope_key!=="project")return false;
+ return value.permission_key==="READ"&&(value.module_key==="projects"||value.module_key==="finance")||
+   value.permission_key==="APPROVE"&&value.module_key==="projects";
 }
 export function adminDelegationOptionsForRecipient(
  options:readonly AdminAccessDelegationOption[],role:string,
