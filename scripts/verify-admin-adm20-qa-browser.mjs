@@ -102,6 +102,29 @@ function isProjectRead(response,tenant){
   url.searchParams.get("id")==="eq."+tenant.project;
 }
 
+async function observeProjectReference(page,tenant){
+ const expectedPath="/api/organizations/"+encodeURIComponent(tenant.slug)+"/projects/"+tenant.project+"/staffing?view=project-reference";
+ const report=await page.evaluate(async path=>{
+  const response=await fetch(path,{cache:"no-store"});
+  const data=await response.json();
+  return {status:response.status,reason:typeof data.error==="string"?data.error:null,project:data.project??null};
+ },expectedPath);
+ if(report.status===200){
+  assert.deepEqual(report.project,{id:tenant.project,organization_id:tenant.id},"Expected exact tenant and project identity.");
+  assert.equal(report.reason,null);
+  return "PROJECT_REFERENCE_VISIBLE";
+ }
+ if(report.status===404&&["RESOURCE_TENANT_MISMATCH","RESOURCE_NOT_FOUND"].includes(report.reason)){
+  assert.equal(report.project,null,"A denied reference cannot disclose a project.");
+  return "PROJECT_REFERENCE_NOT_VISIBLE";
+ }
+ if(report.status===403&&["GRANT_DENIED","INVALID_ROLE","ROLE_DENIED","EXPLICIT_DENY"].includes(report.reason)){
+  assert.equal(report.project,null,"A denied reference cannot disclose a project.");
+  return "PROJECT_REFERENCE_DENIED_"+report.reason;
+ }
+ throw new Error("Project reference could not verify access: HTTP "+report.status+" / "+String(report.reason));
+}
+
 async function observeOwnProject(page,tenant,{reload=false}={}){
  const path="/"+tenant.slug+"/projects/"+tenant.project;
  const receipt=page.waitForResponse(response=>isProjectRead(response,tenant),{timeout:25000}).catch(()=>null);
@@ -174,6 +197,7 @@ try{
   console.log("ADM04_QA_OWN_REFERENCE_COPIED",scenarioKey);
  }
  let result;
+ let reference=null;
  if(scenarioKey==="administrator"){
   const usersPath="/"+scenario.tenant.slug+"/admin/utilisateurs";
   const users=page.getByRole("heading",{name:/^(Utilisateurs & accès|Users & access)$/}).first();
@@ -185,14 +209,17 @@ try{
   result="ORGANIZATION_ADMIN_USERS";
  }else{
   result=await observeOwnProject(page,scenario.tenant);
+  reference=await observeProjectReference(page,scenario.tenant);
   const reloaded=await observeOwnProject(page,scenario.tenant,{reload:true});
   assert.equal(reloaded,result,"The exact project read must survive F5.");
+  assert.equal(await observeProjectReference(page,scenario.tenant),reference,"The server project reference must survive F5.");
+  assert.equal(reference==="PROJECT_REFERENCE_VISIBLE",expected==="visible","The server project reference does not match the scenario.");
   assert.equal(result.startsWith("PROJECT_READ"),expected==="visible","The own-tenant project read does not match the scenario.");
  }
  const foreignStatus=await page.evaluate(async slug=>
   (await fetch("/api/ui-context?reference="+encodeURIComponent(slug),{cache:"no-store"})).status,scenario.other.slug);
  assert.equal(foreignStatus,403,"The actor must be blocked by the cross-tenant context boundary.");
- console.log("ADM20_PROJECT_READ_RECIPE",{scenario:scenarioKey,result,f5:true,crossTenant:foreignStatus});
+ console.log("ADM20_PROJECT_READ_RECIPE",{scenario:scenarioKey,role:scenario.role,result,reference,f5:true,crossTenant:foreignStatus});
 } finally {
  await browser.close();
 }

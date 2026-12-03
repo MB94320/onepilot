@@ -3,20 +3,22 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const repo = 'MB94320/onepilot';
 const branch = 'codex/v18-reconciliation';
-const [commit] = process.argv.slice(2);
+const [commit, mode, ...extra] = process.argv.slice(2);
+assert.ok((mode === undefined || mode === '--check-only') && extra.length === 0,
+  'Usage: node deploy/qa/promote-coolify-demo.mjs <commit> [--check-only]');
+const checkOnly = mode === '--check-only';
 assert.match(commit ?? '', /^[a-f0-9]{40}$/);
 assert.equal(process.env.GITHUB_REPOSITORY, repo);
 assert.equal(process.env.GITHUB_REF, `refs/heads/${branch}`);
 assert.equal(process.env.GITHUB_SHA, commit);
-assert.equal(process.env.P6ONE_DEMO_CD_ENABLED, '1');
+if (!checkOnly) assert.equal(process.env.P6ONE_DEMO_CD_ENABLED, '1');
 
 const uuid = process.env.P6ONE_COOLIFY_DEMO_UUID ?? '';
 assert.match(uuid, /^[a-z0-9-]{16,50}$/);
 const token = process.env.P6ONE_COOLIFY_DEMO_TOKEN;
 assert.ok(token, 'The Coolify technical credential must be configured');
 const target = new URL(process.env.P6ONE_COOLIFY_DEMO_API ?? '');
-assert.equal(target.origin, 'http://127.0.0.1:8000', 'The Coolify API must stay on the private runner');
-assert.equal(target.href, `${target.origin}/`);
+assert.ok(target.href === 'http://127.0.0.1:8000/', 'The Coolify API must stay on the private runner');
 
 async function api(method, path, body) {
   const response = await fetch(new URL(`/api/v1${path}`, target), {
@@ -26,6 +28,18 @@ async function api(method, path, body) {
   });
   assert.ok(response.ok, `Private Coolify API failed with HTTP ${response.status}`);
   return response.json();
+}
+
+async function verifyPublicRelease(expectedCommit) {
+  const request = path => fetch('https://demo.p6one.com' + path, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+  const login = await request('/login');
+  assert.equal(login.status, 200);
+  assert.equal(login.headers.get('x-p6one-release'), expectedCommit, 'The public origin is serving a different commit');
+  assert.equal(login.headers.get('x-robots-tag'), 'noindex, nofollow');
+  const asset = (await login.text()).match(/\/_next\/static\/[^"\\<>\s]+\.js/);
+  assert.ok(asset, 'The deployed login must have a JavaScript asset');
+  assert.equal((await request(asset[0])).status, 200);
+  assert.equal((await request('/api/ui-context')).status, 401);
 }
 
 const appPath = `/applications/${uuid}`;
@@ -46,6 +60,11 @@ assert.ok(domains.app.domain === 'https://demo.p6one.com:3000' || domains.app.do
   'The configured Coolify domain must route only to DEMO');
 assert.equal(app.settings?.is_auto_deploy_enabled, false, 'Disable the early push trigger before enabling delivery after CI');
 assert.match(app.git_commit_sha ?? '', /^[a-f0-9]{40}$/, 'A pinned initial rollback commit is required');
+await verifyPublicRelease(app.git_commit_sha);
+if (checkOnly) {
+  console.log(`DEMO_RUNNER_PREFLIGHT_PASS=${app.git_commit_sha}`);
+  process.exit(0);
+}
 console.log(`DEMO_PREVIOUS_COMMIT=${app.git_commit_sha}`);
 if (app.git_commit_sha !== commit) {
   const updated = await api('PATCH', appPath, { git_commit_sha: commit });
@@ -71,14 +90,5 @@ for (;;) {
   await delay(10_000);
 }
 
-const hostname = 'https://demo.p6one.com';
-const request = path => fetch(hostname + path, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
-const login = await request('/login');
-assert.equal(login.status, 200);
-assert.equal(login.headers.get('x-p6one-release'), commit, 'The public origin is serving a different commit');
-assert.equal(login.headers.get('x-robots-tag'), 'noindex, nofollow');
-const asset = (await login.text()).match(/\/_next\/static\/[^"\\<>\s]+\.js/);
-assert.ok(asset, 'The deployed login must have a JavaScript asset');
-assert.equal((await request(asset[0])).status, 200);
-assert.equal((await request('/api/ui-context')).status, 401);
+await verifyPublicRelease(commit);
 console.log(`DEMO_DEPLOYED_COMMIT=${commit}`);
