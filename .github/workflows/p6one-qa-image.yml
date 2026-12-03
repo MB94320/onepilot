@@ -50,7 +50,7 @@ jobs:
           set -o pipefail
           node deploy/qa/verify-image.mjs "p6one-qa-ci:${GITHUB_SHA}" | tee -a "$GITHUB_STEP_SUMMARY"
   deploy-demo:
-    if: github.repository == 'MB94320/onepilot' && github.ref == 'refs/heads/codex/v18-reconciliation' && (inputs.check_demo_runner == true || vars.P6ONE_DEMO_CD_ENABLED == '1')
+    if: github.repository == 'MB94320/onepilot' && github.ref == 'refs/heads/codex/v18-reconciliation' && (inputs.check_demo_runner == true || vars.P6ONE_DEMO_CHECK_ONLY == '1' || vars.P6ONE_DEMO_CD_ENABLED == '1')
     needs: standalone
     environment: p6one-demo
     runs-on: [self-hosted, linux, x64, p6one-demo]
@@ -67,7 +67,7 @@ jobs:
           persist-credentials: false
       - name: Check or deploy exact CI-qualified commit on private Coolify
         env:
-          P6ONE_DEMO_CHECK_ONLY: ${{ inputs.check_demo_runner }}
+          P6ONE_DEMO_CHECK_ONLY: ${{ inputs.check_demo_runner == true || vars.P6ONE_DEMO_CHECK_ONLY == '1' }}
           P6ONE_DEMO_CD_ENABLED: ${{ vars.P6ONE_DEMO_CD_ENABLED }}
           P6ONE_COOLIFY_DEMO_UUID: ${{ vars.P6ONE_COOLIFY_DEMO_UUID }}
           P6ONE_COOLIFY_DEMO_API: ${{ vars.P6ONE_COOLIFY_DEMO_API }}
