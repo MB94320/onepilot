@@ -25,7 +25,7 @@ const fr = {
     why: 'Consulter les organisations de la plateforme.',
     contains: 'Nom, type et date de création de chaque organisation du lot chargé. La fiche affiche aussi son identifiant d’URL et sa référence.',
     audience: 'Founder ou superadministrateur de la plateforme.',
-    actions: 'Recherchez une organisation par nom ou affinez le lot avec les filtres. Ouvrez sa fiche pour vérifier ses identifiants, puis revenez au registre pour retrouver les mêmes critères.',
+    actions: 'Recherchez une organisation par nom ou affinez le lot avec les filtres. Ouvrez sa fiche pour vérifier ses identifiants, et sa situation contractuelle avec une session renforcée. Revenez au registre pour retrouver les mêmes critères.',
     relations: 'L’identifiant d’URL est utilisé par les routes de l’organisation. Le type décrit l’organisation. Les abonnements et les droits d’accès se consultent dans leurs propres registres.',
   },
 };
@@ -41,7 +41,7 @@ const en: typeof fr = {
     why: 'Review the organizations on the platform.',
     contains: 'Name, type and creation date for each organization on the loaded page. The details also show its URL identifier and reference.',
     audience: 'Platform Founder or Superadmin.',
-    actions: 'Search by organization name or narrow the page using filters. Open the details to check its identifiers, then return to the register to keep the same criteria.',
+    actions: 'Search by organization name or narrow the page using filters. Open the details to check its identifiers, and view its subscription status with an MFA session. Return to the register to keep the same criteria.',
     relations: 'The URL identifier is used by organization routes. Type describes the organization. Subscriptions and access rights are available in their own registers.',
   },
 };

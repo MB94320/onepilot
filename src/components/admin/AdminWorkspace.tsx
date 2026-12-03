@@ -14,6 +14,7 @@ import {adminAuditDisplay,adminAuditWorkspaceCopy} from "@/lib/admin/adminAuditW
 import {adminSessionSelection,adminSessionsCopy,adminSessionsWorkspaceDefaults,adminSessionValue} from "@/lib/admin/adminSessionsWorkspace";
 import {adminUsersCopy,adminUserValue} from "@/lib/admin/adminUsersCopy";
 import {AdminUserDetails} from "./AdminUserDetails";
+import {AdminOrganizationContract} from "./AdminOrganizationContract";
 import {AdminInvitationClaimPanel} from "./AdminInvitationClaimPanel";
 import {AdminInvitationTimeline} from "./AdminInvitationTimeline";
 import {adminPrivacyCopy,adminPrivacyPaginationSearch,adminPrivacySelection,adminPrivacyValue,adminPrivacyWorkspaceDefaults} from './adminPrivacyWorkspace';
@@ -351,6 +352,7 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
       {label:organizationCopy.slug,value:displayValue('slug',selectedOrganization)},
       {label:organizationCopy.reference,value:selectedOrganization.id},
     ]}/>
+    <AdminOrganizationContract key={selectedOrganization.id} organization={selectedOrganization.id} language={language} registerHref={sectionHref("subscriptions")}/>
     <P6Button className="mt-4" onClick={()=>setDetail(null)}>{organizationCopy.back}</P6Button>
   </P6Drawer>}
   {selectedSecurity&&<P6Drawer title={securityCopy.details} subtitle={adminSecurityValue('full_name',selectedSecurity.full_name,language)} onClose={()=>setDetail(null)}>
