@@ -42,20 +42,22 @@ async function verifyPilotLicence(page){
   assert.ok(rows.every(row=>row.organization_id!==demoCompany),"The fixture already has a subscription. No changes were made.");
 
   await page.getByRole("button",{name:/^Attribuer une licence$|^Assign a licence$/}).click();
-  const panel=page.getByRole("dialog",{name:/^Attribuer une licence DEMO$|^Assign a DEMO licence$/});
-  await panel.getByLabel("Organisation",{exact:true}).selectOption(demoCompany);
-  const plan=panel.getByLabel("Plan / version",{exact:true});
-  const eligiblePlan=plan.getByRole("option",{name:/^Pro · v2 · 10 (sièges|seats)$/});
+  const panel=page.locator("[data-p6-drawer]").filter({has:page.getByRole("heading",{name:/^Attribuer une licence DEMO$|^Assign a DEMO licence$/})});
+  await panel.waitFor();
+  const organization=panel.locator('select:has(option[value="'+demoCompany+'"])');
+  await organization.selectOption(demoCompany);
+  const eligiblePlan=panel.locator("select option").filter({hasText:/^Pro · v2 · 10 (sièges|seats)$/});
+  const plan=panel.locator("select").filter({has:page.locator("option").filter({hasText:/^Pro · v2 · 10 (sièges|seats)$/})});
   assert.equal(await eligiblePlan.count(),1,"The expected DEMO pilot plan is unavailable.");
   const planId=await eligiblePlan.getAttribute("value");
   assert.ok(planId,"Pro v2 has no plan version.");
   await plan.selectOption(planId);
-  await panel.getByLabel(/Type de licence|Licence type/).selectOption("trialing");
+  await panel.locator('select:has(option[value="trialing"])').selectOption("trialing");
   const expires=new Date(Date.now()+7*86400000).toISOString().slice(0,10);
   await panel.getByLabel(/Échéance \(UTC, exclue\)|Expiry date \(UTC, exclusive\)/).fill(expires);
   await panel.getByLabel(/Motif \(12 caractères minimum\)|Reason \(12 characters minimum\)/)
     .fill("P6ONE V10 — recette pilote de la société synthétique");
-  assert.equal(await panel.getByLabel("Organisation",{exact:true}).inputValue(),demoCompany);
+  assert.equal(await organization.inputValue(),demoCompany);
   const pilotResponse=page.waitForResponse(response=>{
     const url=new URL(response.url());
     return url.origin===demoApi && url.pathname==="/rest/v1/rpc/assign_platform_subscription"
