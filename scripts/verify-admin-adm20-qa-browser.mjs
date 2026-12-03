@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {createHmac} from "node:crypto";
+import {signInSynthetic} from "./admin-qa-synthetic-browser.mjs";
 import {createRequire} from "node:module";
 import {isAbsolute} from "node:path";
 
@@ -74,37 +74,6 @@ async function readSyntheticCredential(email){
   if(verifyInvitationReference&&(typeof c.userId!=="string"||!/^([0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12})$/i.test(c.userId)))throw Error();
   return c;
  }catch{throw new Error("Invalid synthetic credential input.");}
-}
-
-function syntheticTotp(secret){
- const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
- const bits=[...secret.replace(/=+$/,"")].map(character=>alphabet.indexOf(character).toString(2).padStart(5,"0")).join("");
- const key=Buffer.from(bits.match(/.{8}/g).map(byte=>parseInt(byte,2)));
- const counter=Buffer.alloc(8);
- counter.writeBigUInt64BE(BigInt(Math.floor(Date.now()/30000)));
- const hash=createHmac("sha1",key).update(counter).digest();
- return ((hash.readUInt32BE(hash.at(-1)&15)&0x7fffffff)%1000000).toString().padStart(6,"0");
-}
-
-async function signInSynthetic(page,email,credential){
- let stage="login";
- try{
-  await page.goto(origin+"/login?next=%2Fprofile",{waitUntil:"domcontentloaded"});
-  const loginUrl=new URL(page.url());
-  if(loginUrl.origin!==origin||loginUrl.pathname!=="/login")throw Error();
-  await page.locator("#login-email").fill(email);
-  await page.locator("#login-password").fill(credential.password);
-  await page.locator("form button[type=submit]").click();
-  stage="mfa";
-  await page.locator("#login-mfa").waitFor({timeout:20000});
-  if(new URL(page.url()).origin!==origin)throw Error();
-  const remaining=30000-Date.now()%30000;
-  if(remaining<4000)await new Promise(resolve=>setTimeout(resolve,remaining+300));
-  await page.locator("#login-mfa").fill(syntheticTotp(credential.totp));
-  await page.locator("form button[type=submit]").click();
-  stage="profile";
-  await page.waitForURL(url=>url.origin===origin&&url.pathname==="/profile",{timeout:20000});
- }catch{throw new Error("Synthetic sign-in failed at "+stage);}
 }
 
 async function waitForActor(page,expected){
