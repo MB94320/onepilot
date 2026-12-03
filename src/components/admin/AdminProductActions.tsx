@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Boxes, CalendarDays, KeyRound, LockKeyhole, PauseCircle, RotateCcw, ShieldCheck, UserRoundPen, UserRoundX } from "lucide-react";
 import { goldenInputClassName } from "@/components/golden/GoldenPage";
@@ -12,7 +12,7 @@ import { adminInvitationCopy, invitationCancellationNeedsReadback, invitationCom
 import {canOfferAdminInvitationAction} from '@/lib/admin/adminInvitationCommandReceipt';
 import {adminInvitationCanOfferCancellation} from '@/lib/admin/adminInvitationGovernance';
 import { domainLabel } from "@/lib/p6-ui/domainLabels";
-import { adminCanOfferMembershipExpiry,adminCanOfferMembershipRevocation,adminCanOfferMembershipRoleChange, type AdminContext } from "@/lib/admin/adminContext";
+import { adminCanOfferMembershipExpiry,adminCanOfferMembershipRevocation,adminCanOfferMembershipRoleChange, type AdminContext, type AdminMembership } from "@/lib/admin/adminContext";
 import {adminDelegationOptionsForRecipient} from "@/lib/admin/adminAccessDelegation";
 import type { AdminCommand } from "@/lib/admin/adminCommand";
 import type { AdminProductOptions, AdminRow } from "@/lib/server/admin/readModelCore";
@@ -27,13 +27,103 @@ type Operation=AdminCommand|null;
 
 function endpoint(context:AdminContext){return context.scope === "platform" ? "/api/platform/admin/commands" : `/api/organizations/${encodeURIComponent(context.tenantReference!)}/admin/commands`;}
 class AdminCommandError extends Error {
- constructor(readonly code:unknown,message:string){super(message);}
+ constructor(readonly code:unknown,message:string,readonly status:number){super(message);}
 }
 async function runCommand(context:AdminContext,input:{action:AdminCommand;targetId:string;tenantId:string;reason:string;payload:Record<string,unknown>}){
  const response=await fetch(endpoint(context),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
  const result=await response.json() as {verified?:boolean;error?:unknown;message?:string;result?:Record<string,unknown>};
- if(!response.ok || !result.verified)throw new AdminCommandError(result.error,result.message ?? "La seconde lecture n’a pas confirmé l’action.");
+ if(!response.ok || !result.verified)throw new AdminCommandError(result.error,result.message ?? "La seconde lecture n’a pas confirmé l’action.",response.status);
  return result;
+}
+
+const membershipRevocationCopy={
+ FR:{title:"Révoquer l’adhésion",confirm:"Confirmer la révocation",account:"Compte",organization:"Organisation",
+  detail:"Cette action met fin à l’adhésion. Le compte et son historique sont conservés. Les accès indépendants se gèrent séparément.",
+  saved:"Adhésion révoquée et seconde lecture confirmée.",
+  unverified:"Le résultat de la révocation reste à vérifier. Actualisez la fiche avant toute nouvelle tentative.",
+  failed:"Le serveur a refusé la révocation de cette adhésion."},
+ EN:{title:"Revoke membership",confirm:"Confirm revocation",account:"Account",organization:"Organization",
+  detail:"This ends the membership. The account and its history are retained. Independent access grants are managed separately.",
+  saved:"Membership revoked and verified by a second read.",
+  unverified:"The revocation result still needs verification. Reload the user details before trying again.",
+  failed:"The server rejected this membership revocation."},
+} as const;
+type RevocationSubject={context:AdminContext;row:AdminRow;membership:AdminMembership & {organization?:string};language:keyof typeof membershipRevocationCopy};
+
+function canRevokeMembership({context,row,membership}:Omit<RevocationSubject,"language">){
+ const targetRole=String(row.role??"").trim().toLowerCase().replaceAll("_"," ");
+ return Boolean(context.tenantReference&&context.authoritySource!=="platform_superadmin"&&row.id!==context.actorId&&
+  !targetRole.includes("platform founder")&&!targetRole.includes("platform superadmin")&&
+  adminCanOfferMembershipRevocation(context,membership));
+}
+
+function MembershipRevocationDialog(props:RevocationSubject&{onClose:()=>void;onVerified:()=>void}){
+ const {context,row,membership,language,onClose,onVerified}=props;
+ const copy=membershipRevocationCopy[language];
+ const router=useRouter();
+ const request=useRef<"idle"|"pending"|"settled">("idle");
+ const [reason,setReason]=useState("");
+ const [pending,setPending]=useState(false);
+ const [problem,setProblem]=useState<"unverified"|"failed"|null>(null);
+ const canSubmit=canRevokeMembership(props)&&reasonValid(reason)&&!pending&&problem!=="unverified";
+
+ function close(){
+  if(request.current==="pending")return;
+  if(problem==="unverified")router.refresh();
+  onClose();
+ }
+ async function submit(){
+  if(!canSubmit||request.current!=="idle")return;
+  request.current="pending";
+  setPending(true);
+  setProblem(null);
+  try{
+   const {result}=await runCommand(context,{action:"revoke_membership",targetId:row.id,
+    tenantId:membership.organization_id,reason:reason.trim(),payload:{}});
+   if(!result||result.organization_id!==membership.organization_id||result.user_id!==row.id||
+      result.status!=="revoked"||result.suspended_at!==null||typeof result.revoked_at!=="string"||
+      !Number.isFinite(Date.parse(result.revoked_at))){
+    request.current="settled";
+    setProblem("unverified");
+    return;
+   }
+   request.current="settled";
+   onVerified();
+   router.refresh();
+  }catch(error){
+   const refused=error instanceof AdminCommandError&&[400,401,403,404].includes(error.status);
+   request.current=refused?"idle":"settled";
+   setProblem(refused?"failed":"unverified");
+  }finally{
+   setPending(false);
+  }
+ }
+
+ return <P6Modal title={copy.title} confirmLabel={copy.confirm} open onClose={close} destructive loading={pending} onConfirm={canSubmit?submit:undefined}>
+  <dl className="space-y-2 text-sm">
+   <div><dt className="font-semibold">{copy.account}</dt><dd>{String(row.email??row.full_name??row.id)}</dd></div>
+   <div><dt className="font-semibold">{copy.organization}</dt><dd>{membership.organization||context.tenantName||membership.organization_id}</dd></div>
+  </dl>
+  <p className="text-sm">{copy.detail}</p>
+  <P6ReasonField value={reason} onChange={setReason} disabled={pending||problem==="unverified"}/>
+  {problem&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{copy[problem]}</p>}
+ </P6Modal>;
+}
+
+export function AdminMembershipRevocationAction(props:RevocationSubject){
+ const {language}=props;
+ const [open,setOpen]=useState(false);
+ const [verified,setVerified]=useState(false);
+ const status=useRef<HTMLParagraphElement>(null);
+ const copy=membershipRevocationCopy[language];
+ const canOpen=!verified&&canRevokeMembership(props);
+ useEffect(()=>{if(verified)status.current?.focus();},[verified]);
+ if(!open&&!verified&&!canOpen)return null;
+ return <div className="mt-3">
+  {canOpen&&<P6Button variant="danger" aria-haspopup="dialog" onClick={()=>setOpen(true)}>{copy.title}</P6Button>}
+  {verified&&<p ref={status} role="status" tabIndex={-1} className="text-sm">{copy.saved}</p>}
+  {open&&<MembershipRevocationDialog {...props} onClose={()=>setOpen(false)} onVerified={()=>{setOpen(false);setVerified(true);}}/>}
+ </div>;
 }
 
 export function AdminUserProductActions({context,row,options,onView}:{context:AdminContext;row:AdminRow;options:AdminProductOptions;onView:()=>void}){
@@ -41,12 +131,14 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
  const english=useP6SelectorLanguage()==="EN";
  const roleLabel=english?"Change primary role":"Modifier le rôle principal";
  const expiryLabel=english?"Set membership expiry":"Fixer ou prolonger l’échéance";
- const revokeMembershipLabel=english?"Revoke membership":"Révoquer l’adhésion";
+ const revocationLanguage=english?"EN":"FR";
  const grantAuditLabel=english?"Delegate audit access":"Déléguer la lecture de l’audit";
  const revokeAuditLabel=english?"Revoke audit access":"Révoquer la lecture de l’audit";
  const memberships=((row.memberships as Membership[]|undefined) ?? []).filter(m=>context.scope === "platform" || m.organization_id===context.activeTenantId);
  const eligible=memberships.filter(m=>context.authoritySource!=="tenant_admin" || !["owner","tenant_owner","admin","tenant_admin"].includes(m.role));
  const [operation,setOperation]=useState<Operation>(null);
+ const [revocationOpen,setRevocationOpen]=useState(false);
+ const [revocationVerified,setRevocationVerified]=useState(false);
  const [delegationsOpen,setDelegationsOpen]=useState(false);
  const [tenantId,setTenantId]=useState(eligible[0]?.organization_id ?? "");
  const membership=eligible.find(item=>item.organization_id===tenantId);
@@ -80,8 +172,7 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
  function changeTenant(value:string){const next=eligible.find(item=>item.organization_id===value);setTenantId(value);setModules(next?.module_keys ?? []);setProjectId(options.projects.find(p=>p.organization_id===value)?.id ?? "");setRole(["admin","manager","member","external"].includes(next?.role ?? "") ? next!.role : "member");if(operation==="suspend_membership"||operation==="reactivate_membership")setOperation(next?.status==="suspended"?"reactivate_membership":"suspend_membership");}
  async function submit(){
   if(!operation || !tenantId || !reasonValid(reason) || loading||
-     (operation==="set_membership_expiry"&&(!validExpiry||!adminCanOfferMembershipExpiry(context,membership)))||
-     (operation==="revoke_membership"&&!adminCanOfferMembershipRevocation(context,membership)))return;
+     (operation==="set_membership_expiry"&&(!validExpiry||!adminCanOfferMembershipExpiry(context,membership))))return;
   const payload:Record<string,unknown>=operation==="modify_profile"?{full_name:fullName.trim()}:operation==="set_membership_role"?{role}:operation==="set_membership_expiry"?{ends_at:new Date(expiryTime).toISOString()}:operation==="set_membership_modules"?{module_keys:modules}:operation==="create_project_grant"?{project_id:projectId,effect}:operation==="create_privacy_request"?{request_type:requestType}:operation==="create_audit_delegation"&&auditEndsAt?{ends_at:new Date(auditEndsAt).toISOString()}:{};
   setLoading(true);setError("");
 try{
@@ -98,12 +189,11 @@ try{
   finally{setLoading(false);}
  }
  if(actorProtected)return <P6ActionMenu label={String(row.full_name ?? "utilisateur")} onView={onView}/>;
- const title=operation==="create_audit_delegation"?grantAuditLabel:operation==="revoke_audit_delegation"?revokeAuditLabel:operation==="modify_profile"?"Modifier l’identité":operation==="set_membership_role"?roleLabel:operation==="set_membership_expiry"?expiryLabel:operation==="revoke_membership"?revokeMembershipLabel:operation==="suspend_membership"?"Suspendre l’appartenance":operation==="reactivate_membership"?"Réactiver l’appartenance":operation==="set_membership_modules"?"Gérer les modules":operation==="create_project_grant"?"Créer un accès projet":operation==="revoke_project_grant"?"Révoquer l’accès projet":operation==="create_privacy_request"?"Créer une demande de confidentialité":"Action administrateur";
+ const title=operation==="create_audit_delegation"?grantAuditLabel:operation==="revoke_audit_delegation"?revokeAuditLabel:operation==="modify_profile"?"Modifier l’identité":operation==="set_membership_role"?roleLabel:operation==="set_membership_expiry"?expiryLabel:operation==="suspend_membership"?"Suspendre l’appartenance":operation==="reactivate_membership"?"Réactiver l’appartenance":operation==="set_membership_modules"?"Gérer les modules":operation==="create_project_grant"?"Créer un accès projet":operation==="revoke_project_grant"?"Révoquer l’accès projet":operation==="create_privacy_request"?"Créer une demande de confidentialité":"Action administrateur";
  const auditOperation=operation==="create_audit_delegation"||operation==="revoke_audit_delegation";
  const valid=reasonValid(reason) && (!auditOperation || (reason.trim().length>=8 && (!auditEndsAt||Number.isFinite(Date.parse(auditEndsAt))))) && Boolean(tenantId) && (operation!=="modify_profile" || fullName.trim().length>=2) && (operation!=="create_project_grant" || Boolean(projectId)) &&
   (operation!=="set_membership_role" || !lifecycleOnly || role!==membership?.role) &&
-  (operation!=="set_membership_expiry" || validExpiry&&adminCanOfferMembershipExpiry(context,membership)) &&
-  (operation!=="revoke_membership" || adminCanOfferMembershipRevocation(context,membership));
+  (operation!=="set_membership_expiry" || validExpiry&&adminCanOfferMembershipExpiry(context,membership));
  const lifecycle=membership?.status==="suspended"?"reactivate_membership":"suspend_membership";
  const lifecycleAction={label:lifecycle==="reactivate_membership"?"Réactiver l’appartenance":"Suspendre l’appartenance",icon:lifecycle==="reactivate_membership"?RotateCcw:PauseCircle,onSelect:()=>begin(lifecycle),tone:lifecycle==="reactivate_membership"?"emerald" as const:"amber" as const};
  const lifecycleEligible=Boolean(membership && (membership.status==="active" || membership.status==="suspended") &&
@@ -122,8 +212,8 @@ try{
   ...(adminCanOfferMembershipExpiry(context,membership)?[{
    label:expiryLabel,icon:CalendarDays,onSelect:()=>begin("set_membership_expiry"),tone:"sky" as const,
   }]:[]),
-  ...(adminCanOfferMembershipRevocation(context,membership)?[{
-   label:revokeMembershipLabel,icon:UserRoundX,onSelect:()=>begin("revoke_membership"),tone:"rose" as const,
+  ...(membership&&!revocationVerified&&canRevokeMembership({context,row,membership})?[{
+   label:membershipRevocationCopy[revocationLanguage].title,icon:UserRoundX,onSelect:()=>{setSuccess("");setRevocationOpen(true);},tone:"rose" as const,
   }]:[]),
  ] : [
   {label:"Modifier l’identité",icon:UserRoundPen,onSelect:()=>begin("modify_profile"),tone:"sky" as const},
@@ -143,6 +233,8 @@ try{
  return <div className="flex items-center gap-1" data-admin-product-actions="user">
   <P6ActionMenu label={String(row.full_name ?? "utilisateur")} onView={onView} extraItems={menuItems}/>
   {success && <span role="status" className="text-xs text-emerald-700 dark:text-emerald-300">{success}</span>}
+  {revocationOpen&&membership&&<MembershipRevocationDialog context={context} row={row} membership={membership} language={revocationLanguage}
+   onClose={()=>setRevocationOpen(false)} onVerified={()=>{setRevocationOpen(false);setRevocationVerified(true);setSuccess(membershipRevocationCopy[revocationLanguage].saved);}}/>}
   {delegationsOpen&&delegationAvailable&&context.activeTenantId&&context.tenantReference&&context.accessDelegationOptions&&
    <AdminAccessDelegationDialog tenantId={context.activeTenantId} tenantReference={context.tenantReference}
     recipientId={row.id} recipient={String(row.full_name??row.id)} options={recipientDelegationOptions} projects={options.projects}
@@ -152,7 +244,7 @@ try{
      setSuccess(english?"Delegation saved, audited and verified.":"Délégation enregistrée, auditée et confirmée par seconde lecture.");
      router.refresh();
     }}/>}
-  <P6Modal title={title} open={Boolean(operation)} onClose={()=>setOperation(null)} destructive={["suspend_membership","revoke_membership","revoke_project_grant","revoke_audit_delegation"].includes(String(operation))} loading={loading} onConfirm={valid?submit:undefined}>
+  <P6Modal title={title} open={Boolean(operation)} onClose={()=>setOperation(null)} destructive={["suspend_membership","revoke_project_grant","revoke_audit_delegation"].includes(String(operation))} loading={loading} onConfirm={valid?submit:undefined}>
    <p className="text-sm">Compte : {String(row.full_name)}. Toute action est bornée au tenant sélectionné et nécessite un motif.</p>
    <label className="block text-sm">Organisation<select className={goldenInputClassName} value={tenantId} disabled={loading || context.scope==="tenant"} onChange={event=>changeTenant(event.target.value)}>{eligible.map(item=><option key={item.organization_id} value={item.organization_id}>{item.organization}</option>)}</select></label>
    {operation==="modify_profile" && <label className="block text-sm">Nom affiché<input className={goldenInputClassName} value={fullName} maxLength={160} onChange={event=>setFullName(event.target.value)}/></label>}
@@ -170,10 +262,6 @@ try{
    {operation==="create_project_grant" && <><label className="block text-sm">Projet<select className={goldenInputClassName} value={projectId} onChange={event=>setProjectId(event.target.value)}>{options.projects.filter(project=>project.organization_id===tenantId).map(project=><option key={project.id} value={project.id}>{project.name}</option>)}</select></label><label className="block text-sm">Effet<select className={goldenInputClassName} value={effect} onChange={event=>setEffect(event.target.value)}><option value="deny">Refuser explicitement</option><option value="allow">Autoriser explicitement</option></select></label></>}
    {operation==="create_privacy_request" && <label className="block text-sm">Type de demande<select className={goldenInputClassName} value={requestType} onChange={event=>setRequestType(event.target.value)}><option value="export">Export des données</option><option value="rectification">Rectification</option><option value="erasure">Effacement à instruire</option><option value="anonymization">Anonymisation à instruire</option></select></label>}
    {auditOperation&&<p className="text-sm">{english?"Read-only access to this organization’s delegated audit log.":"Lecture seule du journal d’audit délégué de cette organisation."}</p>}
-   {operation==="revoke_membership"&&<p className="text-sm">{english?
-    "This ends this membership. The account and its membership history are retained. Any independent access grants must be managed separately.":
-    "Cette action met fin à l’adhésion. Le compte et son historique sont conservés. Les accès indépendants se gèrent séparément."}
-   </p>}
    {operation==="create_audit_delegation"&&<label className="block text-sm">{english?"Expiry (optional)":"Expiration (facultative)"}<input type="datetime-local" value={auditEndsAt} onChange={event=>setAuditEndsAt(event.target.value)} className={goldenInputClassName}/></label>}
    <P6ReasonField value={reason} onChange={setReason} disabled={loading}/>
    {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}

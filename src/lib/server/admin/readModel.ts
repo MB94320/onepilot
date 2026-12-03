@@ -21,10 +21,11 @@ export async function readAdminMembershipHistory(context:AdminContext, userId:st
   if(!membershipHistoryUuid.test(userId))throw new AdminDenied("FORBIDDEN",400);
 
   const db=await createClient();
-  let result=await db.rpc("p6_admin_membership_history_page" as never,{
-    p_tenant:tenant,p_target:userId,p_before_at:cursor?.occurredAt??null,p_before_id:cursor?.id??null,
-  } as never);
-  const legacy=!cursor&&result.error?.code==="PGRST202";
+  const pageArgs={p_tenant:tenant,p_target:userId,p_before_at:cursor?.occurredAt??null,p_before_id:cursor?.id??null};
+  let result=await db.rpc("p6_admin_membership_history_page_v2" as never,pageArgs as never);
+  if(result.error?.code==="PGRST202"&&result.error.message.includes("p6_admin_membership_history_page_v2"))
+    result=await db.rpc("p6_admin_membership_history_page" as never,pageArgs as never);
+  const legacy=!cursor&&result.error?.code==="PGRST202"&&result.error.message.includes("p6_admin_membership_history_page");
   if(legacy)result=await db.rpc("p6_admin_membership_history" as never,{p_tenant:tenant,p_target:userId} as never);
   if(result.error){
     if(result.error.code==="42501")throw new AdminDenied("FORBIDDEN",403);

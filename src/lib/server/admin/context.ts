@@ -8,6 +8,14 @@ import { ROLE_SIMULATION_COOKIE } from "@/lib/server/authorization/requireOrgani
 import { createClient } from "@/lib/supabase/server";
 import { AdminDenied, activeAdminMembership, adminMembershipLifecycleActions, adminRole, resolveAdminContext, type AdminMembership, type AdminScope } from "@/lib/admin/adminContext";
 
+async function readMembershipCapabilities(db:Awaited<ReturnType<typeof createClient>>,tenant:string) {
+  const args={p_tenant:tenant};
+  const versioned=await db.rpc("p6_admin_membership_capabilities_v2" as never,args as never);
+  if(versioned.error?.code==="PGRST202"&&versioned.error.message.includes("p6_admin_membership_capabilities_v2"))
+    return db.rpc("p6_admin_membership_capabilities" as never,args as never);
+  return versioned;
+}
+
 const adminIdentity = cache(async () => {
   const db = await createClient();
   const {data:{user}, error:authError} = await db.auth.getUser();
@@ -78,7 +86,7 @@ export const getAdminContext = cache(async (scope: AdminScope, reference?: strin
   const context = resolveAdminContext({scope, actorId:user.id, founder, tenant:{id:org.id,name:org.name,reference:org.slug || org.id}, membership, verifiedFounderTenantRole, entitled, entitlements:keys,entitlementPlanVersionId:subscription.data?.plan_version_id ?? null});
   const mayReadTenantAccessCapabilities=context.authoritySource!=="platform_superadmin"&&!(await cookies()).has(ROLE_SIMULATION_COOKIE);
   const [capability,audit,delegation,invitation] = await Promise.all([
-    db.rpc("p6_admin_membership_capabilities" as never, {p_tenant:org.id} as never),
+    readMembershipCapabilities(db,org.id),
     getDelegatedAuditCapability(org.id),
     mayReadTenantAccessCapabilities?db.rpc("p6_admin_access_delegation_options" as never,{p_tenant:org.id} as never):null,
     mayReadTenantAccessCapabilities?db.rpc("p6_admin_invitation_capability" as never,{p_tenant:org.id} as never):null,

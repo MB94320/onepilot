@@ -3,12 +3,15 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
 import ts from "typescript";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { AdminContext } from "../../src/lib/admin/adminContext.ts";
 import * as commands from "../../src/lib/admin/adminCommand.ts";
 import * as delegation from "../../src/lib/admin/adminAccessDelegation.ts";
 import * as invitations from "../../src/lib/admin/adminInvitationCommandReceipt.ts";
 import { adminCanOfferMembershipRevocation, adminMembershipLifecycleActions } from "../../src/lib/admin/adminContext.ts";
 import { parseMembershipHistory } from "../../src/lib/admin/adminMembershipHistory.ts";
+import { validAuditReason } from "../../src/lib/p6-ui/reason.ts";
 
 const tenant = "10000000-0000-4000-8000-000000000001";
 const foreignTenant = "10000000-0000-4000-8000-000000000002";
@@ -105,4 +108,141 @@ test("revocation appears in scoped history without audit metadata", () => {
   rows: [{ id: "42", action: event.action_key, occurredAt: revokedAt }], limited: false,
  });
  assert.equal(parseMembershipHistory([{ ...event, organization_id: foreignTenant }], tenant, target), null);
+});
+
+const actionModule = ts.transpileModule(readFileSync("src/components/admin/AdminProductActions.tsx", "utf8"), {
+ compilerOptions: {module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022},
+}).outputText;
+const activeMember = {organization_id: tenant, organization: "Fixture", role: "member", status: "active"};
+const fixtureUser = {id: target, email: "fixture-member@example.test"};
+type Modal = {title:string;confirmLabel:string;onConfirm?:()=>Promise<void>;onClose:()=>void;loading?:boolean};
+
+function mountRevocation(language: "FR" | "EN", fetchCommand: typeof fetch) {
+ const fallback = createRequire(import.meta.url);
+ const states: unknown[] = [];
+ const refs: {current:unknown}[] = [];
+ let stateIndex = 0, refIndex = 0, refreshes = 0;
+ let open: (()=>void) | undefined, editReason: ((value:string)=>void) | undefined, modal: Modal | undefined;
+ const ports: Record<string,unknown> = {
+  react: {...React,useEffect:()=>undefined,useState:(initial:unknown)=>{
+   const index=stateIndex++;
+   if(!(index in states))states[index]=initial;
+   return [states[index],(value:unknown)=>{states[index]=value;}];
+  },useRef:(initial:unknown)=>{
+   const index=refIndex++;
+   return refs[index]??(refs[index]={current:initial});
+  }},
+  "next/navigation": {useRouter:()=>({refresh:()=>{refreshes++;}})},
+  "@/lib/admin/adminContext": {adminCanOfferMembershipRevocation},
+  "@/lib/p6-ui/reason": {validAuditReason},
+  "@/components/p6/P6Primitives": {
+   P6Modal: ({children,...props}:React.PropsWithChildren<Modal>)=>{
+    modal=props;
+    return React.createElement("section",{role:"dialog","aria-label":props.title},children);
+   },
+   P6Button: ({children,onClick,...props}:React.PropsWithChildren<React.ComponentProps<"button">>)=>{
+    open=onClick as (()=>void)|undefined;
+    return React.createElement("button",{type:"button","aria-haspopup":props["aria-haspopup"]},children);
+   },
+  },
+  "@/components/p6/P6ReasonField": {
+   P6ReasonField: ({value,onChange,disabled}:{value:string;onChange:(value:string)=>void;disabled:boolean})=>{
+    editReason=onChange;
+    return React.createElement("label",null,language==="FR"?"Motif":"Reason",React.createElement("textarea",{value,disabled,readOnly:true}));
+   },
+  },
+ };
+ const exports:Record<string,React.ComponentType<Record<string,unknown>>>={};
+ new Function("require","exports","fetch",actionModule)(
+  (id:string)=>ports[id]??(id.startsWith(".")||id.startsWith("@/")?{}:fallback(id)),exports,fetchCommand);
+ function render(props:Record<string,unknown>={}):{html:string;modal:Modal|undefined} {
+  stateIndex=0;
+  refIndex=0;
+  open=undefined;
+  editReason=undefined;
+  modal=undefined;
+  const html=renderToStaticMarkup(React.createElement(exports.AdminMembershipRevocationAction,{
+   context,row:fixtureUser,membership:activeMember,language,...props,
+  }));
+  return {html,modal};
+ }
+ return {
+  render,refreshes:()=>refreshes,
+  open:()=>{assert.ok(open);open();},
+  reason:(value:string)=>{assert.ok(editReason);editReason(value);},
+ };
+}
+
+test("the mounted user-detail action confirms the exact membership under a single submission",async()=>{
+ const pending=Promise.withResolvers<Response>();
+ const calls:unknown[]=[];
+ const view=mountRevocation("FR",async(input,init)=>{
+  assert.equal(input,"/api/organizations/fixture/admin/commands");
+  assert.equal(init?.method,"POST");
+  calls.push(JSON.parse(String(init?.body)));
+  return pending.promise;
+ });
+ assert.match(view.render().html,/aria-haspopup="dialog">Révoquer l’adhésion/);
+ view.open();
+ const preview=view.render();
+ assert.match(preview.html,/role="dialog" aria-label="Révoquer l’adhésion"/);
+ assert.match(preview.html,/fixture-member@example\.test/);
+ assert.match(preview.html,/>Fixture</);
+ assert.equal(preview.modal?.confirmLabel,"Confirmer la révocation");
+ assert.equal(preview.modal?.onConfirm,undefined);
+ assert.equal(calls.length,0);
+ view.reason("Fin de l’adhésion de recette");
+ const confirm=view.render().modal?.onConfirm;
+ assert.ok(confirm);
+ const submit=Promise.all([confirm(),confirm()]);
+ assert.deepEqual(calls,[{action:"revoke_membership",targetId:target,tenantId:tenant,
+  reason:"Fin de l’adhésion de recette",payload:{}}]);
+ assert.equal(view.render().modal?.loading,true);
+ view.render().modal?.onClose();
+ assert.ok(view.render().modal);
+ pending.resolve(Response.json({verified:true,result:receipt}));
+ await submit;
+ await confirm();
+ assert.equal(calls.length,1);
+ assert.equal(view.refreshes(),1);
+ assert.match(view.render().html,/role="status"[^>]*>Adhésion révoquée et seconde lecture confirmée/);
+ assert.doesNotMatch(view.render().html,/aria-haspopup="dialog"/);
+});
+
+test("a stale verified receipt cannot confirm another member and requires readback before retry",async()=>{
+ let calls=0;
+ const view=mountRevocation("EN",async()=>{
+  calls++;
+  return Response.json({verified:true,result:{...receipt,user_id:actor}});
+ });
+ assert.match(view.render().html,/aria-haspopup="dialog">Revoke membership/);
+ view.open();
+ assert.equal(view.render().modal?.confirmLabel,"Confirm revocation");
+ view.reason("Close the test membership");
+ const submit=view.render().modal?.onConfirm;
+ assert.ok(submit);
+ await submit();
+ await submit();
+ const current=view.render();
+ assert.equal(calls,1);
+ assert.equal(current.modal?.onConfirm,undefined);
+ assert.match(current.html,/role="alert"[^>]*>The revocation result still needs verification/);
+ current.modal?.onClose();
+ assert.equal(view.refreshes(),1);
+ assert.equal(view.render().modal,undefined);
+});
+
+test("the direct control stays hidden for protected, foreign and revoked memberships",()=>{
+ const view=mountRevocation("EN",async()=>{throw new Error("No POST expected");});
+ for(const props of [
+  {row:{...fixtureUser,id:actor}},
+  {row:{...fixtureUser,role:"Platform Superadmin"}},
+  {row:{...fixtureUser,role:"platform_founder"}},
+  {membership:{...activeMember,organization_id:foreignTenant}},
+  {membership:{...activeMember,status:"revoked"}},
+  {context:{...context,membershipLifecycleActions:[]}},
+  {context:{...context,authoritySource:"platform_superadmin"}},
+ ])assert.equal(view.render(props).html,"");
+ const details=readFileSync("src/components/admin/AdminUserDetails.tsx","utf8");
+ assert.match(details,/membership\.organization_id===context\.activeTenantId&&[\s\S]*?<AdminMembershipRevocationAction[^>]+membership=\{membership\}/);
 });
