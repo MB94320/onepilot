@@ -42,6 +42,6 @@ export async function readDelegatedPlanning(reference:string,projectId:string){
   if(!confirmation.data)return {status:"denied"} as const;
   const confirmed=identity(confirmation.data,projectId);
   if(!confirmed)return {status:"unavailable"} as const;
-  return {status:"ready",project:confirmed,dependencies,tasks:tasks.map(task=>({...task,project_code:confirmed.code,project_name:confirmed.name}))} as const;
+  return {status:"ready",organizationId:tenantId,project:confirmed,dependencies,tasks:tasks.map(task=>({...task,project_code:confirmed.code,project_name:confirmed.name}))} as const;
  }catch{return {status:"unavailable"} as const;}
 }

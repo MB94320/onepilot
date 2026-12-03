@@ -15,12 +15,19 @@ if (!checkOnly) assert.equal(process.env.P6ONE_DEMO_CD_ENABLED, '1');
 
 const uuid = process.env.P6ONE_COOLIFY_DEMO_UUID ?? '';
 assert.match(uuid, /^[a-z0-9-]{16,50}$/);
-const token = process.env.P6ONE_COOLIFY_DEMO_TOKEN;
-assert.ok(token, 'The Coolify technical credential must be configured');
+const {P6ONE_COOLIFY_DEMO_READ_TOKEN: readToken, P6ONE_COOLIFY_DEMO_PROMOTION_TOKEN: promotionToken} = process.env;
+assert.ok(!process.env.P6ONE_COOLIFY_DEMO_TOKEN, 'The legacy shared Coolify credential is unsupported');
+if (checkOnly) {
+  assert.ok(readToken && !promotionToken, 'The check requires only the Coolify read credential');
+} else {
+  assert.ok(promotionToken && !readToken, 'Promotion requires only the Coolify deployment credential');
+}
+const token = checkOnly ? readToken : promotionToken;
 const target = new URL(process.env.P6ONE_COOLIFY_DEMO_API ?? '');
 assert.ok(target.href === 'http://127.0.0.1:8000/', 'The Coolify API must stay on the private runner');
 
 async function api(method, path, body) {
+  if (checkOnly) assert.equal(method, 'GET', 'The Coolify check may only read');
   const response = await fetch(new URL(`/api/v1${path}`, target), {
     method, redirect: 'error', signal: AbortSignal.timeout(10_000),
     headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'content-type': 'application/json' },

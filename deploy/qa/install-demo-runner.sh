@@ -15,7 +15,7 @@ readonly unit="/etc/systemd/system/$service"
 readonly repository=https://github.com/MB94320/onepilot
 
 fail() { printf '%s\n' "$1" >&2; exit 1; }
-usage() { printf 'Usage: %s --verify-package FILE | --install EXPECTED_HOSTNAME\n' "$0"; }
+usage() { printf 'Usage: %s --verify-package FILE | --check-account EXPECTED_HOSTNAME | --install EXPECTED_HOSTNAME\n' "$0"; }
 
 verify_package() {
   [[ -f $1 && ! -L $1 ]] || fail 'Runner archive is missing or is a symbolic link.'
@@ -28,7 +28,7 @@ verify_package() {
 case "${1:-}" in
   --help) usage; exit 0 ;;
   --verify-package) (($# == 2)) || { usage; exit 64; }; verify_package "$2"; exit 0 ;;
-  --install) (($# == 2)) || { usage; exit 64; } ;;
+  --install|--check-account) (($# == 2)) || { usage; exit 64; } ;;
   *) usage; exit 64 ;;
 esac
 
@@ -41,8 +41,6 @@ source /etc/os-release
 for command in curl tar sha256sum runuser useradd systemctl flock; do
   command -v "$command" >/dev/null || fail "Required command missing: $command."
 done
-exec 9>/run/p6one-demo-runner-install.lock
-flock -n 9 || fail 'Another DEMO runner provisioning process is active.'
 
 private_api_status() {
   curl --noproxy '*' --silent --show-error --output /dev/null --write-out '%{http_code}' \
@@ -53,10 +51,27 @@ verify_account() {
   local login home shell
   IFS=: read -r login _ _ _ _ home shell < <(getent passwd "$account")
   [[ $login == "$account" && $home == "$runner_dir" && $shell == /usr/sbin/nologin ]] || fail 'Existing runner account does not match the dedicated account.'
-  if command -v sudo >/dev/null && sudo -n -l -U "$account" >/dev/null 2>&1; then
-    fail 'The runner account has sudo privileges.'
+  if command -v sudo >/dev/null; then
+    local policy='' status=0
+    policy=$(LC_ALL=C sudo -n -l -U "$account" 2>&1) || status=$?
+    if [[ $status == 0 || $status == 1 ]] &&
+       [[ $policy =~ ^User\ $account\ is\ not\ allowed\ to\ run\ sudo\ on\ [A-Za-z0-9._-]+\.$ ]]; then
+      printf 'P6ONE_RUNNER_SUDO_POLICY=DENIED (sudo -l exit %s)\n' "$status"
+    elif [[ $status == 0 ]]; then
+      fail 'Sudo lists privileges for the dedicated runner account. Review its effective sudo policy before continuing.'
+    else
+      fail "Could not verify the dedicated runner sudo policy (sudo -l exit $status)."
+    fi
   fi
 }
+
+if [[ $1 == --check-account ]]; then
+  verify_account
+  exit 0
+fi
+
+exec 9>/run/p6one-demo-runner-install.lock
+flock -n 9 || fail 'Another DEMO runner provisioning process is active.'
 
 if [[ -e $unit || -L $unit ]]; then
   [[ -f $state_dir/registered && ! -L $unit && -x $runner_dir/runsvc.sh ]] || fail 'An existing runner service is not managed by this installer.'
@@ -78,14 +93,29 @@ archive=''
 unit_tmp=''
 trap 'unset registration_token; [[ -z $archive ]] || rm -f -- "$archive"; [[ -z $unit_tmp ]] || rm -f -- "$unit_tmp"' EXIT
 
-if [[ ! -e $state_dir && ! -L $state_dir && ! -e $runner_dir && ! -L $runner_dir ]] && ! getent passwd "$account" >/dev/null; then
+start_fresh=false
+resume_account=false
+if [[ ! -e $runner_dir && ! -L $runner_dir ]]; then
+  if [[ ! -e $state_dir && ! -L $state_dir ]] && ! getent passwd "$account" >/dev/null; then
+    start_fresh=true
+  elif [[ -d $state_dir && ! -L $state_dir && $(stat -c '%u:%g:%a' -- "$state_dir") == 0:0:700 &&
+          -z $(find "$state_dir" -mindepth 1 -maxdepth 1 -print -quit) ]] && getent passwd "$account" >/dev/null; then
+    verify_account
+    resume_account=true
+    printf 'P6ONE_RUNNER_RESUME=ACCOUNT_CREATED\n'
+  fi
+fi
+
+if $start_fresh || $resume_account; then
   archive=$(mktemp /var/tmp/p6one-demo-runner.XXXXXXXX.tar.gz)
   curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
     --tlsv1.2 --connect-timeout 10 --max-time 300 --retry 2 --output "$archive" "$archive_url"
   verify_package "$archive"
-  install -d -m 0700 "$state_dir"
-  useradd --system --user-group --home-dir "$runner_dir" --no-create-home --shell /usr/sbin/nologin "$account"
-  verify_account
+  if $start_fresh; then
+    install -d -m 0700 "$state_dir"
+    useradd --system --user-group --home-dir "$runner_dir" --no-create-home --shell /usr/sbin/nologin "$account"
+    verify_account
+  fi
   install -d -m 0700 -o "$account" -g "$account" "$runner_dir"
   runuser -u "$account" -- tar -xzf - --no-same-owner --no-same-permissions -C "$runner_dir" < "$archive"
   runuser -u "$account" -- install -m 0755 "$runner_dir/bin/runsvc.sh" "$runner_dir/runsvc.sh"

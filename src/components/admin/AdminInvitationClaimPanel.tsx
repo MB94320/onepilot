@@ -8,6 +8,7 @@ import {P6Button,P6CoverageNotice} from "@/components/p6/P6Primitives";
 import {P6ReasonField} from "@/components/p6/P6ReasonField";
 import {invitationClaimRecord,invitationClaimToken,normalizeInvitationClaimId,parseInvitationClaimStatus,type InvitationClaimState} from "@/lib/admin/adminInvitationClaim";
 import {validAuditReason} from "@/lib/p6-ui/reason";
+import {domainLabel} from "@/lib/p6-ui/domainLabels";
 
 const copy={
  FR:{
@@ -15,6 +16,10 @@ const copy={
   loading:"Vérification du statut…",
   unavailable:"Le rattachement ne peut pas être vérifié avec cette session.",
   refresh:"Actualiser le statut",
+  selectedModules:"Modules sélectionnés",
+  requiredModules:"Modules du profil membre sous le plan actuel",
+  missingModules:"Modules requis absents de la sélection",
+  noModules:"Aucun",
   prepare:"Préparer le rattachement",
   activate:"Activer le rattachement",
   existingAccount:"Identifiant du compte Auth existant",
@@ -43,6 +48,10 @@ const copy={
   loading:"Checking status…",
   unavailable:"Claim status cannot be verified with this session.",
   refresh:"Refresh status",
+  selectedModules:"Selected modules",
+  requiredModules:"Member profile modules under the current plan",
+  missingModules:"Required modules missing from the selection",
+  noModules:"None",
   prepare:"Prepare attachment",
   activate:"Activate attachment",
   existingAccount:"Existing Auth account ID",
@@ -104,6 +113,8 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
   return ()=>controller.abort();
  },[invitationId,organizationId,refresh,url]);
 
+ const profile=loaded&&"profile" in loaded?loaded.profile:null;
+ const displayModules=(modules:string[])=>modules.map(key=>domainLabel(key,language==="EN"?"en":"fr")).join(", ")||labels.noModules;
  const action=problem==="partialProfile"?null:loaded?.state==="unprepared"?"prepare":loaded?.state==="verified"?"activate":null;
  const valid=validAuditReason(reason)&&(action!=="prepare"||Boolean(normalizeInvitationClaimId(user)));
 
@@ -156,8 +167,13 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
   <div role="status" className="space-y-2 text-sm">
    {loaded?.state==="unavailable"
     ? <P6CoverageNotice title={labels.title} tone="warning">{loaded.error==="MFA_REQUIRED"?labels.mfa:labels.unavailable}</P6CoverageNotice>
-    : loaded&&problem!=="partialProfile"?<p>{labels.state[loaded.state as InvitationClaimState]}</p>:!problem?<p>{labels.loading}</p>:null}
+    : loaded&&problem!=="partialProfile"?<p>{profile?.complete===false?labels.partialProfile:labels.state[loaded.state as InvitationClaimState]}</p>:!problem?<p>{labels.loading}</p>:null}
   </div>
+  {profile&&<dl className="space-y-2 text-[13px]">
+   <div><dt className="font-semibold">{labels.selectedModules}</dt><dd>{displayModules(profile.selected_modules)}</dd></div>
+   <div><dt className="font-semibold">{labels.requiredModules}</dt><dd>{displayModules(profile.required_modules)}</dd></div>
+   {profile.missing_modules.length>0&&<div><dt className="font-semibold">{labels.missingModules}</dt><dd>{displayModules(profile.missing_modules)}</dd></div>}
+  </dl>}
   {token&&<div className="space-y-1 text-[13px]">
    <p>{labels.instructions}</p>
    <dl className="space-y-2">

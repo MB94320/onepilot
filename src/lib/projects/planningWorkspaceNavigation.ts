@@ -3,6 +3,8 @@ import {scopedWorkspaceRoutes} from '../business/scopedWorkspaceRoutes.ts';
 
 export const planningWorkspaceViews = ['wbs','gantt','critical','alerts'] as const;
 export type PlanningWorkspaceView = typeof planningWorkspaceViews[number];
+export const delegatedPlanningViews = ['wbs','gantt','critical'] as const satisfies readonly PlanningWorkspaceView[];
+export type DelegatedPlanningView = typeof delegatedPlanningViews[number];
 
 const projectIdPattern=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
@@ -18,11 +20,11 @@ export function delegatedWbsPath(tenantReference:string,projectId:string):string
 }
 
 /** This link selects a view, never grants access to the project. */
-export function delegatedWbsRequest(query:Record<string,string|string[]|undefined>){
+export function delegatedPlanningRequest(query:Record<string,string|string[]|undefined>){
  if(!Object.hasOwn(query,"access"))return {kind:"standard"} as const;
- if(query.access!=="wbs"||(query.view!==undefined&&query.view!=="wbs")||
-  typeof query.projectId!=="string"||!projectIdPattern.test(query.projectId))return {kind:"invalid"} as const;
- return {kind:"delegated",projectId:query.projectId.toLowerCase()} as const;
+ const view=delegatedPlanningViews.find(value=>value===(query.view??"wbs"));
+ if(query.access!=="wbs"||!view||typeof query.projectId!=="string"||!projectIdPattern.test(query.projectId))return {kind:"invalid"} as const;
+ return {kind:"delegated",projectId:query.projectId.toLowerCase(),view} as const;
 }
 const queryKeys = {search:'q',status:'status',project:'projectId',client:'clientId',manager:'managerId',priority:'priority',origin:'origin',effectiveness:'effectiveness',start:'start',end:'end',risk:'risk',critical:'critical'} as const;
 export type PlanningFilterKey = keyof typeof queryKeys;

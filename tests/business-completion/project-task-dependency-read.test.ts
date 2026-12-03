@@ -97,6 +97,7 @@ test('the active Project 360 READ drawer mounts the dependency card outside the 
     const values={
       planningTaskRequested:true,taskEditing:false,deliverableCreating:false,projectDeliverableRequested:false,milestoneCreating,
       planningTask:row(task),english,canManage,canEditTask:canManage,canCreatePlanningDeliverable:false,closePlanningTask:()=>{},
+      taskMilestones:[],
       taskStaffingHref:canReadStaffing?'/project?view=team':null,
       Link:({href,children}:React.PropsWithChildren<{href:string}>)=>React.createElement('a',{href},children),
       goldenSecondaryButtonClassName:'',Users:()=>null,

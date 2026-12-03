@@ -44,7 +44,11 @@ test("the WBS URL mounts the exact project guard before the ordinary Projects mo
  const protectedPath="src/app/[orgId]/(protected)";
  assert.equal(existsSync(protectedPath+"/projects/gantt/page.tsx"),false);
  const route=readFileSync(protectedPath+"/(project-planning-access)/projects/gantt/page.tsx","utf8");
- assert.match(route,/if\(request.kind==="delegated"\)\{\s+const result=await readDelegatedPlanning\(orgId,request.projectId\);\s+return <DelegatedProjectWbs result=\{result\}\/>;\s+\}\s+return <P6ModuleBoundary params=\{params\} moduleKey="projects">/);
+ assert.match(route,/if\(request.kind==="delegated"\)\{\s+const result=await readDelegatedPlanning\(orgId,request.projectId\);\s+return <DelegatedProjectWbs result=\{result\} view=\{request.view\}\/>;\s+\}\s+return <P6ModuleBoundary params=\{params\} moduleKey="projects">/);
+ const delegated=readFileSync('src/components/projects/DelegatedProjectWbs.tsx','utf8');
+ assert.match(delegated,/<ProjectGanttBoard tasks=\{tasks\} authorizedTasks=\{tasks\} dependencies=\{dependencies\}\s+projectScope=\{\{organizationId,projectId:project.id,label:scopeLabel\}\}/);
+ assert.match(delegated,/resolveProjectRecordSelection\(tasks,readProjectRecordSelection\(query\)\)/);
+ assert.doesNotMatch(delegated,/\bon(?:Edit|Archive|Restore)(?:Task)?=/);
  assert.match(readFileSync("src/lib/server/projects/delegatedPlanning.ts","utf8"),/has\(ROLE_SIMULATION_COOKIE\)\)return \{status:"denied"\}/);
 });
 

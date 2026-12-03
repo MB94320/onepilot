@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {delegatedWbsPath,delegatedWbsRequest,projectRecordSelectionQuery,readPlanningWorkspace,readProjectRecordSelection,timelineMilestoneMatches,timelineProjectMatches,timelineProjectSearchText} from '../../src/lib/projects/planningWorkspaceNavigation.ts';
+import {delegatedWbsPath,delegatedPlanningRequest,planningWorkspaceQuery,projectRecordSelectionQuery,readPlanningWorkspace,readProjectRecordSelection,timelineMilestoneMatches,timelineProjectMatches,timelineProjectSearchText} from '../../src/lib/projects/planningWorkspaceNavigation.ts';
 
 test('a planning record drawer survives F5 without dropping view, project or filters',()=>{
  const initial=new URLSearchParams('view=critical&projectId=project-1&status=active&q=jalon&foreign=kept');
@@ -102,15 +102,19 @@ test('Timeline keeps a readable parent card for a milestone matched independentl
  assert.match(page,/enriched\.projects\.filter\(row=>timelineProjectMatches\(row,filters,projectClientFilterKey\(row\),visibleProjectIds\)\)/);
 });
 
-test('delegated Planning opens only WBS for one UUID and leaves normal tabs unchanged',()=>{
+test('one project Planning grant selects WBS, Gantt and critical path on the same scoped route',()=>{
  const projectId='50000000-0000-4000-8000-000000000067';
- assert.deepEqual(delegatedWbsRequest({view:'wbs',access:'wbs',projectId}),{kind:'delegated',projectId});
- for(const view of ['gantt','critical','alerts']){
-  assert.deepEqual(delegatedWbsRequest({view,projectId}),{kind:'standard'});
-  assert.deepEqual(delegatedWbsRequest({view,access:'wbs',projectId}),{kind:'invalid'});
+ const legacyQuery=new URLSearchParams({access:'wbs',projectId});
+ assert.deepEqual(delegatedPlanningRequest(Object.fromEntries(legacyQuery)),{kind:'delegated',projectId,view:'wbs'});
+ for(const view of ['wbs','gantt','critical'] as const){
+  const query=new URLSearchParams(planningWorkspaceQuery(legacyQuery,{view}));
+  assert.deepEqual(delegatedPlanningRequest(Object.fromEntries(query)),{kind:'delegated',projectId,view});
+  assert.deepEqual(delegatedPlanningRequest({view,projectId}),{kind:'standard'});
  }
- for(const query of [{access:'wbs'},{access:'wbs',projectId:'all'},{access:['wbs','wbs'],projectId}]){
-  assert.deepEqual(delegatedWbsRequest(query),{kind:'invalid'});
+ for(const query of [{access:'wbs'},{access:'wbs',projectId:'all'},{access:['wbs','wbs'],projectId},
+  {access:'wbs',projectId,view:['gantt','wbs']},{access:'wbs',projectId:[projectId,projectId],view:'gantt'},
+  {access:'wbs',projectId,view:'alerts'},{access:'wbs',projectId,view:'edit'}]){
+  assert.deepEqual(delegatedPlanningRequest(query),{kind:'invalid'});
  }
  const route=readFileSync('src/app/[orgId]/(protected)/(project-planning-access)/projects/gantt/page.tsx','utf8');
  const page=readFileSync('src/components/projects/ProjectManagementPage.tsx','utf8');
@@ -125,7 +129,7 @@ test('a confirmed delegation can link to the authenticated WBS route without gra
  assert.ok(path);
  const url=new URL(path,'https://p6one.example');
  assert.equal(url.pathname,'/nexa-demo/projects/gantt');
- assert.deepEqual(delegatedWbsRequest(Object.fromEntries(url.searchParams)),{kind:'delegated',projectId});
+ assert.deepEqual(delegatedPlanningRequest(Object.fromEntries(url.searchParams)),{kind:'delegated',projectId,view:'wbs'});
  assert.equal(delegatedWbsPath('../asteria',projectId),null);
  assert.equal(delegatedWbsPath('nexa-demo','project-1'),null);
  const dialog=readFileSync('src/components/admin/AdminAccessDelegationDialog.tsx','utf8');

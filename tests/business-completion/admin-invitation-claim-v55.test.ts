@@ -26,6 +26,21 @@ test("claim status checks subject, known state and expiry and never returns the 
  assert.equal(invitationClaimToken.test(token.slice(1)),false);
 });
 
+test("partial claim status projects the selected and missing modules before offering a code",()=>{
+ const profile={required_modules:["profile","projects"],selected_modules:["profile"],missing_modules:["projects"],complete:false};
+ const input={organization_id:tenant,invitation_id:invitation,state:"unsupported",expires_at:null,profile:{...profile,token}};
+ assert.deepEqual(parseInvitationClaimStatus(input,tenant,invitation),{
+  organization_id:tenant,invitation_id:invitation,state:"unsupported",expires_at:null,profile
+ });
+ assert.equal(parseInvitationClaimStatus({...input,state:"verified"},tenant,invitation),null);
+ assert.equal(parseInvitationClaimStatus({...input,profile:{...profile,missing_modules:[]}},tenant,invitation),null);
+ assert.equal(parseInvitationClaimStatus({...input,profile:{...profile,complete:true}},tenant,invitation),null);
+ assert.equal(parseInvitationClaimStatus({...input,profile:{...profile,selected_modules:["profile","profile"]}},tenant,invitation),null);
+
+ const complete={...profile,selected_modules:["profile","projects"],missing_modules:[],complete:true};
+ assert.deepEqual(parseInvitationClaimStatus({...input,state:"unprepared",profile:complete},tenant,invitation)?.state,"unprepared");
+});
+
 test("unsupported partial invitations show the exact refusal without offering another activation",()=>{
  const workspace=readFileSync("src/components/admin/AdminInvitationClaimPanel.tsx","utf8");
  assert.match(workspace,/partialProfile:"Le profil partiel de cette invitation ne peut pas être activé/);

@@ -65,16 +65,18 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Check or deploy exact CI-qualified commit on private Coolify
+      - name: Check private Coolify with the read-only identity
+        if: inputs.check_demo_runner == true || vars.P6ONE_DEMO_CHECK_ONLY == '1'
         env:
-          P6ONE_DEMO_CHECK_ONLY: ${{ inputs.check_demo_runner == true || vars.P6ONE_DEMO_CHECK_ONLY == '1' }}
+          P6ONE_COOLIFY_DEMO_UUID: ${{ vars.P6ONE_COOLIFY_DEMO_UUID }}
+          P6ONE_COOLIFY_DEMO_API: ${{ vars.P6ONE_COOLIFY_DEMO_API }}
+          P6ONE_COOLIFY_DEMO_READ_TOKEN: ${{ secrets.P6ONE_COOLIFY_DEMO_READ_TOKEN }}
+        run: node deploy/qa/promote-coolify-demo.mjs "$GITHUB_SHA" --check-only
+      - name: Promote exact CI-qualified commit with the deployment identity
+        if: inputs.check_demo_runner != true && vars.P6ONE_DEMO_CHECK_ONLY != '1' && vars.P6ONE_DEMO_CD_ENABLED == '1'
+        env:
           P6ONE_DEMO_CD_ENABLED: ${{ vars.P6ONE_DEMO_CD_ENABLED }}
           P6ONE_COOLIFY_DEMO_UUID: ${{ vars.P6ONE_COOLIFY_DEMO_UUID }}
           P6ONE_COOLIFY_DEMO_API: ${{ vars.P6ONE_COOLIFY_DEMO_API }}
-          P6ONE_COOLIFY_DEMO_TOKEN: ${{ secrets.P6ONE_COOLIFY_DEMO_TOKEN }}
-        run: |
-          if [ "$P6ONE_DEMO_CHECK_ONLY" = true ]; then
-            node deploy/qa/promote-coolify-demo.mjs "$GITHUB_SHA" --check-only
-          else
-            node deploy/qa/promote-coolify-demo.mjs "$GITHUB_SHA"
-          fi
+          P6ONE_COOLIFY_DEMO_PROMOTION_TOKEN: ${{ secrets.P6ONE_COOLIFY_DEMO_PROMOTION_TOKEN }}
+        run: node deploy/qa/promote-coolify-demo.mjs "$GITHUB_SHA"
