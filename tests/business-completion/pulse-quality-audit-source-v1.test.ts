@@ -84,8 +84,10 @@ test('the mounted intent uses the same no-store authorized Audit GET, with local
  assert.match(page,/pulseAuditSource\(await response\.json\(\),tenant\?\.id\?\?'',orgId\)/);
  assert.match(page,/audit\.isSuccess&&!audit\.isFetching&&!audit\.isPlaceholderData/);
  assert.match(page,/formatP6Date\(entry\.date,\{locale\}\)/);
- assert.match(route,/p_module_key:'quality',p_permission_key:'READ'/);
- assert.match(route,/p_feature:'quality\.capa',p_permission:'READ'/);
+ assert.match(route,/auditRegistryReadAuthority\(db,tenant\.id\)/);
+ const authority=readFileSync('src/lib/server/auditRegistryReadAuthority.ts','utf8');
+ assert.match(authority,/p_module_key: 'quality', p_permission_key: 'READ'/);
+ assert.match(authority,/p_feature: 'quality\.capa', p_permission: 'READ'/);
  assert.match(route,/p6_project_record_detail/);
  for(const label of ['Lire les audits autorisés','Read authorized audits','Aucun audit accessible','No accessible audit','Le registre des audits est indisponible','The audit register is unavailable']){
   assert.ok(page.includes(label),label);

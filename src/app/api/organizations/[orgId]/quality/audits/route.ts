@@ -5,6 +5,7 @@ import {requireProjectEditAccess} from '@/lib/server/authorization/projectEditAc
 import {OrganizationAuthorizationError,requireOrganizationAccess} from '@/lib/server/authorization/requireOrganizationAccess';
 import {auditSummaryColumns,auditThemeColumns,auditQuestionColumns,auditPublicReadModel} from '@/lib/projects/auditPublicReadModel';
 import {auditRegistryEntries} from '@/lib/projects/auditRegistry';
+import {auditRegistryReadAuthority} from '@/lib/server/auditRegistryReadAuthority';
 import {auditAuthorityProjectBatch,auditAuthorityProjectId} from '@/lib/projects/auditExportAuthority';
 type Row=Record<string,unknown>;
 const headers={'Cache-Control':'private, no-store'};
@@ -15,12 +16,9 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
  const db=await createClient();
  const searchParams=new URL(request.url).searchParams;
  const authority=searchParams.get('view');
- const [read,feature]=await Promise.all([
-  db.rpc('p6one_authorize' as never,{p_organization_id:tenant.id,p_module_key:'quality',p_permission_key:'READ'} as never),
-  db.rpc('p6_feature_authorized' as never,{p_tenant:tenant.id,p_feature:'quality.capa',p_permission:'READ'} as never),
- ]);
- if(read.error||feature.error)throw Error('AUTHORITY_UNAVAILABLE');
- if(read.data!==true||feature.data!==true)return NextResponse.json({message:'Lecture des audits non autorisée dans ce périmètre.'},{status:403,headers});
+ const auditRead=await auditRegistryReadAuthority(db,tenant.id);
+ if(auditRead==='unavailable')throw Error('AUTHORITY_UNAVAILABLE');
+ if(auditRead==='denied')return NextResponse.json({message:'Lecture des audits non autorisée dans ce périmètre.'},{status:403,headers});
  async function projectReadable(id:string){
   const access=await db.rpc('p6_project_record_detail' as never,{p_tenant:tenant!.id,p_project:id} as never);
   if(access.error){

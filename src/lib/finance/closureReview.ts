@@ -157,3 +157,31 @@ export function financeExpectedReceipts(
   scheduled.sort((left, right) => left.expectedDate.localeCompare(right.expectedDate) || left.reference.localeCompare(right.reference));
   return {scheduled, unavailable, unscheduled};
 }
+
+/** Group only dated, reconciled forecast rows. Currency amounts never cross a
+ * currency boundary and forecasts before the cut-off stay in their own month. */
+export function financeExpectedReceiptSchedule(
+  rows: ReturnType<typeof financeExpectedReceipts>["scheduled"],
+  asOf?: string,
+) {
+  const cutoff = validDate(asOf);
+  const monthly = new Map<string, {
+    id: string; month: string; currency: string; count: number; reviewCount: number | null; totalCents: number | null;
+  }>();
+  for (const row of rows) {
+    const month = row.expectedDate.slice(0, 7);
+    const id = month + ":" + row.currency;
+    const entry = monthly.get(id) ?? {id, month, currency: row.currency, count: 0,
+      reviewCount: cutoff === null ? null : 0, totalCents: 0};
+    entry.count++;
+    if (cutoff !== null && entry.reviewCount !== null && row.expectedDate < cutoff) entry.reviewCount++;
+    if (entry.totalCents !== null) {
+      const rowCents = Math.round(row.amount * 100);
+      const next = entry.totalCents + rowCents;
+      entry.totalCents = Number.isSafeInteger(rowCents) && Number.isSafeInteger(next) ? next : null;
+    }
+    monthly.set(id, entry);
+  }
+  return [...monthly.values()].sort((left, right) => left.id.localeCompare(right.id))
+    .map(({totalCents, ...entry}) => ({...entry, amount: totalCents === null ? null : totalCents / 100}));
+}

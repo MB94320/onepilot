@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {financeClosurePeriodCoverage, financeClosureReview, financeExpectedReceipts, type FinanceClosureSourceRow} from "../../src/lib/finance/closureReview.ts";
+import {financeClosurePeriodCoverage, financeClosureReview, financeExpectedReceipts, financeExpectedReceiptSchedule, type FinanceClosureSourceRow} from "../../src/lib/finance/closureReview.ts";
 
 const december: FinanceClosureSourceRow = {
   id: "december", projectId: "orion", projectCode: "PRJ-2026-003", projectLabel: "ORION",
@@ -103,4 +103,35 @@ test("cash forecast flags a duplicate reference outside the selected period", ()
   assert.deepEqual(financeExpectedReceipts([cashSource], [priorPeriod, cashSource]), {
     scheduled: [], unavailable: 1, unscheduled: 0,
   });
+});
+
+test("cash schedule groups recorded forecast months and currencies without moving overdue expectations", () => {
+  const projection = financeExpectedReceipts([
+    cashSource,
+    {...cashSource, id: "p2", currency: "USD", period: {...cashSource.period, invoice_reference: "FAC-02",
+      forecast_collection_date: "2026-12-09", collected_amount: 360, outstanding_amount: 40}},
+    {...cashSource, id: "p3", period: {...cashSource.period, invoice_reference: "FAC-03",
+      forecast_collection_date: "2027-01-03", invoice_due_date: "2026-12-11"}},
+    {...cashSource, id: "p4", period: {...cashSource.period, invoice_reference: "FAC-04",
+      forecast_collection_date: "2026-12-18", invoiced_amount: 10.37, collected_amount: 0.27, outstanding_amount: 10.10}},
+    {...cashSource, id: "p5", period: {...cashSource.period, invoice_reference: "FAC-05", forecast_collection_date: null}},
+  ]);
+  assert.equal(projection.unscheduled, 1);
+  assert.deepEqual(financeExpectedReceiptSchedule(projection.scheduled,"2026-12-18"),[
+    {id:"2026-12:EUR",month:"2026-12",currency:"EUR",count:2,reviewCount:1,amount:310.1},
+    {id:"2026-12:USD",month:"2026-12",currency:"USD",count:1,reviewCount:1,amount:40},
+    {id:"2027-01:EUR",month:"2027-01",currency:"EUR",count:1,reviewCount:0,amount:300},
+  ]);
+});
+
+test("cash schedule leaves counts or totals unavailable when the date or sum cannot be justified", () => {
+  const [sample] = financeExpectedReceipts([cashSource]).scheduled;
+  const amount=Number.MAX_SAFE_INTEGER / 100;
+  const [large] = financeExpectedReceiptSchedule([
+    {...sample,amount}, {...sample,id:"overflow",amount},
+  ],"2026-02-31");
+  assert.equal(large.amount,null);
+  assert.equal(large.reviewCount,null);
+  assert.equal(large.count,2);
+  assert.deepEqual(financeExpectedReceiptSchedule([], "2026-12-18"), []);
 });

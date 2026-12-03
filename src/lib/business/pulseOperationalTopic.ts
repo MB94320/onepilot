@@ -16,5 +16,6 @@ export function pulseOperationalTopic(question: string) {
     || /\b(rapproch\w*|reconcil\w*)\b/.test(normalized) && /\b(pca|fae|cut.off)\b/.test(normalized)) return 'closure-review';
   if (/\b(competences?|skills?)\b/.test(normalized) && /\b(charges?|workload|capacite|capacity|staffing|affectations?|assignments?)\b/.test(normalized)) return 'skill-workload';
   if (/\b(capacite|capacity|staffing)\b/.test(normalized)) return 'capacity';
+  if (/\b(?:audits?|aud-[a-z0-9]+)\b/.test(normalized)) return 'quality-audit';
   return null;
 }

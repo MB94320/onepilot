@@ -9,7 +9,7 @@ import OnepilotPdfButton from "@/components/projects/OnepilotPdfButton";
 import {financeClosureReport} from "@/lib/finance/closureReport";
 import {P6DataTable} from "@/components/p6/P6DataTable";
 import {P6Button, P6CoverageNotice, P6SectionCard} from "@/components/p6/P6Primitives";
-import {financeClosurePeriodCoverage, financeClosureReview, financeExpectedReceipts, type FinanceClosureSourceRow} from "@/lib/finance/closureReview";
+import {financeClosurePeriodCoverage, financeClosureReview, financeExpectedReceipts, financeExpectedReceiptSchedule, type FinanceClosureSourceRow} from "@/lib/finance/closureReview";
 import {formatP6Currency, formatP6Date, formatP6Month} from "@/lib/p6-ui/formatters";
 
 export type {FinanceClosureSourceRow};
@@ -36,6 +36,12 @@ const copy = {
     forecastDescription: "Chaque ligne présente un solde ouvert rapproché et une date prévisionnelle enregistrée. L’échéance contractuelle est affichée séparément.",
     forecastCoverage: (planned: number, unscheduled: number, unavailable: number) =>
       `${planned} prévision(s), ${unscheduled} créance(s) sans date prévisionnelle, ${unavailable} source(s) à vérifier.`,
+    forecastSchedule: "Échéancier prévisionnel par mois et devise",
+    forecastScheduleHelp: "Les mois suivent les dates prévisionnelles enregistrées. Les montants ne sont pas cumulés entre devises.",
+    forecastAmountsUnavailable: "Au moins un total dépasse la précision prise en charge.",
+    forecastItemCount: "Créances",
+    forecastReview: "Dates prévisionnelles dépassées",
+    forecastReviewHelp: (date: string) => "Prévisions à réexaminer à la date de référence du " + date + ".",
     forecastEmpty: "Aucune prévision documentée dans ce périmètre.",
     invoiceReference: "Facture", expectedDate: "Date prévisionnelle", dueDate: "Échéance contractuelle", openBalance: "Solde à encaisser",
     operating: "BFR d’exploitation", overall: "BFR global", days: "BFR en jours de CA",
@@ -63,6 +69,12 @@ const copy = {
     forecastDescription: "Each row uses a reconciled open amount and a recorded expected date. The contractual due date is displayed separately.",
     forecastCoverage: (planned: number, unscheduled: number, unavailable: number) =>
       `${planned} planned receipt(s), ${unscheduled} receivable(s) without an expected date, ${unavailable} source(s) to verify.`,
+    forecastSchedule: "Collection schedule by month and currency",
+    forecastScheduleHelp: "Months use the recorded expected dates. Amounts stay separate by currency.",
+    forecastAmountsUnavailable: "At least one total exceeds the supported precision.",
+    forecastItemCount: "Receivables",
+    forecastReview: "Past expected dates",
+    forecastReviewHelp: (date: string) => "Forecasts requiring review as of " + date + ".",
     forecastEmpty: "No documented collection expectations in this scope.",
     invoiceReference: "Invoice", expectedDate: "Expected collection date", dueDate: "Contractual due date", openBalance: "Open balance",
     operating: "Operating BFR", overall: "Total BFR", days: "BFR in revenue days",
@@ -93,6 +105,8 @@ export function FinanceClosureReview({
   const [reportOpen, setReportOpen] = useState(false);
   const locale = language === "EN" ? "en" : "fr";
   const expectedReceipts = showCashCoverage ? financeExpectedReceipts(rows, contextRows) : null;
+  const forecastDate = workingCapitalScope?.reportingDate;
+  const receiptSchedule = expectedReceipts ? financeExpectedReceiptSchedule(expectedReceipts.scheduled, forecastDate) : [];
   const allReviewRows = showCutOff ? financeClosureReview(rows, contextRows) : [];
   const reviewRows = allReviewRows.filter(row => row.status !== "indicative");
   const coverage = showCutOff ? financeClosurePeriodCoverage(allReviewRows) : null;
@@ -196,6 +210,25 @@ export function FinanceClosureReview({
         <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
           {labels.forecastCoverage(expectedReceipts.scheduled.length, expectedReceipts.unscheduled, expectedReceipts.unavailable)}
         </p>
+        {receiptSchedule.length > 0 && <div className="mt-3 space-y-2">
+          <p className="text-xs text-slate-600 dark:text-slate-300">{labels.forecastScheduleHelp}
+            {forecastDate && <> {labels.forecastReviewHelp(formatP6Date(forecastDate, {locale}))}</>}
+          </p>
+          {receiptSchedule.some(row => row.amount === null) && <p className="text-xs">{labels.forecastAmountsUnavailable}</p>}
+          <P6DataTable contextKey="finance-expected-receipt-schedule" label={labels.forecastSchedule}
+            rows={receiptSchedule} initialDensity="compact" canCopy={canCopy} canExport={canExport}
+            exportConfig={{fileName: "onepilot-finance-expected-receipt-schedule"}}
+            columns={[
+              {key: "month", label: labels.period, value: row => row.month,
+                displayValue: row => formatP6Month(row.month + "-01", {locale})},
+              {key: "currency", label: labels.currency, value: row => row.currency},
+              {key: "amount", label: labels.openBalance, value: row => row.amount,
+                displayValue: row => money(row.amount, row.currency)},
+              {key: "count", label: labels.forecastItemCount, value: row => row.count},
+              ...(forecastDate ? [{key: "review", label: labels.forecastReview, value: (row: typeof receiptSchedule[number]) => row.reviewCount}] : []),
+            ]} />
+        </div>}
+
         {expectedReceipts.scheduled.length ? <div className="mt-3">
           <P6DataTable contextKey="finance-expected-receipts" label={labels.forecastTitle}
             rows={expectedReceipts.scheduled} initialDensity="compact" canCopy={canCopy} canExport={canExport}
