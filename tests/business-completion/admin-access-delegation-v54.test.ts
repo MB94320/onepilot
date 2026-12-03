@@ -139,3 +139,14 @@ test("the user action and tenant route fail closed and keep existing lifecycle g
  assert.match(handler,/context.membershipLifecycleActions.some/);
  assert.match(view,/context.scope==="tenant"[\s\S]*?Array.isArray\(context.accessDelegationOptions\)/);
 });
+
+test("external recipient receives only the explicitly returned WBS read option",()=>{
+ const planning={module_key:"projects",permission_key:"READ",scope_key:"projects.planning"};
+ const write={...planning,permission_key:"WRITE"};
+ const projectRead={...planning,scope_key:"project"};
+ const options=[option,planning,projectRead,write];
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient(options,"external"),[planning]);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([projectRead,option],"external"),[]);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient(options,"member"),options);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient(options,"owner"),[]);
+});

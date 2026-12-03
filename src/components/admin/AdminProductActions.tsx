@@ -13,6 +13,7 @@ import {canOfferAdminInvitationAction} from '@/lib/admin/adminInvitationCommandR
 import {adminInvitationCanOfferCancellation} from '@/lib/admin/adminInvitationGovernance';
 import { domainLabel } from "@/lib/p6-ui/domainLabels";
 import { adminCanOfferMembershipRoleChange, type AdminContext } from "@/lib/admin/adminContext";
+import {adminDelegationOptionsForRecipient} from "@/lib/admin/adminAccessDelegation";
 import type { AdminCommand } from "@/lib/admin/adminCommand";
 import type { AdminProductOptions, AdminRow } from "@/lib/server/admin/readModelCore";
 import {adminPrivacyCommandError,adminPrivacyCopy,adminPrivacyValue} from './adminPrivacyWorkspace';
@@ -57,7 +58,8 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
  const [auditEndsAt,setAuditEndsAt]=useState("");
  const auditRules=options.auditDelegations?.filter(grant=>grant.user_id===row.id)??[];
  const delegationAvailable=context.scope==="tenant"&&Boolean(context.activeTenantId&&context.tenantReference)&&
-  Array.isArray(context.accessDelegationOptions)&&["manager","member","user"].includes(membership?.role??"");
+  Array.isArray(context.accessDelegationOptions)&&["manager","member","user","external"].includes(membership?.role??"");
+ const recipientDelegationOptions=adminDelegationOptionsForRecipient(context.accessDelegationOptions??[],membership?.role??"");
  const auditAvailable=context.scope==="tenant"&&context.canManageAuditDelegations===true&&options.auditDelegations!==undefined;
  const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState("");const [success,setSuccess]=useState("");
  const actorProtected=row.id===context.actorId || String(row.role).includes("Platform Superadmin") || !eligible.length;
@@ -125,8 +127,8 @@ try{
   {success && <span role="status" className="text-xs text-emerald-700 dark:text-emerald-300">{success}</span>}
   {delegationsOpen&&delegationAvailable&&context.activeTenantId&&context.tenantReference&&context.accessDelegationOptions&&
    <AdminAccessDelegationDialog tenantId={context.activeTenantId} tenantReference={context.tenantReference}
-    recipientId={row.id} recipient={String(row.full_name??row.id)} options={context.accessDelegationOptions} projects={options.projects}
-    canCreate={membership?.status==="active"&&["manager","member","user"].includes(membership.role)}
+    recipientId={row.id} recipient={String(row.full_name??row.id)} options={recipientDelegationOptions} projects={options.projects}
+    canCreate={membership?.status==="active"&&recipientDelegationOptions.length>0}
     language={english?"EN":"FR"} onClose={()=>setDelegationsOpen(false)} onSubmit={async input=>{
      await runCommand(context,input);setDelegationsOpen(false);
      setSuccess(english?"Delegation saved, audited and verified.":"Délégation enregistrée, auditée et confirmée par seconde lecture.");

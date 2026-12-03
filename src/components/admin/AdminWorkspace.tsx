@@ -35,6 +35,8 @@ import { CurrentSubscription } from "./CurrentSubscription";
 import { formatP6Date, formatP6Number } from "@/lib/p6-ui/formatters";
 import { priceLabel } from "@/lib/subscription/foundation";
 import { AdminPlatformFeatureCatalogue } from "./AdminPlatformFeatureCatalogue";
+import { AdminPlatformOrganizationLookup } from "./AdminPlatformOrganizationLookup";
+import type { PlatformOrganizationLookup } from "@/lib/admin/platformOrganizationLookup";
 import { CommercialCatalogue } from './CommercialCatalogue';
 import {canOfferAdminInvitationAction} from '@/lib/admin/adminInvitationCommandReceipt';
 import {adminInvitationExplanation} from '@/lib/admin/adminInvitationGovernance';
@@ -60,7 +62,7 @@ const invitationStatusTones={pending:'warning',sent:'info',accepted:'success',ex
 const invitationDeliveryTones={READY_TO_SEND:'warning',SENT:'success',CANCELLED:'danger',UNAVAILABLE:'neutral'} as const;
 const moduleKeys=(value:unknown):string[]=>Array.isArray(value)?value.filter((key):key is string=>typeof key==='string'):String(value??'').split(/,\s*/).filter(Boolean);
 
-export function AdminWorkspace({context,section,model}: {context:AdminContext;section:AdminSection;model:ReadModel}) {
+export function AdminWorkspace({context,section,model,organizationLookup}: {context:AdminContext;section:AdminSection;model:ReadModel;organizationLookup?:PlatformOrganizationLookup}) {
  const [localDetail,setLocalDetail]=useState<AdminRow|null>(null);
  const [,updateWorkspace]=useWorkspaceQuery(adminSubscriptionWorkspaceDefaults);
  const [,updateUsersWorkspace]=useWorkspaceQuery(adminUsersWorkspaceDefaults);
@@ -295,6 +297,7 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
     {label:metricsLabels.securityAlerts,value:model.metrics.securityAlerts,icon:ShieldCheck,tone:"neutral" as const},
   ]).map(k=><P6KpiCard key={k.label} {...k} value={k.value==null?metricsLabels.unavailable:formatP6Number(k.value,{locale})} description={metricsLabels.source}/>)}</P6KpiGrid>;
  const content = <>
+  {isOrganizations&&organizationLookup&&<AdminPlatformOrganizationLookup lookup={organizationLookup} total={model.unavailable?null:model.total} language={language}/>}
   {platform&&section==="plans"&&<AdminPlatformFeatureCatalogue features={model.platformFeatures} language={language}/>}
   {"metrics" in model && model.metrics && section !== "overview" && <P6CoverageNotice title={metricsLabels.coverageTitle} tone="info">{metricsLabels.coverageDescription}</P6CoverageNotice>}
   {model.unavailable ? <P6EmptyState title={isInvitation?invitationCopy.sourceUnavailable:isAudit?auditCopy.sourceUnavailable:isUsers?userCopy.sourceUnavailable:isSessions?sessionCopy.sourceUnavailable:isPrivacy?privacyCopy.sourceUnavailable:isOrganizations?organizationCopy.sourceUnavailable:isSecurity?securityCopy.sourceUnavailable:isIdentity?identityCopy.sourceUnavailable:isAlert?alertsCopy.sourceUnavailable:"Source non disponible"} description={isInvitation?invitationCopy.sourceError:isAudit?auditCopy.sourceDetail:isUsers?userCopy.sourceDescription:isSessions?sessionCopy.sourceDetail:isPrivacy?privacyCopy.sourceDetail:isOrganizations?organizationCopy.sourceDetail:isSecurity?securityCopy.sourceDetail:isIdentity?identityCopy.sourceError:isAlert?alertsCopy.sourceDetail:model.unavailable}/> : columns.length ? <>

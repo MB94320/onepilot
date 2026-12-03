@@ -2,14 +2,15 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { AdminDenied, requireAdminSection, type AdminContext, type AdminSection } from "@/lib/admin/adminContext";
 import { readAdminModel } from "./readModelCore";
+import type { PlatformOrganizationLookup } from "@/lib/admin/platformOrganizationLookup";
 import { membershipHistoryUuid,parseMembershipHistoryCursor,type MembershipHistoryCursor,parseMembershipHistory } from "@/lib/admin/adminMembershipHistory";
 export type { AdminRow } from "./readModelCore";
 
 /** Only a resolved, verified server context selects the read scope. */
-export async function readAdminSection(context: AdminContext, section: AdminSection, page = 0) {
+export async function readAdminSection(context: AdminContext, section: AdminSection, page = 0, organizationLookup?:PlatformOrganizationLookup) {
   requireAdminSection(context, section);
   const db = await createClient();
-  return readAdminModel(db, context, section, page);
+  return readAdminModel(db, context, section, page, organizationLookup);
 }
 
 /** A bounded projection of the canonical audit log for a single tenant membership. */

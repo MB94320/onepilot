@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { createClient } from "../../supabase/server";
 import type { AdminContext, AdminSection } from "../../admin/adminContext";
+import { literalOrganizationSearchPattern,type PlatformOrganizationLookup } from "../../admin/platformOrganizationLookup.ts";
 import { parseAdminPlatformFeatureCatalogue,type AdminPlatformFeature } from "../../admin/adminPlatformFeatureCatalogue.ts";
 import { parseAdminPlatformAuditPage } from "../../admin/adminPlatformAudit.ts";
 import { adminInvitationOpenWindow } from "../../admin/adminInvitationGovernance.ts";
@@ -50,11 +51,27 @@ export function assertTenantProjection(context:AdminContext,rows:AdminRow[]) {
  }
 }
 
-export async function readAdminModel(db:ReadDb,context:AdminContext,section:AdminSection,page=0) {
+export async function readAdminModel(db:ReadDb,context:AdminContext,section:AdminSection,page=0,organizationLookup?:PlatformOrganizationLookup) {
  assertAdminReadScope(context);
  if(context.scope === "tenant" && ["organizations","plans","integrations"].includes(section))throw new Error("ROLE_DENIED");
  const pageSize=50;
  const base={scope:context.scope,activeTenantId:context.activeTenantId,total:0,pageSize,page,limited:false,unavailable:null as string|null,commercial:null as CommercialCatalogue|null,commercialState:'UNAVAILABLE' as 'PREPARED'|'LIVE'|'UNAVAILABLE',priceGuarantees:[] as AdminRow[],commercialEligibilities:[] as AdminRow[],commercialDiscounts:[] as AdminRow[],licenseRows:[] as AdminRow[],platformFeatures:null as AdminPlatformFeature[]|null};
+ if(section==="organizations"&&organizationLookup&&organizationLookup.state!=="none"){
+  if(organizationLookup.state==="invalid")return {...base,rows:[] as AdminRow[]};
+  const start=page*pageSize,end=start+pageSize-1;
+  const unavailable={...base,rows:[] as AdminRow[],unavailable:"La recherche du registre des entreprises est indisponible."};
+  if(!Number.isSafeInteger(start)||start<0||!Number.isSafeInteger(end))return unavailable;
+  const source=db.from("organizations").select("id,name,slug,type,created_at",{count:"exact"});
+  const exact=organizationLookup.field==="reference";
+  const query=exact?source.eq("id",organizationLookup.value):
+   source.filter(organizationLookup.field,"imatch",literalOrganizationSearchPattern(organizationLookup.value));
+  const result=await query.order("id",{ascending:true}).range(start,end);
+  if(result.error||result.count===null||!Number.isSafeInteger(result.count)||result.count<0||
+   !Array.isArray(result.data)||result.data.length>Math.min(pageSize,Math.max(0,result.count-start))||
+   (exact&&(result.count>1||result.data.some(row=>row.id!==organizationLookup.value))))return unavailable;
+  const rows:AdminRow[]=result.data.map(row=>({...row,organization:row.name}));
+  return {...base,rows,total:result.count,limited:result.count>pageSize};
+ }
  const commercial=async()=>{
   const result=await db.rpc("p6_subscription_foundation" as never,{p_scope:context.scope,p_tenant:context.activeTenantId} as never);
   // Only a missing pre-GO RPC permits an EXPLICIT prepared catalogue, generated from the local SQL.
@@ -96,7 +113,7 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
   const result=await db.rpc("p6_admin_platform_audit" as never,{p_offset:offset} as never);
   const audit=result.error?null:parseAdminPlatformAuditPage(result.data,offset,pageSize);
   if(!audit)return unavailable;
-  const rows=await resolveAuditActors(audit.rows.map(row=>({
+  const rows:AdminRow[]=await resolveAuditActors(audit.rows.map(row=>({
    ...row,organization:row.organization_id?names.get(row.organization_id)??"Non disponible":"P6ONE",
   })));
   return {...base,rows,total:audit.total,limited:audit.total>pageSize};

@@ -22,6 +22,12 @@ export function isAdminProjectDelegationOption(value:AdminAccessDelegationOption
  if(value.scope_key==="projects.planning")return value.module_key==="projects";
  return value.scope_key==="project"&&(value.module_key==="projects"||value.module_key==="finance");
 }
+export function adminDelegationOptionsForRecipient(
+ options:readonly AdminAccessDelegationOption[],role:string,
+):readonly AdminAccessDelegationOption[] {
+ if(role==="external")return options.filter(option=>option.scope_key==="projects.planning"&&isAdminProjectDelegationOption(option));
+ return ["manager","member","user"].includes(role)?options:[];
+}
 export function isAdminAccessDelegationAction(action:string):action is AdminAccessDelegationAction {
  return (ADMIN_ACCESS_DELEGATION_ACTIONS as readonly string[]).includes(action);
 }

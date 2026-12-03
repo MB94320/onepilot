@@ -51,6 +51,24 @@ async function ownProfile(page,{tenant,role,email}){
  },{tenant,role,email});
 }
 
+async function waitForActor(page,expected){
+ const deadline=Date.now()+420000;
+ let previousStatus="";
+ while(Date.now()<deadline){
+  const current=new URL(page.url());
+  if(current.origin===origin&&current.pathname==="/profile"){
+   const profile=await ownProfile(page,expected).catch(()=>null);
+   if(profile?.status===200&&profile.exactActor&&profile.founder===false&&profile.exactMembership&&profile.aal==="aal2")return;
+   const status=profile?.status===200&&profile.founder?"WRONG_ACCOUNT_FOUNDER":
+    profile?.status===200&&profile.exactActor?"CHECK_MEMBERSHIP_OR_MFA":"WAITING_FOR_DEDICATED_ACCOUNT";
+   if(status!==previousStatus)console.log("ADM20_SIGN_IN_PENDING",status);
+   previousStatus=status;
+  }
+  await new Promise(resolve=>setTimeout(resolve,1500));
+ }
+ throw new Error("No matching synthetic account with active AAL2 was observed in the dedicated browser.");
+}
+
 function isProjectRead(response,tenant){
  if(response.request().method()!=="GET")return false;
  const url=new URL(response.url());
@@ -112,9 +130,7 @@ try{
  const email=actorEmail(scenario);
  console.log("QA_READY_FOR_LOCAL_SIGN_IN",scenarioKey,email,origin+"/profile");
  // The operator uses the regular login and MFA screens, without sharing credentials.
- await page.waitForURL(url=>url.origin===origin&&url.pathname==="/profile",{timeout:420000});
- const profile=await ownProfile(page,{tenant:scenario.tenant.id,role:scenario.role,email});
- assert.deepEqual(profile,{status:200,exactActor:true,founder:false,exactMembership:true,aal:"aal2"},"The selected synthetic actor and current AAL2 session must both be verified.");
+ await waitForActor(page,{tenant:scenario.tenant.id,role:scenario.role,email});
  console.log("ADM20_AUTHENTICATED_ACTOR",{scenario:scenarioKey,role:scenario.role,aal:"aal2"});
 
  const project=await observeOwnProject(page,scenario.tenant);
