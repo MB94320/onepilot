@@ -72,7 +72,7 @@ test('the detail restores scoped organization and rule effect through refresh, a
  const detail=readFileSync('src/components/admin/AdminUserDetails.tsx','utf8');
  assert.match(detail,/context\.scope==='platform'&&organizations\.size>0/);
  assert.match(detail,/\(!filters\.effect\|\|grant\.effect===filters\.effect\)/);
- assert.match(detail,/!options\?<P6CoverageNotice title=\{copy\.noRuleSource\}/);
+ assert.match(detail,/\(!options\|\|accessSources\?\.rules===null\|\|\(accessSources\?\.truncated&&visibleGrants\.length===0\)\)\?<P6CoverageNotice title=\{copy\.noRuleSource\}/);
  assert.match(detail,/filters\.invalid&&<P6CoverageNotice/);
 });
 
