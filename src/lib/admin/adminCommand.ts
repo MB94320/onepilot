@@ -2,7 +2,7 @@ import {ADMIN_ACCESS_DELEGATION_ACTIONS,isAdminAccessDelegationAction,validAdmin
 import type { AdminContext } from "./adminContext";
 import { validAuditReason } from "../p6-ui/reason.ts";
 export const ADMIN_COMMANDS=[
- "suspend_membership","reactivate_membership","set_membership_role","change_plan",
+ "suspend_membership","reactivate_membership","set_membership_role","set_membership_expiry","change_plan",
  "modify_profile","set_membership_modules","create_project_grant","revoke_project_grant",
  "create_invitation","cancel_invitation","attach_resource","detach_resource",
  "create_privacy_request","cancel_privacy_request","create_audit_delegation","revoke_audit_delegation",
@@ -23,7 +23,7 @@ export function parseAdminCommand(context:AdminContext,input:unknown) {
  const patch=payload as Record<string,unknown>;
  const action=body.action as AdminCommand;
  const keys:Record<AdminCommand,readonly string[]>={
-  suspend_membership:[],reactivate_membership:[],set_membership_role:["role"],change_plan:["plan_version_id","billing_cycle"],
+  suspend_membership:[],reactivate_membership:[],set_membership_role:["role"],set_membership_expiry:["ends_at"],change_plan:["plan_version_id","billing_cycle"],
   modify_profile:["full_name"],set_membership_modules:["module_keys"],create_project_grant:["project_id","effect"],revoke_project_grant:[],
   create_invitation:["email","first_name","last_name","role","module_keys"],cancel_invitation:[],
   attach_resource:["user_id","expected_email","confirmed"],detach_resource:["user_id","confirmed"],
@@ -34,6 +34,12 @@ export function parseAdminCommand(context:AdminContext,input:unknown) {
  if(Object.keys(patch).some(key=>!keys[action].includes(key)))throw new Error("VALIDATION_ERROR");
  if(action === "set_membership_role" && !["admin","manager","member"].includes(String(patch.role)) &&
     !(patch.role==="external" && context.scope==="tenant" && context.canTransitionExternalMembership===true))throw new Error("ROLE_DENIED");
+ if(action === "set_membership_expiry"){
+  if(context.scope!=="tenant"||!context.membershipLifecycleActions?.includes(action))throw new Error("ROLE_DENIED");
+  if(typeof patch.ends_at!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/.test(patch.ends_at)||
+     !Number.isFinite(Date.parse(patch.ends_at)))throw new Error("VALIDATION_ERROR");
+  return {action,targetId:body.targetId.toLowerCase(),tenantId,reason:body.reason.trim(),payload:patch};
+ }
  if(action === "change_plan" && (typeof patch.plan_version_id!=="string" || !uuid.test(patch.plan_version_id) || !["monthly","annual"].includes(String(patch.billing_cycle))))throw new Error("VALIDATION_ERROR");
  if(action === "modify_profile" && (typeof patch.full_name!=="string" || patch.full_name.trim().length<2 || patch.full_name.length>160))throw new Error("VALIDATION_ERROR");
  if(action === "set_membership_modules" && (!Array.isArray(patch.module_keys) || patch.module_keys.length>20 || patch.module_keys.some(value=>typeof value!=="string")))throw new Error("VALIDATION_ERROR");

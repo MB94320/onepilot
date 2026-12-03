@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Boxes, KeyRound, LockKeyhole, PauseCircle, RotateCcw, ShieldCheck, UserRoundPen } from "lucide-react";
+import { Boxes, CalendarDays, KeyRound, LockKeyhole, PauseCircle, RotateCcw, ShieldCheck, UserRoundPen } from "lucide-react";
 import { goldenInputClassName } from "@/components/golden/GoldenPage";
 import { P6ActionMenu, P6Button, P6CoverageNotice, P6Modal } from "@/components/p6/P6Primitives";
 import { P6ReasonField } from "@/components/p6/P6ReasonField";
@@ -12,7 +12,7 @@ import { adminInvitationCopy, invitationCancellationNeedsReadback, invitationCom
 import {canOfferAdminInvitationAction} from '@/lib/admin/adminInvitationCommandReceipt';
 import {adminInvitationCanOfferCancellation} from '@/lib/admin/adminInvitationGovernance';
 import { domainLabel } from "@/lib/p6-ui/domainLabels";
-import { adminCanOfferMembershipRoleChange, type AdminContext } from "@/lib/admin/adminContext";
+import { adminCanOfferMembershipExpiry,adminCanOfferMembershipRoleChange, type AdminContext } from "@/lib/admin/adminContext";
 import {adminDelegationOptionsForRecipient} from "@/lib/admin/adminAccessDelegation";
 import type { AdminCommand } from "@/lib/admin/adminCommand";
 import type { AdminProductOptions, AdminRow } from "@/lib/server/admin/readModelCore";
@@ -20,7 +20,9 @@ import {adminPrivacyCommandError,adminPrivacyCopy,adminPrivacyValue} from './adm
 import {AdminAccessDelegationDialog,adminAccessDelegationCopy} from "./AdminAccessDelegationDialog";
 import {adminIdentityCopy,adminIdentityValue} from './adminIdentityWorkspace';
 
-type Membership=AdminProductOptions["accounts"][number]["memberships"][number];
+type Membership=AdminProductOptions["accounts"][number]["memberships"][number] & {
+ starts_at?:string|null;ends_at?:string|null;suspended_at?:string|null;revoked_at?:string|null;
+};
 type Operation=AdminCommand|null;
 
 function endpoint(context:AdminContext){return context.scope === "platform" ? "/api/platform/admin/commands" : `/api/organizations/${encodeURIComponent(context.tenantReference!)}/admin/commands`;}
@@ -38,6 +40,7 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
  const router=useRouter();
  const english=useP6SelectorLanguage()==="EN";
  const roleLabel=english?"Change primary role":"Modifier le rôle principal";
+ const expiryLabel=english?"Set membership expiry":"Fixer ou prolonger l’échéance";
  const grantAuditLabel=english?"Delegate audit access":"Déléguer la lecture de l’audit";
  const revokeAuditLabel=english?"Revoke audit access":"Révoquer la lecture de l’audit";
  const memberships=((row.memberships as Membership[]|undefined) ?? []).filter(m=>context.scope === "platform" || m.organization_id===context.activeTenantId);
@@ -56,6 +59,10 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
  const [requestType,setRequestType]=useState("rectification");
  const [targetId,setTargetId]=useState(row.id);
  const [auditEndsAt,setAuditEndsAt]=useState("");
+ const [membershipEndsAt,setMembershipEndsAt]=useState("");
+ const expiryTime=Date.parse(membershipEndsAt);
+ const currentExpiry=membership?.ends_at?Date.parse(membership.ends_at):0;
+ const validExpiry=Number.isFinite(expiryTime)&&expiryTime>currentExpiry;
  const auditRules=options.auditDelegations?.filter(grant=>grant.user_id===row.id)??[];
  const delegationAvailable=context.scope==="tenant"&&Boolean(context.activeTenantId&&context.tenantReference)&&
   Array.isArray(context.accessDelegationOptions)&&["manager","member","user","external"].includes(membership?.role??"");
@@ -67,12 +74,13 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
  const lifecycleOnly=context.membershipLifecycleActions!==undefined;
  function begin(next:AdminCommand,target=row.id){
   const first=eligible[0];setTenantId(first?.organization_id ?? "");setModules(first?.module_keys ?? []);setProjectId(options.projects.find(p=>p.organization_id===first?.organization_id)?.id ?? "");setRole(["admin","manager","member","external"].includes(first?.role ?? "") ? first!.role : "member");
-  setFullName(String(row.full_name ?? ""));setEffect("deny");setRequestType("rectification");setTargetId(target);setAuditEndsAt("");setReason("");setError("");setSuccess("");setOperation(next);
+  setFullName(String(row.full_name ?? ""));setEffect("deny");setRequestType("rectification");setTargetId(target);setAuditEndsAt("");setMembershipEndsAt("");setReason("");setError("");setSuccess("");setOperation(next);
  }
  function changeTenant(value:string){const next=eligible.find(item=>item.organization_id===value);setTenantId(value);setModules(next?.module_keys ?? []);setProjectId(options.projects.find(p=>p.organization_id===value)?.id ?? "");setRole(["admin","manager","member","external"].includes(next?.role ?? "") ? next!.role : "member");if(operation==="suspend_membership"||operation==="reactivate_membership")setOperation(next?.status==="suspended"?"reactivate_membership":"suspend_membership");}
  async function submit(){
-  if(!operation || !tenantId || !reasonValid(reason) || loading)return;
-  const payload:Record<string,unknown>=operation==="modify_profile"?{full_name:fullName.trim()}:operation==="set_membership_role"?{role}:operation==="set_membership_modules"?{module_keys:modules}:operation==="create_project_grant"?{project_id:projectId,effect}:operation==="create_privacy_request"?{request_type:requestType}:operation==="create_audit_delegation"&&auditEndsAt?{ends_at:new Date(auditEndsAt).toISOString()}:{};
+  if(!operation || !tenantId || !reasonValid(reason) || loading||
+     (operation==="set_membership_expiry"&&(!validExpiry||!adminCanOfferMembershipExpiry(context,membership))))return;
+  const payload:Record<string,unknown>=operation==="modify_profile"?{full_name:fullName.trim()}:operation==="set_membership_role"?{role}:operation==="set_membership_expiry"?{ends_at:new Date(expiryTime).toISOString()}:operation==="set_membership_modules"?{module_keys:modules}:operation==="create_project_grant"?{project_id:projectId,effect}:operation==="create_privacy_request"?{request_type:requestType}:operation==="create_audit_delegation"&&auditEndsAt?{ends_at:new Date(auditEndsAt).toISOString()}:{};
   setLoading(true);setError("");
 try{
    await runCommand(context,{action:operation,targetId,tenantId,reason,payload});
@@ -88,10 +96,11 @@ try{
   finally{setLoading(false);}
  }
  if(actorProtected)return <P6ActionMenu label={String(row.full_name ?? "utilisateur")} onView={onView}/>;
- const title=operation==="create_audit_delegation"?grantAuditLabel:operation==="revoke_audit_delegation"?revokeAuditLabel:operation==="modify_profile"?"Modifier l’identité":operation==="set_membership_role"?roleLabel:operation==="suspend_membership"?"Suspendre l’appartenance":operation==="reactivate_membership"?"Réactiver l’appartenance":operation==="set_membership_modules"?"Gérer les modules":operation==="create_project_grant"?"Créer un accès projet":operation==="revoke_project_grant"?"Révoquer l’accès projet":operation==="create_privacy_request"?"Créer une demande de confidentialité":"Action administrateur";
+ const title=operation==="create_audit_delegation"?grantAuditLabel:operation==="revoke_audit_delegation"?revokeAuditLabel:operation==="modify_profile"?"Modifier l’identité":operation==="set_membership_role"?roleLabel:operation==="set_membership_expiry"?expiryLabel:operation==="suspend_membership"?"Suspendre l’appartenance":operation==="reactivate_membership"?"Réactiver l’appartenance":operation==="set_membership_modules"?"Gérer les modules":operation==="create_project_grant"?"Créer un accès projet":operation==="revoke_project_grant"?"Révoquer l’accès projet":operation==="create_privacy_request"?"Créer une demande de confidentialité":"Action administrateur";
  const auditOperation=operation==="create_audit_delegation"||operation==="revoke_audit_delegation";
  const valid=reasonValid(reason) && (!auditOperation || (reason.trim().length>=8 && (!auditEndsAt||Number.isFinite(Date.parse(auditEndsAt))))) && Boolean(tenantId) && (operation!=="modify_profile" || fullName.trim().length>=2) && (operation!=="create_project_grant" || Boolean(projectId)) &&
-  (operation!=="set_membership_role" || !lifecycleOnly || role!==membership?.role);
+  (operation!=="set_membership_role" || !lifecycleOnly || role!==membership?.role) &&
+  (operation!=="set_membership_expiry" || validExpiry&&adminCanOfferMembershipExpiry(context,membership));
  const lifecycle=membership?.status==="suspended"?"reactivate_membership":"suspend_membership";
  const lifecycleAction={label:lifecycle==="reactivate_membership"?"Réactiver l’appartenance":"Suspendre l’appartenance",icon:lifecycle==="reactivate_membership"?RotateCcw:PauseCircle,onSelect:()=>begin(lifecycle),tone:lifecycle==="reactivate_membership"?"emerald" as const:"amber" as const};
  const lifecycleEligible=Boolean(membership && (membership.status==="active" || membership.status==="suspended") &&
@@ -107,6 +116,9 @@ try{
  const baseMenuItems=lifecycleOnly ? [
   ...(adminCanOfferMembershipRoleChange(context,membership)?[roleAction]:[]),
   ...(lifecycleEligible?[lifecycleAction]:[]),
+  ...(adminCanOfferMembershipExpiry(context,membership)?[{
+   label:expiryLabel,icon:CalendarDays,onSelect:()=>begin("set_membership_expiry"),tone:"sky" as const,
+  }]:[]),
  ] : [
   {label:"Modifier l’identité",icon:UserRoundPen,onSelect:()=>begin("modify_profile"),tone:"sky" as const},
   roleAction,
@@ -139,6 +151,15 @@ try{
    <label className="block text-sm">Organisation<select className={goldenInputClassName} value={tenantId} disabled={loading || context.scope==="tenant"} onChange={event=>changeTenant(event.target.value)}>{eligible.map(item=><option key={item.organization_id} value={item.organization_id}>{item.organization}</option>)}</select></label>
    {operation==="modify_profile" && <label className="block text-sm">Nom affiché<input className={goldenInputClassName} value={fullName} maxLength={160} onChange={event=>setFullName(event.target.value)}/></label>}
    {operation==="set_membership_role" && <label className="block text-sm">{english?"New role":"Nouveau rôle"}<select className={goldenInputClassName} value={role} onChange={event=>setRole(event.target.value)}>{roleChoices.map(value=><option key={value} value={value}>{value==="external"?(english?"External":"Externe"):value==="admin"?"Tenant Admin":value==="manager"?"Manager":english?"Member":"Membre"}</option>)}</select></label>}
+   {operation==="set_membership_expiry"&&membership?.ends_at&&Number.isFinite(currentExpiry)&&
+    <p className="text-[13px]">{english?"Current expiry (local time)":"Échéance actuelle (heure locale)"}{" "}
+     <time dateTime={membership.ends_at}>{new Date(currentExpiry).toLocaleString(english?"en":"fr")}</time>
+    </p>}
+   {operation==="set_membership_expiry"&&<label className="block text-sm">
+    {english?"New expiry (local time)":"Nouvelle échéance (heure locale)"}
+    <input required type="datetime-local" value={membershipEndsAt} onChange={event=>setMembershipEndsAt(event.target.value)}
+      disabled={loading} className={goldenInputClassName}/>
+   </label>}
    {operation==="set_membership_modules" && <fieldset className="space-y-2"><legend className="text-sm font-semibold">Modules autorisés par le plan</legend>{availableModules.map(module=><label key={module.key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={modules.includes(module.key)} onChange={event=>setModules(current=>event.target.checked?[...new Set([...current,module.key])]:current.filter(key=>key!==module.key))}/>{module.label}</label>)}</fieldset>}
    {operation==="create_project_grant" && <><label className="block text-sm">Projet<select className={goldenInputClassName} value={projectId} onChange={event=>setProjectId(event.target.value)}>{options.projects.filter(project=>project.organization_id===tenantId).map(project=><option key={project.id} value={project.id}>{project.name}</option>)}</select></label><label className="block text-sm">Effet<select className={goldenInputClassName} value={effect} onChange={event=>setEffect(event.target.value)}><option value="deny">Refuser explicitement</option><option value="allow">Autoriser explicitement</option></select></label></>}
    {operation==="create_privacy_request" && <label className="block text-sm">Type de demande<select className={goldenInputClassName} value={requestType} onChange={event=>setRequestType(event.target.value)}><option value="export">Export des données</option><option value="rectification">Rectification</option><option value="erasure">Effacement à instruire</option><option value="anonymization">Anonymisation à instruire</option></select></label>}

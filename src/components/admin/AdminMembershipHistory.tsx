@@ -13,7 +13,7 @@ const copy={
   refresh:"Actualiser le journal",
   more:"Afficher les entrées précédentes",
   unavailable:"Le journal n’a pas pu être lu avec cette session.",
-  empty:"Aucune suspension ni réactivation visible dans le journal.",
+  empty:"Aucune action d’adhésion visible dans le journal.",expiry:"Échéance d’adhésion enregistrée",
   limited:"Dernières entrées visibles du journal.",
  },
  EN:{
@@ -22,7 +22,7 @@ const copy={
   refresh:"Refresh audit log",
   more:"Show older entries",
   unavailable:"The audit log could not be read with this session.",
-  empty:"No suspension or reactivation is visible in the audit log.",
+  empty:"No membership actions are visible in the audit log.",expiry:"Membership expiry saved",
   limited:"Latest visible audit entries.",
  },
 } as const;
@@ -82,7 +82,7 @@ export function AdminMembershipHistory({tenantId,tenantReference,userId,language
   {history&&<div role="status" className="space-y-2 text-[13px]">
    {history.rows.length===0?<p>{labels.empty}</p>:<ul className="space-y-1">
     {history.rows.map(event=><li key={event.id} className="flex flex-wrap gap-x-3 gap-y-1">
-     <span>{audit.actions[event.action]}</span>
+     <span>{event.action==="admin.set_membership_expiry"?labels.expiry:audit.actions[event.action]}</span>
      <time dateTime={event.occurredAt}>{formatP6DateTime(event.occurredAt,{locale:language==="FR"?"fr":"en",timeZone:"UTC",fallback:audit.unknown})}</time>
     </li>)}
    </ul>}
