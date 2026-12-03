@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { createClient } from "../../supabase/server";
 import type { AdminContext, AdminSection } from "../../admin/adminContext";
+import { adminInvitationOpenWindow } from "../../admin/adminInvitationGovernance.ts";
 import type { AdminUserAccessSources, AdminUserExplicitRule, AdminUserRolePermission } from "../../admin/adminUserAccessScope";
 import type { CommercialCatalogue } from "../../subscription/commercial";
 import preparedCatalogue from "../../subscription/prepared-catalogue.json" with {type:"json"};
@@ -20,7 +21,7 @@ type Source = {table:string;select:string;tenantColumn?:string};
 const sources: Partial<Record<AdminSection,Source>> = {
  organizations:{table:"organizations",select:"id,name,slug,type,created_at",tenantColumn:"id"},
  identities:{table:"hr_employees",select:"id,organization_id,user_id,employee_number,first_name,last_name,professional_email,employment_status,is_active"},
- invitations:{table:"admin_user_invitations",select:"id,organization_id,email,first_name,last_name,intended_role,module_keys,status,created_at,invited_user_id,sent_at,revoked_at"},
+ invitations:{table:"admin_user_invitations",select:"id,organization_id,email,first_name,last_name,intended_role,module_keys,status,created_at,invited_user_id,sent_at,accepted_at,revoked_at,expires_at"},
  subscriptions:{table:"platform_subscriptions",select:"id,organization_id,plan_version_id,billing_cycle,status,starts_at,renews_at,ends_at,cancel_at_period_end,is_current,platform_plan_versions(version,currency,price_monthly,price_annual,included_seats,trial_days,benefits,entitlements,quotas,platform_plans(name,code))"},
  seats:{table:"canonical_tenant_seats",select:"organization_id,plan_code,seats_limit,seats_reserved,seats_used,seats_available"},
  plans:{table:"platform_plan_versions",select:"id,plan_id,version,currency,price_monthly,price_annual,included_seats,trial_days,benefits,entitlements,quotas,effective_from,effective_to,platform_plans(name,code,featured,quote_only)",tenantColumn:""},
@@ -180,11 +181,13 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
   if(currentOnly)query=query.eq("is_current",true);
   const result=await query.order(source.table === "canonical_audit_events" ? "occurred_at" : source.table === "canonical_tenant_seats" ? "organization_id" : "id",{ascending:source.table !== "canonical_audit_events"}).range(page*pageSize,(page+1)*pageSize-1);
   if(result.error)return {...base,rows:[] as AdminRow[],unavailable:"La source de données n’est pas disponible. Actualisez ou contactez votre administrateur. Aucune donnée de substitution n’est affichée."};
+  const observedAt=Date.now();
   let rows:AdminRow[]=(result.data as unknown as AdminRow[] ?? []).map(row=>{
    const version=row.platform_plan_versions as {version?:number;currency?:string;price_monthly?:number|null;price_annual?:number|null;included_seats?:number;trial_days?:number;benefits?:unknown;entitlements?:unknown;quotas?:unknown;platform_plans?:{name?:string;code?:string}}|undefined;
    const plan=(row.platform_plans ?? version?.platform_plans) as {name?:string;code?:string;featured?:boolean;quote_only?:boolean}|undefined;
    const {platform_plan_versions:unusedVersion,platform_plans:unusedPlan,...projected}=row;void unusedVersion;void unusedPlan;
-   return {...projected,id:String(row.id ?? row.user_id ?? row.organization_id),organization:names.get(String(row.organization_id ?? (source.table === "organizations" ? row.id : ""))) ?? context.tenantName ?? "Non disponible",...(plan ? {plan_name:plan.name,plan_code:plan.code,recommended:plan.featured,quote_only:plan.quote_only} : {}),...(version ? {plan_version:version.version,currency:version.currency,price_monthly:version.price_monthly,price_annual:version.price_annual,included_seats:version.included_seats,trial_days:version.trial_days,benefits:version.benefits,entitlements:version.entitlements,quotas:version.quotas} : {}),...(source.table === "admin_user_invitations" ? {delivery_state:row.revoked_at ? "CANCELLED" : row.sent_at ? "SENT" : "READY_TO_SEND"} : {})};
+   const invitationWindow=source.table==="admin_user_invitations"?adminInvitationOpenWindow(row,observedAt):null;
+   return {...projected,id:String(row.id ?? row.user_id ?? row.organization_id),organization:names.get(String(row.organization_id ?? (source.table === "organizations" ? row.id : ""))) ?? context.tenantName ?? "Non disponible",...(plan ? {plan_name:plan.name,plan_code:plan.code,recommended:plan.featured,quote_only:plan.quote_only} : {}),...(version ? {plan_version:version.version,currency:version.currency,price_monthly:version.price_monthly,price_annual:version.price_annual,included_seats:version.included_seats,trial_days:version.trial_days,benefits:version.benefits,entitlements:version.entitlements,quotas:version.quotas} : {}),...(source.table === "admin_user_invitations" ? {invitation_window:invitationWindow,delivery_state:row.revoked_at ? "CANCELLED" : row.sent_at ? "SENT" : invitationWindow==="open" ? "READY_TO_SEND" : "UNAVAILABLE"} : {})};
   });
   assertTenantProjection(context,rows);
   if(source.table === "canonical_audit_events"){

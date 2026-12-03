@@ -61,5 +61,5 @@ test("forward-fix UI exposes only audited real actions and honest external state
  assert.ok(handler.includes('rpc("p6_admin_people"'));
  assert.ok(handler.includes("verifyCommand"));
  const readModel=readFileSync("src/lib/server/admin/readModelCore.ts","utf8");
- assert.ok(readModel.includes('delivery_state:row.revoked_at ? "CANCELLED" : row.sent_at ? "SENT" : "READY_TO_SEND"'));
+ assert.ok(readModel.includes('delivery_state:row.revoked_at ? "CANCELLED" : row.sent_at ? "SENT" : invitationWindow==="open" ? "READY_TO_SEND" : "UNAVAILABLE"'));
 });

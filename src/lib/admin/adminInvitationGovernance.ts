@@ -1,12 +1,12 @@
 import {dateDay} from '../business/calendar.ts';
 
-type InvitationRow={id?:string;status?:unknown;intended_role?:unknown;created_at?:unknown;sent_at?:unknown;revoked_at?:unknown;delivery_state?:unknown};
+type InvitationRow={id?:string;status?:unknown;intended_role?:unknown;created_at?:unknown;sent_at?:unknown;accepted_at?:unknown;revoked_at?:unknown;expires_at?:unknown;delivery_state?:unknown};
 type Language='FR'|'EN';
 
 const protectedRoles=new Set(['owner','tenant_owner','admin','tenant_admin']);
 const cancellableStates=new Set(['pending','sent']);
 const timestampPattern=/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}(?::?\d{2})?)$/i;
-const invitationDates=[['created','created_at'],['sent','sent_at'],['revoked','revoked_at']] as const;
+const invitationDates=[['created','created_at'],['sent','sent_at'],['accepted','accepted_at'],['revoked','revoked_at'],['expiry','expires_at']] as const;
 
 function invitationTimestamp(value:unknown){
  if(typeof value!=='string'||!timestampPattern.test(value))return null;
@@ -17,13 +17,22 @@ function invitationTimestamp(value:unknown){
 
 export function adminInvitationTimeline(row:InvitationRow){
  const items=invitationDates.map(([id,key])=>({id,timestamp:invitationTimestamp(row[key]),provided:row[key]!==null&&row[key]!==undefined&&row[key]!==''}));
- const times=items.flatMap(item=>item.timestamp===null?[]:[item.timestamp]);
- const conflicting=times.some((time,index)=>index>0&&times[index-1]>time);
+ const times=items.flatMap(item=>item.timestamp===null||item.id==='expiry'?[]:[item.timestamp]);
+ const [created,,accepted,,expiry]=items.map(item=>item.timestamp);
+ const invalidWindow=expiry!==null&&((created!==null&&expiry<=created)||(accepted!==null&&accepted>=expiry));
  return {
   items:items.map(item=>({id:item.id,timestamp:item.timestamp})),
-  incomplete:items.some(item=>item.provided&&item.timestamp===null),
-  conflicting,
+  incomplete:items.some(item=>item.provided&&item.timestamp===null)||(row.status==='accepted'&&accepted===null),
+  conflicting:invalidWindow||times.some((time,index)=>index>0&&times[index-1]>time),
  };
+}
+
+export function adminInvitationOpenWindow(row:InvitationRow,observedAt:number){
+ if((row.status!=='pending'&&row.status!=='sent')||Boolean(row.revoked_at)||Boolean(row.accepted_at))return null;
+ const expiry=invitationTimestamp(row.expires_at);
+ const created=invitationTimestamp(row.created_at);
+ if(expiry===null||created===null||expiry<=created||!Number.isFinite(observedAt))return 'unknown';
+ return expiry<=observedAt?'expired':'open';
 }
 
 function invitationLifecycle(authoritySource:string,row:InvitationRow):AdminInvitationExplanation['code']{

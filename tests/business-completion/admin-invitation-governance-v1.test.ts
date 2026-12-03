@@ -6,7 +6,7 @@ import test from 'node:test';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
-import {adminInvitationCanOfferCancellation,adminInvitationExplanation,adminInvitationTimeline} from '../../src/lib/admin/adminInvitationGovernance.ts';
+import {adminInvitationCanOfferCancellation,adminInvitationExplanation,adminInvitationOpenWindow,adminInvitationTimeline} from '../../src/lib/admin/adminInvitationGovernance.ts';
 import * as invitationCopy from '../../src/lib/admin/adminInvitationWorkspaceCopy.ts';
 import {adminInvitationCopy,invitationCancellationNeedsReadback,invitationCommandError,invitationDelivery,invitationValueLabel} from '../../src/lib/admin/adminInvitationWorkspaceCopy.ts';
 import {adminInvitationSelection,adminInvitationsWorkspaceDefaults,adminServerPageHref} from '../../src/lib/admin/adminUsersWorkspace.ts';
@@ -59,11 +59,14 @@ test('the invitation timeline reads only verified timestamps and distinguishes m
   items:[
    {id:'created',timestamp:Date.parse(created)},
    {id:'sent',timestamp:Date.parse('2026-11-14T10:00:00.280Z')},
+   {id:'accepted',timestamp:null},
    {id:'revoked',timestamp:Date.parse(closed)},
+   {id:'expiry',timestamp:null},
   ],incomplete:false,conflicting:false,
  });
  assert.deepEqual(adminInvitationTimeline({created_at:created,status:'accepted'}).items.slice(1),
-  [{id:'sent',timestamp:null},{id:'revoked',timestamp:null}]);
+  [{id:'sent',timestamp:null},{id:'accepted',timestamp:null},{id:'revoked',timestamp:null},{id:'expiry',timestamp:null}]);
+ assert.equal(adminInvitationTimeline({created_at:created,status:'accepted'}).incomplete,true);
  assert.equal(adminInvitationTimeline({created_at:'2026-02-30T09:00:00Z'}).incomplete,true);
  assert.equal(adminInvitationTimeline({created_at:'2026-11-14T09:00:00'}).incomplete,true);
  assert.equal(adminInvitationTimeline({created_at:created,sent_at:closed,revoked_at:sent}).conflicting,true);
@@ -76,6 +79,25 @@ test('the invitation timeline reads only verified timestamps and distinguishes m
  assert.equal(adminInvitationCopy.FR.timeline.dates.sent,'Envoi enregistré');
  assert.equal(adminInvitationCopy.EN.timeline.dates.sent,'Sending recorded');
  assert.match(adminInvitationCopy.EN.timeline.coverage,/does not confirm receipt/);
+});
+
+test('invitation validity expires exactly at the recorded deadline and remains distinct from stored lifecycle',()=>{
+ const created_at='2026-11-14T09:00:00Z',expires_at='2026-11-15T09:00:00Z';
+ const observed=Date.parse(expires_at);
+ const row={status:'pending',created_at,expires_at};
+ assert.equal(adminInvitationOpenWindow(row,observed-1),'open');
+ assert.equal(adminInvitationOpenWindow(row,observed),'expired');
+ assert.equal(adminInvitationOpenWindow({...row,expires_at:null},observed),'unknown');
+ assert.equal(adminInvitationOpenWindow({...row,expires_at:created_at},observed),'unknown');
+ assert.equal(adminInvitationOpenWindow({...row,revoked_at:created_at},observed),null);
+ assert.equal(adminInvitationOpenWindow({...row,status:'accepted'},observed),null);
+ assert.equal(adminInvitationCanOfferCancellation('tenant_admin',{...row,intended_role:'member'}),true);
+ assert.equal(adminInvitationTimeline({...row,status:'accepted',accepted_at:expires_at}).conflicting,true);
+ assert.equal(adminInvitationTimeline({...row,status:'accepted',accepted_at:'2026-11-15T08:59:00Z'}).conflicting,false);
+ assert.equal(adminInvitationTimeline({...row,status:'revoked',revoked_at:'2026-11-16T08:59:00Z'}).conflicting,false);
+ const source=readFileSync('src/lib/server/admin/readModelCore.ts','utf8');
+ assert.match(source,/invited_user_id,sent_at,accepted_at,revoked_at,expires_at/);
+ assert.match(source,/invitationWindow==="open" \? "READY_TO_SEND" : "UNAVAILABLE"/);
 });
 
 test('invitation selection survives reload and follows the refreshed authorized row',()=>{
