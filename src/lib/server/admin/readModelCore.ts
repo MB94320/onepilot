@@ -135,7 +135,7 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
   const audit=result.error?null:parseAdminPlatformAuditPage(result.data,offset,pageSize);
   if(!audit)return unavailable;
   const rows:AdminRow[]=await resolveAuditActors(audit.rows.map(row=>({
-   ...row,organization:row.organization_id?names.get(row.organization_id)??"Non disponible":"P6ONE",
+   ...row,organization:row.organization_id?names.get(row.organization_id)??row.after_name??"Non disponible":"P6ONE",
   })));
   return {...base,rows,total:audit.total,limited:audit.total>pageSize};
  }

@@ -14,6 +14,8 @@ export type AdminPlatformAuditRow = {
  result:string;
  occurred_at:string;
  authority_source:string|null;
+ before_name?:string;
+ after_name?:string;
 };
 
 export function parseAdminPlatformAuditPage(payload:unknown,offset:number,limit:number) {
@@ -35,7 +37,15 @@ export function parseAdminPlatformAuditPage(payload:unknown,offset:number,limit:
   ids.add(row.id);
   const {id,actor_user_id,organization_id,action_key,target_type,target_id,result,occurred_at}=row;
   const authority_source=["platform_superadmin","tenant_owner","tenant_admin"].includes(row.authority_source??"")?row.authority_source:null;
-  rows.push({id,actor_user_id,organization_id,action_key,target_type,target_id,result,occurred_at,authority_source});
+  const projection={id,actor_user_id,organization_id,action_key,target_type,target_id,result,occurred_at,authority_source};
+  if(action_key==="admin.rename_organization"){
+   const {before_name,after_name}=row;
+   if(!actor_user_id||!organization_id||target_id!==organization_id||target_type!=="organization"||
+     result!=="allow"||authority_source!=="platform_superadmin"||typeof before_name!=="string"||
+     typeof after_name!=="string"||before_name.length<3||before_name.length>120||
+     after_name.length<3||after_name.length>120||before_name===after_name)return null;
+   rows.push({...projection,before_name,after_name});
+  }else rows.push(projection);
  }
  return {rows,total:data.total};
 }

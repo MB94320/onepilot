@@ -101,3 +101,16 @@ test("integrations do not represent providers as configured or permit tenant rea
  await assert.rejects(readAdminModel(db,tenant,"integrations"),/ROLE_DENIED/);
  assert.deepEqual(calls,[]);
 });
+
+test("designation audit exposes only the before and after names from an exact platform event",()=>{
+ const target={...event,action_key:"admin.rename_organization",target_type:"organization",target_id:organizationId,
+  result:"allow",authority_source:"platform_superadmin",before_name:"QA Company",after_name:"QA Renamed"};
+ const page={scope:"platform",total:1,limit:50,offset:0,rows:[{...target,reason:"private",metadata:{session:"private"}}]};
+ assert.deepEqual(parseAdminPlatformAuditPage(page,0,50),{rows:[target],total:1});
+ assert.deepEqual(parseAdminPlatformAuditPage({...page,rows:[{...event,before_name:"unrelated",after_name:"unrelated"}]},0,50),
+  {rows:[event],total:1});
+ for(const restricted of [
+  {...target,before_name:null},{...target,after_name:target.before_name},{...target,authority_source:"tenant_admin"},
+  {...target,result:"deny"},{...target,target_id:null},
+ ])assert.equal(parseAdminPlatformAuditPage({...page,rows:[restricted]},0,50),null);
+});
