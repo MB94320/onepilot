@@ -370,7 +370,7 @@ La livraison connectée utilise toujours le lanceur SSH local avec la clé prot�
 
 ## Mise en service de demo.p6one.com
 
-Le projet P6ONE contient désormais un environnement Coolify vide nommé `demo-public`, distinct de `qa`. La source GitHub `P6ONE DEMO` est préparée mais ne possède pas encore d’installation sur le dépôt. GitHub demande une réauthentification avant son enregistrement. L’installation doit limiter Contents et Metadata à la lecture sur `MB94320/onepilot`. Désactiver la livraison par webhook et utiliser le runner privé prévu pour la promotion après CI.
+Le projet P6ONE contient désormais un environnement Coolify vide nommé `demo-public`, distinct de `qa`. GitHub App P6ONE DEMO installée sur MB94320/onepilot, avec lecture du code et des métadonnées uniquement. Webhook et autorisation OAuth utilisateur désactivés. Identifiants préremplis dans Coolify. Clé et test de connexion en attente. Utiliser le runner privé prévu pour la promotion après CI.
 
 Les quatre DNS autoritaires sont `ns1017.ui-dns.biz`, `ns1042.ui-dns.de`, `ns1117.ui-dns.com` et `ns1059.ui-dns.org`. Le 3 décembre, DEMO et APP renvoyaient encore les mêmes A et AAAA que le site IONOS. Préserver les valeurs avant toute modification. Changer les enregistrements `demo` uniquement. Pointer l’A vers l’IPv4 OVH validée et remplacer l’AAAA par une IPv6 OVH vérifiée sur l’ingress public, ou retirer uniquement l’AAAA de DEMO tant que cette IPv6 est indisponible. Conserver `p6one.com`, `app.p6one.com` et les enregistrements de messagerie. [Gestion A et AAAA IONOS](https://www.ionos.com/help/domains/configuring-your-ip-address/changing-a-domains-ipv4/ipv6-address-a/aaaa-record/)
 
