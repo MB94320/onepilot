@@ -171,9 +171,23 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
    if(!scoped.error && payload?.organization_id===context.activeTenantId && Array.isArray(payload?.rows)) auditDelegations=payload.rows;
   }
   const enabledModules=context.scope === "tenant" ? new Set(context.entitlements.filter(key=>key.startsWith("module.")).map(key=>key.slice(7))) : null;
+  const catalogue=modulesResult.data ?? [];
+  let modules=catalogue.filter(module=>!enabledModules || enabledModules.has(module.module_key));
+  if(section==="invitations" && context.scope==="tenant" && context.activeTenantId &&
+     context.actorPlatformRole===null && context.invitationActions?.includes("create_invitation")){
+   const tenant=context.activeTenantId;
+   // The invitation claim checks this same tenant SHARE decision. A subscription read
+   // alone does not establish delegation rights and can omit the tenant's delegated view.
+   const decisions=await Promise.all(catalogue.map(module=>db.rpc("p6one_authorize" as never,{
+    p_organization_id:tenant,p_module_key:module.module_key,p_permission_key:"SHARE",
+    p_scope_key:"tenant",p_scope_id:null,
+   } as never)));
+   if(decisions.some(decision=>decision.error || typeof decision.data!=="boolean"))throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
+   modules=catalogue.filter((_,index)=>decisions[index].data===true);
+  }
   return {
    organizations:orgs.map(org=>({id:org.id,name:org.name})),
-   modules:(modulesResult.data ?? []).filter(module=>!enabledModules || enabledModules.has(module.module_key)).map(module=>({key:module.module_key,label:module.fr_label})),
+   modules:modules.map(module=>({key:module.module_key,label:module.fr_label})),
    projects:(projectsResult.data ?? []) as Array<{id:string;organization_id:string;name:string}>,
    grants:(grantsResult.data ?? []) as AdminProductOptions['grants'],
    auditDelegations,

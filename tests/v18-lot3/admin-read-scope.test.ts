@@ -8,10 +8,11 @@ import {resolveAdminContext,type AdminContext,type AdminSection} from "../../src
 const tenants=[{id:"A",name:"ASTERIA INDUSTRIES",slug:"asteria-industries",plan:"business-360",used:5,members:3},{id:"B",name:"NEXA CONSEIL",slug:"nexa-conseil",plan:"pro",used:4,members:2},{id:"C",name:"ORION FREELANCE",slug:"orion-freelance",plan:"solo",used:1,members:1}];
 const sections:AdminSection[]=["overview","analytics","security","alerts","seats","subscriptions","identities","invitations","audit","privacy","settings","users","sessions"];
 type Row=Record<string,unknown>;
-function port(rpcLeak=false,auditActors=false,seatValues?:unknown[]){
+function port(rpcLeak=false,auditActors=false,seatValues?:unknown[],inviteShare?:Record<string,boolean|null>){
  const calls:Array<{table:string;filters:Array<[string,unknown]>;head:boolean;select:string}>=[];
  const rpcCalls:Array<{name:string;args:Record<string,unknown>}>=[];
  const data:Record<string,Row[]>={organizations:tenants.map(t=>({id:t.id,name:t.name,slug:t.slug}))};
+ if(inviteShare)data.canonical_module_registry=Object.keys(inviteShare).map(module_key=>({module_key,fr_label:module_key,active:true}));
  for(const table of ["canonical_tenant_seats","platform_subscriptions","hr_employees","admin_user_invitations","canonical_audit_events","account_privacy_requests","canonical_access_grants"]){
   data[table]=tenants.map(t=>({id:table+t.id,organization_id:t.id,status:table === "admin_user_invitations" ? "pending" : "active",plan_code:t.plan,seats_used:t.used,seats_reserved:0,seats_limit:50,seats_available:50-t.used,is_current:true,metadata:{unscoped_old_note:"NEXA CONSEIL"}}));
  }
@@ -37,6 +38,7 @@ function port(rpcLeak=false,auditActors=false,seatValues?:unknown[]){
  }
  const db={from:(table:string)=>new Query(table),rpc:async(name:string,args:Record<string,unknown>)=>{
   rpcCalls.push({name,args});
+  if(name==="p6one_authorize"&&inviteShare)return {data:inviteShare[String(args.p_module_key)],error:null};
   const visible=args.p_scope === "platform" ? tenants : tenants.filter(t=>t.id === args.p_tenant);
   const rows=(rpcLeak ? tenants : visible).map(t=>({id:`person-${t.id}`,organization_id:t.id,organization:t.name,memberships:[{organization_id:t.id,organization:t.name}]}));
   if(name==='p6_admin_access_sources')return {data:{organization_id:args.p_tenant,rules:[],role_permissions:[]},error:null};
@@ -104,4 +106,23 @@ test("tenant overview distinguishes a confirmed zero from missing, invalid or du
   assert.ok("metrics" in model && model.metrics && "seatsUsed" in model.metrics);
   assert.equal(model.metrics.seatsUsed,expected);
  }
+});
+
+test("invitation module options use the tenant owner's canonical SHARE decision without relying on the subscription view",async()=>{
+ const owner={...context("C",false,"owner"),entitlements:[],invitationActions:["create_invitation"] as AdminContext["invitationActions"]};
+ const {db,rpcCalls}=port(false,false,undefined,{profile:true,projects:true,finance:false});
+ const read=await readAdminModel(db,owner,"invitations");
+ assert.ok("productOptions" in read);
+ assert.deepEqual(read.productOptions?.modules,[{key:"profile",label:"profile"},{key:"projects",label:"projects"}]);
+ assert.deepEqual(rpcCalls.filter(call=>call.name==="p6one_authorize").map(call=>call.args),
+  ["profile","projects","finance"].map(module=>({
+   p_organization_id:"C",p_module_key:module,p_permission_key:"SHARE",p_scope_key:"tenant",p_scope_id:null,
+  })));
+ const denied=port(false,false,undefined,{profile:null});
+ await assert.rejects(()=>readAdminModel(denied.db,owner,"invitations"),/SOURCE_OF_TRUTH_UNAVAILABLE/);
+ const ungated=port(false,false,undefined,{profile:true});
+ const noCapability=await readAdminModel(ungated.db,{...owner,invitationActions:[]},"invitations");
+ assert.ok("productOptions" in noCapability);
+ assert.deepEqual(noCapability.productOptions?.modules,[]);
+ assert.ok(!ungated.rpcCalls.some(call=>call.name==="p6one_authorize"));
 });
