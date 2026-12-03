@@ -68,6 +68,7 @@ BEGIN
  END LOOP;
 END
 $patch$;
-ALTER TABLE public.organization_members DROP CONSTRAINT organization_members_revocation_status_check;
+DROP TRIGGER organization_members_revocation_terminal ON public.organization_members;
+DROP FUNCTION p6one_admin_membership.reject_revoked_transition();
 NOTIFY pgrst,'reload schema';
 COMMIT;

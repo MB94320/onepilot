@@ -6,6 +6,12 @@
 INSERT INTO public.organization_members(organization_id,user_id,role,status,suspended_at) VALUES
  ('10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000010','member','suspended',statement_timestamp()),
  ('10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000011','member','active',NULL);
+-- Synthetic reproduction of the three historical DEMO rows, without using real IDs or timestamps.
+INSERT INTO public.organization_members(organization_id,user_id,role,status,revoked_at)
+SELECT '10000000-0000-4000-8000-000000000001',('20000000-0000-4000-8000-'||lpad(recipient::text,12,'0'))::uuid,
+       'member','active',statement_timestamp()-interval '12 hours'
+FROM generate_series(12,14) recipient;
+CREATE TEMP TABLE fixture_revoke_historical AS SELECT * FROM public.organization_members WHERE revoked_at IS NOT NULL;
 ALTER TABLE public.organization_members ADD CONSTRAINT fixture_membership_status
  CHECK(status IN ('active','suspended','revoked'));
 ALTER TABLE public.canonical_audit_events ADD CONSTRAINT fixture_audit_accepts_reason
@@ -38,6 +44,19 @@ FROM pg_proc WHERE oid IN (
  'p6one_admin_membership.read_history_page(uuid,uuid,timestamptz,bigint)'::regprocedure
 );
 \ir admin-tenant-membership-revoke.sql
+
+DO $$
+BEGIN
+ IF EXISTS (
+   SELECT FROM fixture_revoke_historical baseline
+   LEFT JOIN public.organization_members member USING (organization_id,user_id)
+   WHERE member IS NULL OR to_jsonb(member) IS DISTINCT FROM to_jsonb(baseline)
+ ) OR has_function_privilege('authenticated','p6one_admin_membership.reject_revoked_transition()','EXECUTE')
+   OR has_function_privilege('anon','p6one_admin_membership.reject_revoked_transition()','EXECUTE')
+   OR has_function_privilege('service_role','p6one_admin_membership.reject_revoked_transition()','EXECUTE')
+ THEN RAISE EXCEPTION 'Historical memberships or trigger ACL changed unexpectedly'; END IF;
+END
+$$;
 
 CREATE FUNCTION public.fixture_membership_revoke(p_target integer,p_reason text DEFAULT 'Synthetic access revocation',p_tenant integer DEFAULT 1)
 RETURNS jsonb LANGUAGE sql SECURITY INVOKER AS $$
@@ -99,6 +118,13 @@ BEGIN
  EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%fixture_audit_accepts_reason%' THEN RAISE; END IF;
  END;
  PERFORM public.fixture_expect('reactivate_membership',4,1,'CONFLICT');
+ PERFORM public.fixture_revoke_refuse(12,'CONFLICT');
+ BEGIN
+  PERFORM public.p6_admin_command('tenant',v_tenant,'reactivate_membership',
+   '20000000-0000-4000-8000-000000000012','Historical fixture');
+  RAISE EXCEPTION 'Historical membership was reactivated';
+ EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'CONFLICT' THEN RAISE; END IF;
+ END;
 END
 $$;
 SET fixture.actor='20000000-0000-4000-8000-000000000004';
@@ -112,22 +138,52 @@ BEGIN
  THEN RAISE EXCEPTION 'Revocation did not isolate the selected tenant on the canonical and legacy paths'; END IF;
 END
 $$;
+SET fixture.actor='20000000-0000-4000-8000-000000000012';
+DO $$
+BEGIN
+ IF public.is_organization_member('10000000-0000-4000-8000-000000000001')
+ OR EXISTS(SELECT FROM public.fixture_membership_scoped)
+ THEN RAISE EXCEPTION 'Historical membership acquired tenant access'; END IF;
+END
+$$;
 RESET ROLE;
 
--- These are the status transitions used by the legacy operator.
+-- The status transitions used by the legacy operator remain blocked.
 DO $$
-DECLARE v_status text;
+DECLARE
+ v_now timestamptz:=statement_timestamp();
+ v_tenant uuid:='10000000-0000-4000-8000-000000000001';
+ v_revoked uuid:='20000000-0000-4000-8000-000000000004';
+ v_historical uuid:='20000000-0000-4000-8000-000000000012';
+ v_status text;
+ v_user uuid;
 BEGIN
- FOREACH v_status IN ARRAY ARRAY['active','suspended'] LOOP
+ FOREACH v_user IN ARRAY ARRAY[v_revoked,v_historical] LOOP
+  FOREACH v_status IN ARRAY ARRAY['active','suspended'] LOOP
+   BEGIN
+    UPDATE public.organization_members SET status=v_status
+    WHERE organization_id=v_tenant AND user_id=v_user;
+    IF v_user<>v_historical OR v_status<>'active'
+    THEN RAISE EXCEPTION 'Legacy transition survived terminal revocation: %',v_status; END IF;
+   EXCEPTION WHEN check_violation THEN
+    IF SQLERRM<>'ADM_MEMBERSHIP_REVOCATION_TERMINAL' OR (v_user=v_historical AND v_status='active')
+    THEN RAISE; END IF;
+   END;
+  END LOOP;
   BEGIN
-   UPDATE public.organization_members SET status=v_status
-   WHERE organization_id='10000000-0000-4000-8000-000000000001'
-     AND user_id='20000000-0000-4000-8000-000000000004';
-   RAISE EXCEPTION 'Legacy transition survived terminal revocation: %',v_status;
+   UPDATE public.organization_members SET revoked_at=NULL
+   WHERE organization_id=v_tenant AND user_id=v_user;
+   RAISE EXCEPTION 'Revocation date was cleared';
   EXCEPTION WHEN check_violation THEN
-   IF SQLERRM NOT LIKE '%organization_members_revocation_status_check%' THEN RAISE; END IF;
+   IF SQLERRM<>'ADM_MEMBERSHIP_REVOCATION_TERMINAL' THEN RAISE; END IF;
   END;
  END LOOP;
+ UPDATE public.organization_members SET ends_at=v_now+interval '1 day'
+ WHERE organization_id=v_tenant AND user_id=v_historical;
+ IF NOT EXISTS(SELECT FROM public.organization_members member JOIN fixture_revoke_historical baseline
+   USING(organization_id,user_id) WHERE member.user_id=v_historical AND member.ends_at=v_now+interval '1 day'
+   AND member.revoked_at=baseline.revoked_at AND member.status=baseline.status AND member.role=baseline.role)
+ THEN RAISE EXCEPTION 'Historical bookkeeping update was blocked or changed revocation'; END IF;
 END
 $$;
 \ir admin-tenant-membership-revoke-rollback.sql
@@ -136,8 +192,12 @@ BEGIN
  IF EXISTS (
    SELECT FROM fixture_revoke_baseline original JOIN pg_proc actual USING(oid)
    WHERE pg_get_functiondef(actual.oid) IS DISTINCT FROM original.definition OR actual.proacl::text IS DISTINCT FROM original.acl
- ) OR EXISTS (SELECT FROM pg_constraint WHERE conrelid='public.organization_members'::regclass
-              AND conname='organization_members_revocation_status_check')
+ ) OR EXISTS (SELECT FROM pg_trigger WHERE tgrelid='public.organization_members'::regclass
+              AND tgname='organization_members_revocation_terminal')
+ OR to_regprocedure('p6one_admin_membership.reject_revoked_transition()') IS NOT NULL
+ OR 3<>(SELECT count(*) FROM public.organization_members member
+         JOIN fixture_revoke_historical baseline USING(organization_id,user_id)
+         WHERE member.status='active' AND member.revoked_at=baseline.revoked_at AND member.role='member')
  OR 3<>(SELECT count(*) FROM public.canonical_audit_events WHERE action_key='admin.revoke_membership')
  OR NOT EXISTS(SELECT FROM public.canonical_audit_events WHERE action_key='admin.revoke_membership'
    AND target_id='20000000-0000-4000-8000-000000000010' AND metadata#>>'{previous_state,suspended_at}' IS NOT NULL)

@@ -68,8 +68,18 @@ BEGIN
  END LOOP;
 END
 $patch$;
--- Prevent older operators from rewriting a terminal membership to an eligible status.
-ALTER TABLE public.organization_members ADD CONSTRAINT organization_members_revocation_status_check
- CHECK (revoked_at IS NULL OR status IS NOT DISTINCT FROM 'revoked') NOT VALID;
+-- Retain historical combinations of status and revoked_at while preventing any change to a completed revocation.
+CREATE FUNCTION p6one_admin_membership.reject_revoked_transition()
+RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $guard$
+BEGIN
+ RAISE EXCEPTION 'ADM_MEMBERSHIP_REVOCATION_TERMINAL' USING ERRCODE='23514';
+END
+$guard$;
+REVOKE ALL ON FUNCTION p6one_admin_membership.reject_revoked_transition() FROM PUBLIC, anon, authenticated, service_role;
+CREATE TRIGGER organization_members_revocation_terminal
+ AFTER UPDATE ON public.organization_members FOR EACH ROW
+ WHEN ((OLD.revoked_at IS NOT NULL OR OLD.status='revoked') AND
+       (NEW.status IS DISTINCT FROM OLD.status OR NEW.revoked_at IS DISTINCT FROM OLD.revoked_at))
+ EXECUTE FUNCTION p6one_admin_membership.reject_revoked_transition();
 NOTIFY pgrst,'reload schema';
 COMMIT;
