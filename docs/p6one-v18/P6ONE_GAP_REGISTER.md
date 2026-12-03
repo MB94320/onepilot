@@ -515,9 +515,9 @@ Les identifiants A-01 à A-09 du Lot A désignent déjà les exigences IA. Les e
 | ID | Exigence / source V5.4 | Priorité | Implémentation et intégration | Migration | Déploiement / recette | Statut | Preuve, écart et suite |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | ADM-01 | Founder complet sur tenants autorisés (A1) | P0 | Résolveur canonique actif | 20261203042519 active | QA, écritures BL ASTERIA et lecture registres trois tenants | PARTIAL | Preuves V5.2. Qualifier les autres actions et domaines, avec isolation X-01. |
-| ADM-02 | Super Admin, organisations, comptes, statuts et rattachements (A2) | P0 | Formulaire synthétique et premier propriétaire | 20261203124007 / 4FzQLaCBkRhKhr-ev2I3S | Session Founder, POST RPC 404, aucune création | PARTIAL | Nommer les paramètres publics, activer la correction et recetter création, propriétaire, licence et audit. |
+| ADM-02 | Super Admin, organisations, comptes, statuts et rattachements (A2) | P0 | Création synthétique et premier propriétaire actifs | 20261203130118 / MNuNl4YffO1KTg4-JUz2N | Création Founder, propriétaire AAL2 et audit publiés | PARTIAL | Registre administratif sans adhésion, administration commerciale complète. |
 | ADM-03 | Configuration, catalogue, audits et intégrations plateforme (A2) | P1 | Catalogue et Audit plateforme intégrés | 20261203092528 et 20261203110806 actives | Chrome Founder, Audit 27 événements, page 2 vérifiée | PARTIAL | Compléter commandes de configuration, intégrations et couverture des actions. |
-| ADM-04 | Création, invitation et rattachement tenant (A3) | P0 | Préparation et annulation raccordées ; affichage et copie de sa référence Auth | mnIsaFF4_6NRTp34U6tKH | Référence exacte et copie vérifiées sous ASTERIA writer AAL2 | PARTIAL | Qualifier le parcours complet d’invitation, vérification et activation. |
+| ADM-04 | Création, invitation et rattachement tenant (A3) | P0 | Vérification et activation distincte d’un compte existant | 4FzQLaCBkRhKhr-ev2I3S | Deux acteurs AAL2, F5, Projets et audit, adhésion de recette suspendue | PARTIAL | Création de compte, envoi autorisé et cycle commercial. |
 | ADM-05 | Suspension, réactivation, prolongation, révocation, archivage tenant (A3) | P0 | Suspension, réactivation et pagination historique | 20261202214815, 20261203100153 et 20261203110809 actives | Lecture ciblée et RLS vérifiées | PARTIAL | Recette des mutations, pagination réelle, recalcul des droits et cycle étendu. |
 | ADM-06 | Rôle principal, navigation et audit (A4) | P0 | Transition canonique réversible | 20261203114405 active | Même acteur AAL2, Projet lisible comme Membre et refusé comme Externe après F5 ; Membre restauré ; audit 635 et 638 | PASS | Critères essentiels démontrés sur le scénario ASTERIA writer. |
 | ADM-07 | Gestion des profils métier et rôles additionnels (A5) | P0 | Deux profils cumulables en lecture par projet et formulaire intégré | 20261203092538 active | Cycle isolé qualifié. QA sous acteurs à faire | PARTIAL | Généraliser profils, actions et objets. Déployer l’interface et qualifier les droits réels. |
@@ -536,7 +536,7 @@ Les identifiants A-01 à A-09 du Lot A désignent déjà les exigences IA. Les e
 | ADM-20 | Recette multirôle projets, contributeur, externe (A15 cas 5–8) | P0 | Harnais Playwright et coffre synthétique AAL2 réutilisables | mnIsaFF4_6NRTp34U6tKH | Administrateur et contributeur positifs après F5, refus Externe et intertenant | PARTIAL | Distinguer et démontrer les parcours positifs de Directeur et Chef de projet. |
 | ADM-21 | Recette délégations, expiration, sécurité et licences (A15 cas 9–12) | P0 | Couverture ciblée isolée et refus intertenant BL | Dépend des candidats A | Cas intégrés à faire | PARTIAL | Tests positifs, négatifs, confidentialité, anti-autoélévation, expiration et révocation. |
 | ADM-22 | Golden, aides, FR/EN, thèmes et responsive (A16) | P1 | Golden préservé, nouvelles surfaces à contrôler | Sans DDL dédié | Recette visuelle incomplète | PARTIAL | Référencer X-03, tester tableaux et formulaires sur le build servi. |
-| X-04 | Livraison A, migrations, rollback et preuves (A17–A20) | P0 | Build Administration déployé | 4FzQLaCBkRhKhr-ev2I3S / rollback mnIsaFF4_6NRTp34U6tKH | HTTPS 200 et tentative Founder sur le parcours entreprise | PARTIAL | Rectifier le contrat RPC puis recetter les opérations métier. |
+| X-04 | Livraison A, migrations, rollback et preuves (A17–A20) | P0 | Correctif des options d’invitation déployé | YTIiF_OXVvD9pPKGsng-l / rollback MNuNl4YffO1KTg4-JUz2N | Manifeste HTTPS 200 et recette AAL2 ; Huit options vérifiées dans le formulaire sous ORION owner AAL2. | PARTIAL | Recetter le nouveau lot entreprise et mettre en service le domaine DEMO. |
 
 - **X-04, bascule V5.3** — Commit 451f5087f9513658ba5aa1af41e3ed491256e87c, build actif H43pgP8ILNBFundHwANGM, manifeste HTTPS 200 et rollback 0bDGGW8O5Qt9l2HdVxApS. Registre de livraison vérifié sur l’hôte. Aucun nouveau DDL exécuté. Recette des commandes A ouverte.
 
@@ -711,5 +711,19 @@ Bilan V7.0 – 1 PASS, 22 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23.
 - **ADM-16 · PARTIAL** — Sous ORION propriétaire AAL2, le registre Accès et partage renvoie 200 sur le bon tenant avec zéro ligne et 403 sur ASTERIA. Le cas avec lignes et le droit délégué isolé restent à qualifier.
 
 - **X-04 · PARTIAL** — OVHcloud QA sert 4FzQLaCBkRhKhr-ev2I3S au commit 652d8ef89d27173e4872cbafa533014397a287e2 par HTTPS, manifeste HTTP 200. Archive SHA-256 c57c7a663758fa3adcbd338dd34fb444270877e30d3925a27ce8d7304d73b45a. Rollback applicatif mnIsaFF4_6NRTp34U6tKH.
+
+Bilan V7.0 – 1 PASS, 22 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23.
+
+### V7.0 — Invitation, rattachement et activation d’un compte existant
+
+- **ADM-04 · PARTIAL** — Sur 4FzQLaCBkRhKhr-ev2I3S, propriétaire ORION et membre NEXA authentifiés AAL2 via le harnais f9177b23ba7e5b3cd329833a76a49ec1818c98ed. Invitation d4b896a1-9cda-4a1c-bb00-09e6484e2e10 préparée par l’API du SaaS pendant que le formulaire proposait zéro module. Rattachement préparé et code vérifié dans le navigateur, sans adhésion anticipée. Activation distincte, persistance après F5 et accès Projets démontrés. DEMO confirme accepted sans envoi et les événements de préparation, vérification, activation et suspension. L’adhésion ORION de recette a été suspendue, et le compte demeure membre actif de NEXA. Création de compte et envoi autorisé à traiter.
+
+- **ADM-08 / ADM-09** — Le formulaire d’invitation utilise le droit canonique SHARE du gestionnaire dans le tenant pour construire les choix. Huit options vérifiées dans le formulaire sous ORION owner AAL2. Cela couvre les options d’invitation. Les délégations métier générales et les sous-modules indépendants restent ouverts.
+
+- **ADM-02** — PostgreSQL 17.6 et PostgREST 14.18 isolés confirment la correction du contrat RPC publiée au commit 47fbe89db5f71b579462d679c9a038fb1d9a3165. Le POST JSON atteint la garde MFA après rechargement du schéma, le rollback restaure la signature précédente. La création a depuis réussi sous Founder et le propriétaire a retrouvé son entreprise sous AAL2. Le registre administratif est actif, et la recette de licence reste ouverte.
+
+- **ADM-11 / ADM-15** — Navigation limitée aux destinations WBS reconnues par le garde existant. Désignation de société de recette et navigation intégrées au commit d4720aaafd7a0cdb6f6fc76eb5d878bbcd160750. Migration DEMO 20261203141848 active, signatures et ACL relues. La recette de ces écrans attend le build correspondant.
+
+- **X-04 · PARTIAL** — OVHcloud QA sert YTIiF_OXVvD9pPKGsng-l au commit 27f85a8c425bec8500a125558fe43b8e86f6a7c9 et conserve MNuNl4YffO1KTg4-JUz2N en rollback. Archive SHA-256 1ac3386ab9e69233a462ed58987426b09bd6f891dabb0b94bb721ec604b6aed4.
 
 Bilan V7.0 – 1 PASS, 22 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23.
