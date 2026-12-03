@@ -1,3 +1,5 @@
+import {useRef,useState} from 'react';
+import {readAdminAccessRulePage,type AdminAccessRuleCursor} from '@/lib/admin/adminAccessRulePage';
 import {P6Domains} from '@/components/p6/P6Domains';
 import {P6Button,P6CoverageNotice,P6EmptyState,P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {goldenInputClassName} from '@/components/golden/GoldenPage';
@@ -19,7 +21,9 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
  const search=useSearchParams();
  const [,updateFilters]=useWorkspaceQuery(adminUserDetailFilters);
  const memberships=adminUserScopedRows(Array.isArray(row.memberships)?row.memberships as Membership[]:[],context.scope,context.activeTenantId);
- const grants=adminUserScopedRows(options?.grants??[],context.scope,context.activeTenantId).filter(grant=>grant.user_id===row.id);
+ const accessSources=context.scope==='tenant'?options?.tenantUserAccess:undefined;
+ const scopedSource=accessSources?accessSources.rules?.filter(rule=>rule.module_key==='projects'&&rule.permission_key==='READ'&&rule.scope_key==='project')??[]:options?.grants??[];
+ const grants=adminUserScopedRows(scopedSource,context.scope,context.activeTenantId).filter(grant=>grant.user_id===row.id);
  const organizations=new Map(memberships.map(membership=>[membership.organization_id,membership.organization||copy.unknown]));
  for(const grant of grants){
   if(!organizations.has(grant.organization_id)){
@@ -34,8 +38,36 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
   .filter(({windowState})=>!filters.grantState||windowState===filters.grantState);
  const reset=()=>updateFilters(adminUserDetailFilters);
  const tenantMembership=context.scope==='tenant'?visibleMemberships[0]:undefined;
- const accessSources=options?.tenantUserAccess;
- const accessModules=tenantMembership&&accessSources?adminUserAccessModules(accessSources,{
+ const [paginated,setPaginated]=useState<{key:string; pageNumber:number; page:ReturnType<typeof readAdminAccessRulePage>}|null>(null);
+ const [pendingPage,setPendingPage]=useState(false);
+ const [pageError,setPageError]=useState(false);
+ const activeRequest=useRef(false);
+ const tenantId=tenantMembership?.organization_id;
+ const pageKey=JSON.stringify([tenantId,row.id]);
+ const rulePage=paginated?.key===pageKey?paginated:null;
+ async function loadRules(cursor:AdminAccessRuleCursor|null,pageNumber:number){
+  if(!tenantId||activeRequest.current)return;
+  activeRequest.current=true;
+  setPendingPage(true);
+  setPageError(false);
+  try {
+   const {createClient}=await import('@/lib/supabase/client');
+   const result=await createClient().rpc('p6_admin_access_rule_page' as never,{
+    p_tenant:tenantId,p_recipient:row.id,p_limit:50,
+    p_before_created_at:cursor?.created_at??null,p_before_id:cursor?.id??null,
+   } as never);
+   if(result.error)throw result.error;
+   const page=readAdminAccessRulePage(result.data,tenantId,row.id,cursor===null);
+   setPaginated({key:pageKey,pageNumber,page});
+  }catch{
+   setPageError(true);
+   setPaginated(null);
+  }finally{
+   activeRequest.current=false;
+   setPendingPage(false);
+  }
+ }
+ const accessModules=tenantMembership&&accessSources?adminUserAccessModules(rulePage?{...accessSources,rules:rulePage.page.rules}:accessSources,{
   organizationId:tenantMembership.organization_id,userId:row.id,role:tenantMembership.role,
  }):[];
  return <div className="mt-5 space-y-5">
@@ -84,6 +116,15 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
    {(accessSources.rules===null||accessSources.rolePermissions===null)&&<P6CoverageNotice title={copy.accessSourceUnavailable} tone="warning">{copy.accessSourceCoverage}</P6CoverageNotice>}
    {accessSources.truncated&&<p role="status" className="text-xs text-slate-600 dark:text-slate-300">{copy.accessSourceTruncated}</p>}
    {accessModules.length===0&&accessSources.rules!==null&&accessSources.rolePermissions!==null&&!accessSources.truncated&&<P6EmptyState title={copy.accessSourceEmpty}/>}
+   {(accessSources.truncated||rulePage)&&<div className="flex flex-wrap items-center gap-2 text-xs">
+    {!rulePage&&<P6Button disabled={pendingPage} onClick={()=>void loadRules(null,1)}>{copy.openRulePages}</P6Button>}
+    {rulePage&&<>
+     <span role="status">{copy.rulePage(rulePage.pageNumber,rulePage.page.coverage.returned)}</span>
+     {rulePage.pageNumber>1&&<P6Button disabled={pendingPage} onClick={()=>void loadRules(null,1)}>{copy.firstRulePage}</P6Button>}
+     {rulePage.page.next_cursor&&<P6Button disabled={pendingPage} onClick={()=>void loadRules(rulePage.page.next_cursor,rulePage.pageNumber+1)}>{copy.nextRulePage}</P6Button>}
+    </>}
+    {pageError&&<span role="alert">{copy.accessSourceUnavailable}</span>}
+   </div>}
    {accessModules.map(group=><details key={group.moduleKey} className="rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-700">
     <summary className="cursor-pointer text-sm font-semibold">
      {language==='FR'?options?.modules.find(module=>module.key===group.moduleKey)?.label??group.moduleKey
@@ -115,7 +156,7 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
   </section>}
   <section aria-label={copy.projectRules} className="space-y-2">
    <h3 className="text-sm font-semibold">{copy.projectRules}</h3>
-   {!options?<P6CoverageNotice title={copy.noRuleSource} tone="warning">{copy.rulesCoverage}</P6CoverageNotice>:visibleGrants.length===0?<P6EmptyState title={filters.organization||filters.effect||filters.grantState?copy.noFilteredRules:copy.noRules}/>:<>
+   {(!options||accessSources?.rules===null||(accessSources?.truncated&&visibleGrants.length===0))?<P6CoverageNotice title={copy.noRuleSource} tone="warning">{copy.rulesCoverage}</P6CoverageNotice>:visibleGrants.length===0?<P6EmptyState title={filters.organization||filters.effect||filters.grantState?copy.noFilteredRules:copy.noRules}/>:<>
     <p className="text-xs text-slate-600 dark:text-slate-300">{copy.rulesCoverage}</p>
     <ul className="divide-y divide-slate-200 dark:divide-slate-700">{visibleGrants.map(({grant,windowState})=>{
       const project=options.projects.find(project=>project.id===grant.scope_id&&project.organization_id===grant.organization_id);

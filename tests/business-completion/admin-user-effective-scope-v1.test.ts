@@ -5,6 +5,7 @@ import {test} from 'node:test';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
+import * as rulePage from '../../src/lib/admin/adminAccessRulePage.ts';
 import * as windows from '../../src/lib/admin/adminUserAccessScope.ts';
 import * as userCopy from '../../src/lib/admin/adminUsersCopy.ts';
 import * as workspace from '../../src/lib/admin/adminUsersWorkspace.ts';
@@ -41,7 +42,7 @@ test('tenant User details show only permitted rule dates and restore the validit
    '@/components/p6/P6Domains':{P6Domains:()=>null},'@/components/golden/GoldenPage':{},
    '@/components/p6/P6Primitives':{P6Button:'button',P6SemanticBadge:({label}:{label:string})=>React.createElement('span',null,label),
     P6CoverageNotice:({title}:{title:string})=>React.createElement('p',null,title),P6EmptyState:({title}:{title:string})=>React.createElement('p',null,title)},
-   '@/lib/admin/adminUsersCopy':userCopy,'@/lib/admin/adminUsersWorkspace':workspace,'@/lib/admin/adminUserAccessScope':windows,'@/lib/p6-ui/formatters':{formatP6DateTime},
+   '@/lib/admin/adminUsersCopy':userCopy,'@/lib/admin/adminUsersWorkspace':workspace,'@/lib/admin/adminAccessRulePage':rulePage,'@/lib/admin/adminUserAccessScope':windows,'@/lib/p6-ui/formatters':{formatP6DateTime},
   };
   const shipped={} as {AdminUserDetails:React.ComponentType<Record<string,unknown>>};
   new Function('require','exports',compiled.outputText)((id:string)=>dependencies[id]??fallback(id),shipped);
@@ -135,4 +136,18 @@ test('access modules keep role defaults and explicit restrictions distinct for t
  assert.deepEqual(adminUserAccessModules(access,{organizationId:'selected-tenant',userId:'selected-user',role:'admin'}),[
   {moduleKey:'finance',rolePermissions:['WRITE'],rules:[base]},
  ]);
+});
+
+test('rule pages retain exact tenant and recipient scope and an honest continuation cursor',()=>{
+ const tenant='11111111-1111-4111-8111-111111111111';
+ const user='22222222-2222-4222-8222-222222222222';
+ const id='33333333-3333-4333-8333-333333333333';
+ const payload={organization_id:tenant,recipient_id:user,
+  rules:[{id,organization_id:tenant,user_id:user,effect:'allow'}],
+  coverage:{from_start:true,has_more:true,returned:1},
+  next_cursor:{id,created_at:'2026-12-03T08:18:00Z'}};
+ assert.equal(rulePage.readAdminAccessRulePage(payload,tenant,user,true).next_cursor?.id,id);
+ assert.throws(()=>rulePage.readAdminAccessRulePage(payload,tenant,user,false));
+ assert.throws(()=>rulePage.readAdminAccessRulePage({...payload,rules:[{...payload.rules[0],user_id:tenant}]},tenant,user,true));
+ assert.throws(()=>rulePage.readAdminAccessRulePage({...payload,next_cursor:{...payload.next_cursor,id:user}},tenant,user,true));
 });
