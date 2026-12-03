@@ -56,6 +56,7 @@ function billingIssuedPdfConfig(raw: unknown, organizationId: string, receipt: B
     ...config,
     title: kind === 'bl' ? (french ? 'Bon de livraison' : 'Delivery note') : (french ? 'Bon de facturation' : 'Billing request'),
     subtitle: reference,
+    generatedAt: snapshot.issuedAt,
     context: kind === 'bl' ? (french ? 'Document émis. Le visa, la signature et l’acceptation font l’objet de preuves distinctes.'
       : 'Issued document. Approval, signature and acceptance require separate evidence.')
       : (french ? 'Bon de facturation émis sur des BL acceptés.' : 'Billing request issued against accepted delivery notes.'),

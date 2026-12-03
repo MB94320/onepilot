@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {downloadOnepilotPdf} from '../../src/lib/projects/onepilotPdf.ts';
+import {buildOnepilotPdf, downloadOnepilotPdf} from '../../src/lib/projects/onepilotPdf.ts';
 import {billingIssuedBdfPdfConfig, billingIssuedBlPdfConfig} from '../../src/lib/finance/billingIssuedBlPdf.ts';
 
 const id = '10000000-0000-0000-0000-000000000051';
@@ -77,5 +77,20 @@ test('le téléchargement officiel écrit un seul suffixe PDF pour BL et BFA', a
   } finally {
     if (previous) Object.defineProperty(globalThis,'document',previous);
     else Reflect.deleteProperty(globalThis,'document');
+  }
+});
+
+test('le rendu des documents émis garde la date figée dans le PDF et les métadonnées', async () => {
+  const receipt = {id,version:3};
+  const bdf = 'BFA-2026-001';
+  const configurations = [
+    billingIssuedBlPdfConfig(payload,org,receipt,ref,'FR'),
+    billingIssuedBdfPdfConfig({...payload,kind:'bdf',reference:bdf,
+      blAllocations:[{blReference:ref,blLineNumber:1}]},org,receipt,bdf,'EN'),
+  ];
+  for (const config of configurations) {
+    assert.equal(config.generatedAt,payload.issuedAt);
+    const bytes = await buildOnepilotPdf(config);
+    assert.deepEqual(await buildOnepilotPdf(config),bytes);
   }
 });
