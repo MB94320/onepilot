@@ -1,4 +1,5 @@
 import type {PlanningNetwork} from '../business/projectPlanning.ts';
+import {scopedWorkspaceRoutes} from '../business/scopedWorkspaceRoutes.ts';
 
 export const planningWorkspaceViews = ['wbs','gantt','critical','alerts'] as const;
 export type PlanningWorkspaceView = typeof planningWorkspaceViews[number];
@@ -8,7 +9,7 @@ const projectIdPattern=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 export function delegatedWbsRelativePath(projectId:string):string|null{
  if(!projectIdPattern.test(projectId))return null;
  const query=new URLSearchParams({access:"wbs",view:"wbs",projectId:projectId.toLowerCase()});
- return "/projects/gantt?"+query;
+ return scopedWorkspaceRoutes.planning.path+"?"+query;
 }
 export function delegatedWbsPath(tenantReference:string,projectId:string):string|null{
  if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(tenantReference))return null;

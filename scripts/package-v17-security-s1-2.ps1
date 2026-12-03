@@ -28,7 +28,7 @@ $explicit = @(
   'src/app/api/organizations/[orgId]/projects/[id]/mutations/route.ts',
   'src/app/[orgId]/(protected)/projects/[id]/page.tsx',
   'src/app/[orgId]/(protected)/projects/actions/page.tsx',
-  'src/app/[orgId]/(protected)/projects/gantt/page.tsx',
+  'src/app/[orgId]/(protected)/(project-planning-access)/projects/gantt/page.tsx',
   'src/app/[orgId]/(protected)/projects/page.tsx',
   'src/app/[orgId]/(protected)/projects/performance/page.tsx',
   'src/app/[orgId]/(protected)/projects/timeline/page.tsx',

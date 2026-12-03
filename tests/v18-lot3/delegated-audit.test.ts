@@ -31,7 +31,8 @@ test("Only exact Audit route and action menu consume the delegated capability",(
  assert.ok(page.includes('getDelegatedAuditCapability(tenant.id)).canRead'));
  assert.ok(page.includes('<AdminLayout params={params}><AdminRoute scope="tenant"'));
  assert.ok(workspace.includes('canCopy={false} canExport={false}'));
- assert.ok(sidebar.includes('context.canReadDelegatedAdminAudit&&link'));
+ assert.match(sidebar,/delegatedAuditDestination\(!adminTarget&&Boolean\(orgId\)&&!simulation\?\.active&&context\.canReadDelegatedAdminAudit/);
+ assert.match(sidebar,/audit&&link\(audit\.label,base\+audit\.href/);
  assert.ok(actions.includes('context.canManageAuditDelegations===true&&options.auditDelegations!==undefined'));
  assert.ok(defense.includes('if(context.canManageAuditDelegations!==true)return failure'));
  assert.ok(actions.includes('begin("create_audit_delegation")'));

@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {projectPlanningNetworks,readProjectPlanningCollection} from '../../src/lib/projects/projectCriticalPath.ts';
 import {projectRecordDependencies,projectRecordSelectionQuery,readPlanningWorkspace,readProjectRecordDependencyFrom,readProjectRecordSelection,resolveProjectRecordSelection} from '../../src/lib/projects/planningWorkspaceNavigation.ts';
 
-const route=readFileSync('src/app/[orgId]/(protected)/projects/gantt/page.tsx','utf8');
+const route=readFileSync('src/app/[orgId]/(protected)/(project-planning-access)/projects/gantt/page.tsx','utf8');
 const page=readFileSync('src/components/projects/ProjectManagementPage.tsx','utf8');
 const group=readFileSync('src/components/projects/ProjectPertGroup.tsx','utf8');
 const board=readFileSync('src/components/projects/ProjectPertBoard.tsx','utf8');
@@ -96,7 +96,7 @@ test('an unavailable dependency collection preserves authorized tasks without im
  assert.equal(bad.network.projectDuration,null);
  assert.deepEqual(bad.network.links,[]);
  assert.equal(projectPlanningNetworks([activity],[],[activity])[0].network.projectDuration,2);
- assert.match(page,/canEditTask=canManage&&data\.dependenciesAvailable/);
+ assert.match(page,/canEditTask=Boolean\(data\.planningWritableProjects\?\.length\)&&data\.dependenciesAvailable/);
 });
 
 test('network inputs paginate beyond the transport cap and reject truncated reads',async()=>{
@@ -127,7 +127,7 @@ test('critical rows and SVG nodes offer consultation without WRITE and recover f
  assert.match(group,/exitP6FullscreenSurface\(captureRef\.current\);\s+setOpen\(true\);\s+onViewTask\(task\)/);
  assert.match(group,/canCopy=\{canExport&&!network\.error\}/);
  assert.match(page,/mode==='gantt'\?\(!taskEditing&&<ProjectPlanningTaskDrawer/);
- assert.match(page,/onEdit=\{canEditTask\?\(\)=>\{setTaskEditing\(selected\);setSelected\(null\);\}:undefined\}/);
+ assert.match(page,/onEdit=\{canEditTask&&canWritePlanningProject\(selected\.project_id\)\?\(\)=>\{setTaskEditing\(selected\);setSelected\(null\);\}:undefined\}/);
  assert.match(drawer,/actions=\{onEdit\?<P6Button onClick=\{onEdit\}/);
  assert.match(drawer,/node\.predecessors/);
  assert.match(drawer,/node\.successors/);

@@ -1,5 +1,6 @@
 import {businessLabel} from './labels.ts';
 import {delegatedWbsRelativePath} from '../projects/planningWorkspaceNavigation.ts';
+import {scopedWorkspaceRoutes} from './scopedWorkspaceRoutes.ts';
 /** Compact shell destinations. This registry never grants an entitlement or permission. */
 export const BusinessNavigationRegistry=[
  {key:'home',label:'Accueil',module:'pilotage',href:'/dashboard',local:['Vue personnelle']},
@@ -13,10 +14,10 @@ export const BusinessNavigationRegistry=[
  {key:'ai',label:'P6ONE AI',module:'ai',href:'/p6one-ai',local:[]},
 ] as const;
 export const navigationModuleAliases={pilotage:'pilotage',commerce:'commerce',projects:'projects',hr:'resources',quality:'quality',finance:'finance',workspace:'documents'} as const;
-export const PILOTAGE_ACCESS_REGISTRY_PATH = '/pilotage/acces-partage';
+export const PILOTAGE_ACCESS_REGISTRY_PATH = scopedWorkspaceRoutes.accessSharing.path;
 
 export type ScopedProjectNavigation={organization_id:string;project_scope_only:boolean;complete:boolean;
- destinations: {scope:"projects.planning";project_id:string;code:string;name:string}[]};
+ destinations: {scope:typeof scopedWorkspaceRoutes.planning.scope;project_id:string;code:string;name:string}[]};
 
 export function readScopedProjectNavigation(value:unknown,tenantId:string):ScopedProjectNavigation|null {
  const data=value as Partial<ScopedProjectNavigation>|null;
@@ -24,7 +25,7 @@ export function readScopedProjectNavigation(value:unknown,tenantId:string):Scope
    typeof data.complete!=="boolean"||!Array.isArray(data.destinations)||data.destinations.length>50)return null;
  const seen=new Set<string>();
  const valid=data.destinations.every(item=>{
-  if(!item||item.scope!=="projects.planning"||typeof item.code!=="string"||typeof item.name!=="string"||
+  if(!item||item.scope!==scopedWorkspaceRoutes.planning.scope||typeof item.code!=="string"||typeof item.name!=="string"||
     typeof item.project_id!=="string"||!delegatedWbsRelativePath(item.project_id))return false;
   const id=item.project_id.toLowerCase();
   if(seen.has(id))return false;
@@ -35,15 +36,20 @@ export function readScopedProjectNavigation(value:unknown,tenantId:string):Scope
   destinations:data.destinations.map(({scope,project_id,code,name})=>({scope,project_id,code,name}))}:null;
 }
 
-export type ScopedBusinessDestination={module:"projects"|"pilotage";href:string;label:string};
+export type ScopedBusinessDestination={module:"projects"|"pilotage"|"admin";href:string;label:string};
 export function scopedBusinessDestinations(canAccessPilotageRegistry:boolean,project:ScopedProjectNavigation|null):ScopedBusinessDestination[]{
  const links:ScopedBusinessDestination[]=[];
- if(canAccessPilotageRegistry)links.push({module:"pilotage",href:PILOTAGE_ACCESS_REGISTRY_PATH,label:"Accès & partage"});
+ if(canAccessPilotageRegistry)links.push({module:scopedWorkspaceRoutes.accessSharing.module,href:PILOTAGE_ACCESS_REGISTRY_PATH,label:"Accès & partage"});
  for(const item of project?.destinations??[]){
   const href=delegatedWbsRelativePath(item.project_id);
-  if(href)links.push({module:"projects",href,label:[item.code,item.name].filter(Boolean).join(" · ")});
+  if(href)links.push({module:scopedWorkspaceRoutes.planning.module,href,label:[item.code,item.name].filter(Boolean).join(" · ")});
  }
  return links;
+}
+
+export function delegatedAuditDestination(canRead:boolean,english:boolean):ScopedBusinessDestination|null {
+ const {module,path}=scopedWorkspaceRoutes.audit;
+ return canRead?{module,href:path,label:english?"Audit log":"Journal d’audit"}:null;
 }
 
 export function navigationModules(allowedModules:readonly string[],project:ScopedProjectNavigation|null){

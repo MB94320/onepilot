@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
-import { readScopedProjectNavigation } from "@/lib/business/navigation";
-import { createClient } from "@/lib/supabase/server";
 import { UiContextUnavailable } from "@/lib/server/auth/uiContextErrors";
-import { pilotageRegistryAccess } from "@/lib/server/authorization/pilotageRegistryAccess";
+import { readScopedWorkspaceNavigation } from "@/lib/server/authorization/scopedWorkspaceNavigation";
 import { getUiContext } from "@/lib/server/auth/uiContext";
-import { getDelegatedAuditCapability } from "@/lib/server/admin/delegatedAudit";
 import { canOpenPrivateDemo, privateDemoForHost } from "@/lib/server/auth/privateDemo";
 
 export async function GET(request: Request) {
@@ -13,17 +10,8 @@ export async function GET(request: Request) {
     const context = await getUiContext(reference);
     const deployment = privateDemoForHost(process.env, request.headers.get('host'));
     const tenant = reference ? context?.tenants.find(item => item.id === reference || item.slug === reference) : undefined;
-    const projectScope = tenant ? (async()=>{
-      const db=await createClient();
-      const {error,data}=await db.rpc("p6_scoped_navigation" as never,{p_tenant:tenant.id} as never);
-      return error?null:readScopedProjectNavigation(data,tenant.id);
-    })().catch(()=>null) : null;
-    const registryAccess = tenant && context ? await pilotageRegistryAccess({
-      organizationId: tenant.id,
-      hasPilotageRead: context.allowedModules.includes("pilotage"),
-    }) : null;
-    const canReadDelegatedAdminAudit = Boolean(tenant && context && !context.canAdmin && (await getDelegatedAuditCapability(tenant.id)).canRead);
-    const payload = context ? { ...context, canAccessPilotageRegistry: registryAccess === "standard" || registryAccess === "delegated", canReadDelegatedAdminAudit, scopedProjectNavigation:await projectScope, canOpenDemo: canOpenPrivateDemo(deployment, context) } : { error: 'FORBIDDEN' };
+    const scoped = await readScopedWorkspaceNavigation(tenant,context);
+    const payload = context ? { ...context, ...scoped, canOpenDemo: canOpenPrivateDemo(deployment, context) } : { error: 'FORBIDDEN' };
     return NextResponse.json(payload, { status: context ? 200 : 401, headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     if (error instanceof Error && error.message === "TENANT_DENIED") {

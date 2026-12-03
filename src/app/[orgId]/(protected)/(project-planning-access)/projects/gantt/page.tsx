@@ -1,5 +1,6 @@
 import ProjectManagementPage from "@/components/projects/ProjectManagementPage";
 import {DelegatedProjectWbs} from "@/components/projects/DelegatedProjectWbs";
+import {P6ModuleBoundary} from "@/components/p6/P6ModuleBoundary";
 import {delegatedWbsRequest} from "@/lib/projects/planningWorkspaceNavigation";
 import {getGoldenCapabilities} from "@/lib/server/authorization/goldenCapabilities";
 import {readDelegatedPlanning} from "@/lib/server/projects/delegatedPlanning";
@@ -15,6 +16,12 @@ export default async function ProjectGanttPage({params,searchParams}: {
   const result=await readDelegatedPlanning(orgId,request.projectId);
   return <DelegatedProjectWbs result={result}/>;
  }
+ return <P6ModuleBoundary params={params} moduleKey="projects">
+  <StandardPlanning params={params} orgId={orgId}/>
+ </P6ModuleBoundary>;
+}
+
+async function StandardPlanning({params,orgId}:{params:Promise<{orgId:string}>;orgId:string}){
  const capabilities=await getGoldenCapabilities(orgId);
  return <ProjectManagementPage params={params} mode="gantt" {...capabilities}/>;
 }

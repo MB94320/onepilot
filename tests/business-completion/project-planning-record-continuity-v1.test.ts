@@ -112,7 +112,7 @@ test('delegated Planning opens only WBS for one UUID and leaves normal tabs unch
  for(const query of [{access:'wbs'},{access:'wbs',projectId:'all'},{access:['wbs','wbs'],projectId}]){
   assert.deepEqual(delegatedWbsRequest(query),{kind:'invalid'});
  }
- const route=readFileSync('src/app/[orgId]/(protected)/projects/gantt/page.tsx','utf8');
+ const route=readFileSync('src/app/[orgId]/(protected)/(project-planning-access)/projects/gantt/page.tsx','utf8');
  const page=readFileSync('src/components/projects/ProjectManagementPage.tsx','utf8');
  assert.match(route,/if\(request.kind==="invalid"\)return <DelegatedProjectWbs result=\{\{status:"denied"\}\}/);
  assert.match(page,/project_projects!project_tasks_project_id_fkey!inner\(id\)/);

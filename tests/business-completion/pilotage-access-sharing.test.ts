@@ -78,13 +78,17 @@ test('delegated navigation opens only Accès & partage without parent READ',()=>
 
 test('navigation and direct access use the same tenant-scoped server authority',()=>{
   const context=readFileSync('src/app/api/ui-context/route.ts','utf8');
+  const projection=readFileSync('src/lib/server/authorization/scopedWorkspaceNavigation.ts','utf8');
+  const page=readFileSync('src/app/[orgId]/(protected)/(pilotage-access-registry)/pilotage/acces-partage/page.tsx','utf8');
   const sidebar=readFileSync('src/components/layout/Sidebar.tsx','utf8');
   const local=readFileSync('src/components/layout/BusinessLocalNav.tsx','utf8');
   const topbar=readFileSync('src/components/layout/Topbar.tsx','utf8');
-  assert.match(context,/await pilotageRegistryAccess\(\{\s+organizationId: tenant\.id/);
-  assert.match(context,/canAccessPilotageRegistry: registryAccess === "standard" \|\| registryAccess === "delegated"/);
-  assert.match(sidebar,/visibleBusinessNavigation\(context\.allowedModules,!simulation\?\.active&&context\.canAccessPilotageRegistry\)/);
-  assert.match(local,/businessNavigationRouteVisible\(link\.href,'pilotage',ctx\.allowedModules,canAccessPilotageRegistry\)/);
+  assert.match(context,/await readScopedWorkspaceNavigation\(tenant,context\)/);
+  assert.match(page,/await pilotageRegistryAccess\(\{\s+organizationId: tenant\.id/);
+  assert.match(projection,/pilotageRegistryAccess\(\{\s+organizationId:tenant\.id/);
+  assert.match(projection,/sharing\.status === "fulfilled" && \(sharing\.value === "standard" \|\| sharing\.value === "delegated"\)/);
+  assert.match(sidebar,/visibleBusinessNavigation\(context\.allowedModules,!simulation\?\.active&&context\.canAccessPilotageRegistry,/);
+  assert.match(local,/businessNavigationRouteVisible\(link\.href,active!\.module,modules,canAccessPilotageRegistry\)/);
   assert.match(topbar,/businessNavigationRouteVisible\(chapter\.href/);
 });
 
@@ -133,9 +137,9 @@ test('registry revalidation distinguishes access withdrawal, missing session and
 test('delegated navigation is also discoverable in Home and removed from recent visits after withdrawal',()=>{
   const home=readFileSync('src/components/p6/P6HomeWorkspace.tsx','utf8');
   const history=readFileSync('src/components/p6/P6NavigationHistory.tsx','utf8');
-  assert.match(home,/visibleBusinessNavigation\(tenant.allowedModules,tenant.canAccessPilotageRegistry\)/);
-  assert.match(history,/businessNavigationRouteVisible\(relative,entry.module,tenant.allowedModules,tenant.canAccessPilotageRegistry\)/);
-  assert.match(history,/businessNavigationRouteVisible\(path,entry.module,tenant.allowedModules,tenant.canAccessPilotageRegistry\)/);
+  assert.match(home,/visibleBusinessNavigation\(tenant\.allowedModules,tenant\.canAccessPilotageRegistry,/);
+  assert.match(history,/businessNavigationRouteVisible\(relative,entry\.module,navigationModules\(tenant\.allowedModules,tenant\.scopedProjectNavigation\),tenant\.canAccessPilotageRegistry\)/);
+  assert.match(history,/businessNavigationRouteVisible\(path,entry\.module,navigationModules\(tenant\.allowedModules,tenant\.scopedProjectNavigation\),tenant\.canAccessPilotageRegistry\)/);
 });
 test('DEMO access registry never presents a direct RLS count as authoritative coverage',()=>{
   const model=readFileSync('src/lib/server/authorization/readPilotageAccessRegistry.ts','utf8');

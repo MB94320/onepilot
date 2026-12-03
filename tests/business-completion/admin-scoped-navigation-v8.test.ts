@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {businessNavigationRouteVisible,navigationModules,readScopedProjectNavigation,scopedBusinessDestinations,
+import {existsSync,readFileSync} from "node:fs";
+import {businessNavigationRouteVisible,delegatedAuditDestination,navigationModules,readScopedProjectNavigation,scopedBusinessDestinations,
  visibleBusinessNavigation} from "../../src/lib/business/navigation.ts";
 
 const tenant="10000000-0000-4000-8000-000000000001";
@@ -37,4 +38,20 @@ test("restricted Projects and Pilotage open their verified routes without ordina
  ]);
  assert.equal(visibleBusinessNavigation(normal,false,{...read,destinations:[]}).some(item=>item.key==="projects"),false);
  assert.equal(visibleBusinessNavigation(normal,false,{...read,project_scope_only:false}).find(item=>item.key==="projects")?.href,"/projects");
+});
+
+test("the WBS URL mounts the exact project guard before the ordinary Projects module boundary",()=>{
+ const protectedPath="src/app/[orgId]/(protected)";
+ assert.equal(existsSync(protectedPath+"/projects/gantt/page.tsx"),false);
+ const route=readFileSync(protectedPath+"/(project-planning-access)/projects/gantt/page.tsx","utf8");
+ assert.match(route,/if\(request.kind==="delegated"\)\{\s+const result=await readDelegatedPlanning\(orgId,request.projectId\);\s+return <DelegatedProjectWbs result=\{result\}\/>;\s+\}\s+return <P6ModuleBoundary params=\{params\} moduleKey="projects">/);
+ assert.match(readFileSync("src/lib/server/projects/delegatedPlanning.ts","utf8"),/has\(ROLE_SIMULATION_COOKIE\)\)return \{status:"denied"\}/);
+});
+
+test("Audit and Access & sharing have exact links and never imply parent navigation",()=>{
+ assert.equal(delegatedAuditDestination(false,true),null);
+ assert.deepEqual(delegatedAuditDestination(true,true),{module:"admin",href:"/admin/audit",label:"Audit log"});
+ const links=scopedBusinessDestinations(true,null);
+ assert.deepEqual(links.map(link=>link.href),["/pilotage/acces-partage"]);
+ assert.deepEqual(navigationModules([],null),[]);
 });

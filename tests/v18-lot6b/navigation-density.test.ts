@@ -80,7 +80,7 @@ test('canonical identities link by UUID, never by equal names',()=>{const organi
 test('canonical readers use actual roles/address/contact FK model, without a second registry',()=>{const s=read('src/components/commerce/ThirdPartiesPage.tsx');assert.match(s,/legal_name,trade_name,roles,address,status/);assert.match(s,/external_organization_id,display_name,job_title/);assert.doesNotMatch(s,/from.*external_organization_roles|from.*contact_external_organization_links/);});
 test('module navigation collapses to a native select on smaller screens; destinations stay guarded',()=>{const s=read('src/components/layout/BusinessLocalNav.tsx');assert.match(s,/xl:hidden/);assert.match(s,/hidden flex-wrap gap-1 xl:flex/);assert.match(s,/ctx.allowedModules.includes/);assert.match(s,/links.some/);});
 test('Project keeps all planning views in the workflow and filters collapsed',()=>{
- const route=read('src/app/[orgId]/(protected)/projects/gantt/page.tsx');
+ const route=read('src/app/[orgId]/(protected)/(project-planning-access)/projects/gantt/page.tsx');
  const page=read('src/components/projects/ProjectManagementPage.tsx');
  assert.match(route,/<ProjectManagementPage [^>]+mode="gantt"/);
  const heading=page.match(/mode === "gantt" && <P6WorkflowSelector label=\{english\?"([^"]+)":"([^"]+)"\} items=\{tabs\} value=\{tab\} onChange=\{setTab\}/);
@@ -95,7 +95,7 @@ test('Project keeps all planning views in the workflow and filters collapsed',()
   assert.ok(rendered.html.includes(`aria-label="${label}"`));
   assert.deepEqual(rendered.options,[['wbs','WBS'],['gantt','Gantt'],['critical',critical],['alerts',alerts]]);
  }
- assert.match(page,/scope: <Filters/);
+ assert.match(page,/scope: qualityActionsWithoutVisibleRows \? undefined : <Filters/);
  assert.match(page,/function Filters\([\s\S]*?<GoldenFilterBlock/);
  const golden=read('src/components/golden/GoldenPage.tsx');
  assert.match(golden,/function GoldenFilterPanel\(\{[^\n]*defaultOpen = false/);

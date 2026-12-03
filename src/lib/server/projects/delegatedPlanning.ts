@@ -1,6 +1,8 @@
 import "server-only";
+import {cookies} from "next/headers";
 import {createClient} from "@/lib/supabase/server";
 import {readProjectPlanningCollection} from "@/lib/projects/projectCriticalPath";
+import {ROLE_SIMULATION_COOKIE} from "@/lib/server/authorization/requireOrganizationAccess";
 
 type ProjectIdentity={id:string;code:string;name:string};
 function identity(value:unknown,projectId:string):ProjectIdentity|null {
@@ -11,6 +13,7 @@ function identity(value:unknown,projectId:string):ProjectIdentity|null {
 }
 
 export async function readDelegatedPlanning(reference:string,projectId:string){
+ if((await cookies()).has(ROLE_SIMULATION_COOKIE))return {status:"denied"} as const;
  const db=await createClient();
  const tenants=db.from("organizations").select("id");
  const organization=await (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(reference)
