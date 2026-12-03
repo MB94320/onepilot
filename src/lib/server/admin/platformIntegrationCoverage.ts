@@ -1,0 +1,17 @@
+import "server-only";
+import { cookies } from "next/headers";
+import type { AdminContext } from "@/lib/admin/adminContext";
+import { platformSubscriptionCoverageLimit,projectPlatformSubscriptionCoverage } from "@/lib/admin/adminPlatformIntegrationCoverage";
+import { ROLE_SIMULATION_COOKIE } from "@/lib/server/authorization/requireOrganizationAccess";
+import { createClient } from "@/lib/supabase/server";
+
+export async function readAdminPlatformIntegrationCoverage(context:AdminContext){
+ if(context.scope!=="platform"||context.activeTenantId!==null||context.authoritySource!=="platform_superadmin"||
+   (await cookies()).has(ROLE_SIMULATION_COOKIE))return null;
+ const db=await createClient();
+ const assurance=await db.auth.mfa.getAuthenticatorAssuranceLevel();
+ if(assurance.error||assurance.data?.currentLevel!=="aal2")return null;
+ const {data,count,error}=await db.from("platform_subscriptions").select("source",{count:"exact"})
+  .eq("is_current",true).order("id").range(0,platformSubscriptionCoverageLimit-1);
+ return error?{state:"unavailable"} as const:projectPlatformSubscriptionCoverage(data,count);
+}
