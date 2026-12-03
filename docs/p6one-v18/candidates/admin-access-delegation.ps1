@@ -1,0 +1,55 @@
+$ErrorActionPreference='Stop'
+$root=Split-Path -Parent $PSCommandPath
+$stage=Join-Path ([IO.Path]::GetTempPath()) ('p6-admin-delegation-'+[guid]::NewGuid().ToString('N'))
+$container='p6one-admin-delegation-'+[guid]::NewGuid().ToString('N')
+$utf=[System.Text.UTF8Encoding]::new($false)
+$started=$false
+try {
+  New-Item -ItemType Directory -Path $stage | Out-Null
+  $fixture=[IO.File]::ReadAllText((Join-Path $root 'founder-v51-canonical-authority.test.pg.sql'))
+  $anchor='\ir founder-v51-canonical-authority.sql'
+  $split=$fixture.IndexOf($anchor)
+  if($split -lt 0){throw 'Missing reviewed V5.1 fixture anchor'}
+  [IO.File]::WriteAllText((Join-Path $stage 'baseline.sql'),$fixture.Substring(0,$split),$utf)
+  $founder=[regex]::Match([IO.File]::ReadAllText((Join-Path $root 'founder-tenant-admin-authority.sql')),
+    '(?s)CREATE FUNCTION p6one_verified_tenant_admin\.founder_role\(.*?\$authority\$;')
+  $member=[regex]::Match([IO.File]::ReadAllText((Join-Path $root 'admin-tenant-membership-lifecycle.sql')),
+    '(?s)CREATE FUNCTION p6one_admin_membership\.require_authority\(.*?\$authority\$;')
+  if(!$founder.Success -or !$member.Success){throw 'Missing reviewed Administration authority definitions'}
+  [IO.File]::WriteAllText((Join-Path $stage 'authority.sql'),
+    ('CREATE SCHEMA p6one_admin_membership;'+[char]10+$founder.Value+[char]10+$member.Value+[char]10),$utf)
+  foreach($file in @('founder-v51-canonical-authority.sql','admin-access-delegation.sql',
+      'admin-access-delegation.test.pg.sql','admin-access-delegation-rollback.sql',
+      'admin-canonical-audit-truncate-acl.sql','admin-canonical-audit-truncate-acl-rollback.sql')){
+    Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
+  }
+  $password=[guid]::NewGuid().ToString('N')
+  $dockerArgs=@('run','--detach','--network','none','--name',$container,'--label','p6one.fixture=admin-access-delegation',
+    '--env',"POSTGRES_PASSWORD=$password",'postgres:17.6')
+  docker @dockerArgs | Out-Null
+  if($LASTEXITCODE -ne 0){throw 'Could not start disposable PostgreSQL fixture'}
+  $started=$true
+  $ready=$false
+  for($i=0;$i -lt 30;$i++){
+    docker exec $container pg_isready -q -U postgres -h 127.0.0.1
+    if($LASTEXITCODE -eq 0){$ready=$true;break}
+    Start-Sleep -Seconds 1
+  }
+  if(!$ready){throw 'Disposable PostgreSQL fixture did not start'}
+  docker cp "$stage/." "$($container):/tmp/admin-access-delegation"
+  if($LASTEXITCODE -ne 0){throw 'Fixture copy failed'}
+  docker exec $container psql -X -w -q -U postgres -v ON_ERROR_STOP=1 -f /tmp/admin-access-delegation/admin-access-delegation.test.pg.sql
+  if($LASTEXITCODE -ne 0){throw 'Administration delegation test failed'}
+} finally {
+  if($started){
+    $label=docker inspect -f '{{ index .Config.Labels "p6one.fixture" }}' $container
+    if($label -eq 'admin-access-delegation'){docker rm -f $container | Out-Null}
+  }
+  foreach($name in @('baseline.sql','authority.sql','founder-v51-canonical-authority.sql',
+      'admin-access-delegation.sql','admin-access-delegation.test.pg.sql','admin-access-delegation-rollback.sql',
+      'admin-canonical-audit-truncate-acl.sql','admin-canonical-audit-truncate-acl-rollback.sql')){
+    $file=Join-Path $stage $name
+    if(Test-Path -LiteralPath $file){Remove-Item -LiteralPath $file}
+  }
+  if(Test-Path -LiteralPath $stage){[IO.Directory]::Delete($stage)}
+}
