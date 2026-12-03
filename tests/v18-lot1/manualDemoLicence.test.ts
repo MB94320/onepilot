@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   assignableManualLicenceVersion,
@@ -67,4 +68,32 @@ test("extension requires a valid UTC date after the exact previous deadline", ()
   assert.equal(manualLicenceExtension("2026-12-05", "2026-12-04T12:00:00Z"), "2026-12-05T00:00:00.000Z");
   assert.equal(manualLicenceExtension("2026-02-31", "2026-02-01T00:00:00Z"), null);
   assert.equal(manualLicenceExtension("2026-12-05", null), null);
+});
+
+test("the mounted platform subscription register embeds manual operations on hosted DEMO only", () => {
+  const page = readFileSync("src/app/platform/admin/[section]/page.tsx", "utf8");
+  const route = readFileSync("src/components/admin/AdminRoute.tsx", "utf8");
+  const workspace = readFileSync("src/components/admin/AdminWorkspace.tsx", "utf8");
+  const operations = readFileSync("src/components/admin/AdminSaasControlPlane.tsx", "utf8");
+  assert.match(page, /<AdminRoute scope="platform" section=\{section\}/);
+  assert.match(route, /<AdminWorkspace\b[^>]*section=\{authorizedSection\}/);
+  assert.match(workspace, /demoLicenceOperations=isSubscription&&context\.scope==="platform"&&context\.authoritySource==="platform_superadmin"&&\s*manualDemoLicenceEnvironment/);
+  assert.match(workspace, /\{demoLicenceOperations&&<AdminSaasControlPlane view="subscriptions" operationsOnly actorId=\{context\.actorId\}\/>\}/);
+  assert.match(workspace, /isSubscription && !demoLicenceOperations && "planChoices" in model/);
+  const embedded = operations.slice(operations.indexOf("  if (operationsOnly) {"), operations.indexOf("  const planColumns:"));
+  assert.match(embedded, /return <section/);
+  assert.match(operations, /queryKey: \["admin-manual-subscription-lifecycle-targets", actorId\]/);
+  assert.match(embedded, /disabled=\{pending \|\| Boolean\(licenceUnavailable\)/);
+  assert.match(embedded, /lifecycleTargets\.data\?\.ids\.includes\(row\.id\)/);
+  assert.match(embedded, /lifecycleTargets\.isPending \|\| lifecycleTargets\.isFetching \|\| lifecycleTargets\.data\?\.unavailable/);
+  assert.doesNotMatch(embedded, /GoldenTable|P6DataTable/);
+  const assignment = operations.slice(operations.indexOf("  const saveAssignment"), operations.indexOf("  const licenceExtension"));
+  assert.match(assignment, /rpc\("assign_platform_subscription"/);
+  assert.match(assignment, /p_billing_cycle: "manual"/);
+  assert.match(assignment, /p_renews_at: null/);
+  assert.doesNotMatch(assignment, /monthly|annual|assignment\.cycle/);
+  assert.match(assignment, /router\.refresh\(\)/);
+  const legacy = readFileSync("src/components/admin/AdminSubscriptionActions.tsx", "utf8");
+  assert.match(legacy, /action:"change_plan"/);
+  assert.doesNotMatch(legacy, /assign_platform_subscription/);
 });
