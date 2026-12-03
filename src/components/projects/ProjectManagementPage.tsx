@@ -364,10 +364,10 @@ async function loadProjectData(slugOrId: string, mode: ProjectPageMode): Promise
           .select('id,organization_id,code,name,status,archived_at,project_manager_employee_id,project_manager_name,client_name,program_id,portfolio_id,client_id',{count:'exact'})
           .eq('organization_id',organization.id).order('id').range(from,to)),
         readProjectPlanningCollection((from,to)=>supabase.from('project_tasks')
-          .select('id,organization_id,project_id,parent_task_id,work_package_id,code,name,description,task_type,status,priority,start_date,due_date,planned_hours,remaining_hours,assignee_employee_id,acceptance_criteria,updated_at,archived_at,task_kind,wbs_code,sequence_order,baseline_start_date,baseline_end_date,actual_start_date,actual_end_date,progress_percent,physical_weight,actual_hours,constraint_type,constraint_date,total_float_days,free_float_days,is_critical,owner_name,deliverable_reference',{count:'exact'})
+          .select('id,organization_id,project_id,parent_task_id,work_package_id,code,name,description,task_type,status,priority,start_date,due_date,planned_hours,remaining_hours,assignee_employee_id,acceptance_criteria,updated_at,archived_at,task_kind,wbs_code,sequence_order,baseline_start_date,baseline_end_date,actual_start_date,actual_end_date,progress_percent,physical_weight,actual_hours,constraint_type,constraint_date,total_float_days,free_float_days,is_critical,owner_name,deliverable_reference,project_projects!project_tasks_project_id_fkey!inner(id)',{count:'exact'})
           .eq('organization_id',organization.id).order('id').range(from,to)),
         readProjectPlanningCollection((from,to)=>supabase.from('project_dependencies')
-          .select('id,organization_id,project_id,predecessor_task_id,successor_task_id,dependency_type,lag_days,is_critical',{count:'exact'})
+          .select('id,organization_id,project_id,predecessor_task_id,successor_task_id,dependency_type,lag_days,is_critical,project_projects!project_dependencies_project_id_fkey!inner(id)',{count:'exact'})
           .eq('organization_id',organization.id).order('id').range(from,to)).catch(()=>null),
         readProjectPlanningCollection((from,to)=>supabase.from('hr_employee_overview')
           .select('id,organization_id,first_name,last_name',{count:'exact'})

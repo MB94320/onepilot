@@ -1,4 +1,4 @@
-param([switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$LicenceWindow)
+param([switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -6,6 +6,7 @@ $stage=Join-Path ([IO.Path]::GetTempPath()) ('p6-admin-delegation-'+[guid]::NewG
 $container='p6one-admin-delegation-'+[guid]::NewGuid().ToString('N')
 $utf=[System.Text.UTF8Encoding]::new($false)
 $started=$false
+$LicenceWindow=$LicenceWindow -or $LicenceCapacity
 try {
   New-Item -ItemType Directory -Path $stage | Out-Null
   $fixture=[IO.File]::ReadAllText((Join-Path $root 'founder-v51-canonical-authority.test.pg.sql'))
@@ -40,9 +41,18 @@ try {
       'admin-licence-subscription-window.sql','admin-licence-subscription-window-rollback.sql',
       'admin-licence-subscription-window-adm07.test.pg.sql')
   }
+  if($LicenceCapacity){
+    $sqlFiles+=@('admin-licence-manual-assignment.sql','admin-licence-manual-assignment-rollback.sql',
+      'admin-licence-manual-assignment.test.pg.sql','admin-licence-manual-capacity.sql',
+      'admin-licence-manual-capacity-rollback.sql','admin-licence-manual-capacity.test.pg.sql')
+  }
   if($PlanningSubmodule){
     $sqlFiles+=@('admin-planning-project-delegation.sql','admin-planning-project-delegation-rollback.sql',
       'admin-planning-project-delegation.test.pg.sql')
+  }
+  if($PlanningReadContext){
+    $sqlFiles+=@('admin-planning-project-delegation.sql','admin-planning-read-context.sql','admin-planning-read-context-rollback.sql',
+      'admin-planning-read-context.test.pg.sql') | Where-Object { $_ -notin $sqlFiles }
   }
   foreach($file in $sqlFiles){
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
@@ -57,6 +67,33 @@ try {
     if(!$roleSql.Contains($licenseAnchor)){throw 'Missing active ADM-07 beneficiary anchor'}
     [IO.File]::WriteAllText($roleFixture,$roleSql.Replace($licenseAnchor,
       ('\ir admin-licence-subscription-window-adm07.test.pg.sql' + [char]10 + $licenseAnchor)),$utf)
+  }
+  if($LicenceCapacity){
+    $repo=[IO.Path]::GetFullPath((Join-Path $root '../../..'))
+    $lot1=[IO.File]::ReadAllText((Join-Path $repo 'supabase/migrations/20260930000200_p6one_v18_lot1_canonical_core.sql'))
+    $seatView=[regex]::Match($lot1,'(?s)CREATE VIEW public\.canonical_tenant_seats WITH .*?GROUP BY o\.id,p\.code,v\.included_seats;')
+    if(!$seatView.Success){throw 'Missing the reviewed canonical seat projection'}
+    [IO.File]::WriteAllText((Join-Path $stage 'canonical-tenant-seats.fixture.sql'),$seatView.Value,$utf)
+    $sqlFiles+=@('canonical-tenant-seats.fixture.sql')
+    $manualFixture=Join-Path $stage 'admin-licence-manual-assignment.test.pg.sql'
+    $manualSql=[IO.File]::ReadAllText($manualFixture)
+    $manualAnchor='\ir admin-licence-manual-assignment-rollback.sql'
+    if(!$manualSql.Contains($manualAnchor)){throw 'Missing active manual assignment anchor'}
+    [IO.File]::WriteAllText($manualFixture,$manualSql.Replace($manualAnchor,
+      ('\ir admin-licence-manual-capacity.test.pg.sql' + [char]10 + $manualAnchor)),$utf)
+    $windowFixture=Join-Path $stage 'admin-licence-subscription-window-adm07.test.pg.sql'
+    $windowSql=[IO.File]::ReadAllText($windowFixture)
+    $windowAnchor='\ir admin-licence-subscription-window-rollback.sql'
+    $manualChain=@'
+SET fixture.uid = '20000000-0000-4000-8000-000000000001';
+SET fixture.session = '30000000-0000-4000-8000-000000000001';
+\ir admin-licence-manual-assignment.test.pg.sql
+SET fixture.uid = '20000000-0000-4000-8000-000000000057';
+SET fixture.session = '30000000-0000-4000-8000-000000000057';
+'@
+    if(!$windowSql.Contains($windowAnchor)){throw 'Missing active licence window anchor'}
+    [IO.File]::WriteAllText($windowFixture,$windowSql.Replace($windowAnchor,
+      ($manualChain + [char]10 + $windowAnchor)),$utf)
   }
   $password=[guid]::NewGuid().ToString('N')
   $dockerArgs=@('run','--detach','--network','none','--name',$container,'--label','p6one.fixture=admin-access-delegation',
@@ -73,7 +110,8 @@ try {
   if(!$ready){throw 'Disposable PostgreSQL fixture did not start'}
   docker cp "$stage/." "$($container):/tmp/admin-access-delegation"
   if($LASTEXITCODE -ne 0){throw 'Fixture copy failed'}
-  $scenario=if($PlanningSubmodule){'admin-planning-project-delegation.test.pg.sql'}
+  $scenario=if($PlanningReadContext){'admin-planning-read-context.test.pg.sql'}
+    elseif($PlanningSubmodule){'admin-planning-project-delegation.test.pg.sql'}
     elseif($AdditionalRoles -or $LicenceWindow){'admin-additional-project-role-assignments.test.pg.sql'}
     elseif($ProjectRoles){'admin-project-role-assignments.test.pg.sql'}
     elseif($ObjectOptions){'admin-access-delegation-object-options.test.pg.sql'}
@@ -82,8 +120,8 @@ try {
   if($LASTEXITCODE -ne 0){throw 'Administration delegation test failed'}
 } finally {
   if($started){
-    $label=docker inspect -f '{{ index .Config.Labels "p6one.fixture" }}' $container
-    if($label -eq 'admin-access-delegation'){docker rm -f $container | Out-Null}
+    $labels=docker inspect -f '{{json .Config.Labels}}' $container | ConvertFrom-Json
+    if($labels.'p6one.fixture' -eq 'admin-access-delegation'){docker rm -f $container | Out-Null}
   }
   foreach($name in (@('baseline.sql','authority.sql')+$sqlFiles)){
     $file=Join-Path $stage $name

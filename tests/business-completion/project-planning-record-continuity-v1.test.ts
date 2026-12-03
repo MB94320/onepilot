@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {projectRecordSelectionQuery,readPlanningWorkspace,readProjectRecordSelection,timelineMilestoneMatches,timelineProjectMatches,timelineProjectSearchText} from '../../src/lib/projects/planningWorkspaceNavigation.ts';
+import {delegatedWbsRequest,projectRecordSelectionQuery,readPlanningWorkspace,readProjectRecordSelection,timelineMilestoneMatches,timelineProjectMatches,timelineProjectSearchText} from '../../src/lib/projects/planningWorkspaceNavigation.ts';
 
 test('a planning record drawer survives F5 without dropping view, project or filters',()=>{
  const initial=new URLSearchParams('view=critical&projectId=project-1&status=active&q=jalon&foreign=kept');
@@ -58,7 +58,7 @@ test('Timeline edits the exact milestone through the shared versioned form and r
  assert.match(page,/stored\.id!==editing\.id\|\|stored\.project_id!==editing\.project_id\|\|\s*stored\.organization_id!==data\.organization\.id\|\|stored\.archived_at!==null/);
  assert.match(page,/milestones:current\.milestones\.map\(item=>item\.id===stored\.id&&item\.project_id===stored\.project_id\?stored:item\)/);
  assert.match(page,/setSelected\(stored\)/);
- assert.match(page,/if \(row && mode === 'timeline'\) return;.*\n\s+if \(row && mode !== "performance"\)/);
+ assert.match(page,/if \(row && mode === 'timeline'\) return;[^\r\n]*\r?\n\s+if \(row && mode !== "performance"\)/);
  assert.match(form,/versioned&&typeof row\.updated_at==='string'\?\{expectedUpdatedAt:row\.updated_at\}/);
  assert.match(form,/if\(table==='project_milestones'\)onVerifiedMilestone\?\.\(stored\)/);
 });
@@ -100,4 +100,21 @@ test('Timeline keeps a readable parent card for a milestone matched independentl
  const page=readFileSync('src/components/projects/ProjectManagementPage.tsx','utf8');
  assert.match(page,/mode==='timeline'\?timelineProjectSearchText\(parent\):''/);
  assert.match(page,/enriched\.projects\.filter\(row=>timelineProjectMatches\(row,filters,projectClientFilterKey\(row\),visibleProjectIds\)\)/);
+});
+
+test('delegated Planning opens only WBS for one UUID and leaves normal tabs unchanged',()=>{
+ const projectId='50000000-0000-4000-8000-000000000067';
+ assert.deepEqual(delegatedWbsRequest({view:'wbs',access:'wbs',projectId}),{kind:'delegated',projectId});
+ for(const view of ['gantt','critical','alerts']){
+  assert.deepEqual(delegatedWbsRequest({view,projectId}),{kind:'standard'});
+  assert.deepEqual(delegatedWbsRequest({view,access:'wbs',projectId}),{kind:'invalid'});
+ }
+ for(const query of [{access:'wbs'},{access:'wbs',projectId:'all'},{access:['wbs','wbs'],projectId}]){
+  assert.deepEqual(delegatedWbsRequest(query),{kind:'invalid'});
+ }
+ const route=readFileSync('src/app/[orgId]/(protected)/projects/gantt/page.tsx','utf8');
+ const page=readFileSync('src/components/projects/ProjectManagementPage.tsx','utf8');
+ assert.match(route,/if\(request.kind==="invalid"\)return <DelegatedProjectWbs result=\{\{status:"denied"\}\}/);
+ assert.match(page,/project_projects!project_tasks_project_id_fkey!inner\(id\)/);
+ assert.match(page,/project_projects!project_dependencies_project_id_fkey!inner\(id\)/);
 });
