@@ -1,4 +1,4 @@
--- Roll back before ADM-07 if the licence window was installed on top of it.
+-- Roll back before the revised ADM-07 migration.
 -- Restore only the two exact definitions. Subscription rows and audit are retained.
 BEGIN;
 SET LOCAL lock_timeout='3s';
@@ -14,8 +14,7 @@ DECLARE
 BEGIN
   IF v_decision IS NULL OR v_feature IS NULL
      OR strpos(v_decision_body,v_window)=0 OR strpos(v_feature_body,v_window)=0
-     OR (SELECT md5(replace(prosrc,v_window,'')) FROM pg_proc WHERE oid=v_decision) NOT IN (
-       '38f108efbd986149eabcd3a2166634bc', 'af4524c6ff8f7b2752eddc6c5d85fc81')
+     OR (SELECT md5(replace(prosrc,v_window,'')) FROM pg_proc WHERE oid=v_decision) IS DISTINCT FROM 'b6fd3c5cdc9952eea03b3787b7edf1d9'
      OR md5(replace(v_feature_body,v_window,'')) IS DISTINCT FROM '0b87fc442c443ae11f4351c8e4b3348b'
   THEN RAISE EXCEPTION 'ADM18_SUBSCRIPTION_WINDOW_ROLLBACK_MISMATCH'; END IF;
 

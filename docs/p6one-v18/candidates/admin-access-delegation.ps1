@@ -1,4 +1,4 @@
-param([switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles)
+param([switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$LicenceWindow)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -31,12 +31,32 @@ try {
     $sqlFiles+=@('admin-project-role-assignments.sql','admin-project-role-assignments-rollback.sql',
       'admin-project-role-assignments.test.pg.sql')
   }
-  if($AdditionalRoles){
+  if($AdditionalRoles -or $LicenceWindow){
     $sqlFiles+=@('admin-additional-project-role-assignments.sql','admin-additional-project-role-assignments-rollback.sql',
       'admin-additional-project-role-assignments.test.pg.sql')
   }
+  if($LicenceWindow){
+    $sqlFiles+=@('founder-v52-internal-feature-catalog.sql','founder-v52-internal-feature-catalog-rollback.sql',
+      'admin-licence-subscription-window.sql','admin-licence-subscription-window-rollback.sql',
+      'admin-licence-subscription-window-adm07.test.pg.sql')
+  }
+  if($PlanningSubmodule){
+    $sqlFiles+=@('admin-planning-project-delegation.sql','admin-planning-project-delegation-rollback.sql',
+      'admin-planning-project-delegation.test.pg.sql')
+  }
   foreach($file in $sqlFiles){
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
+  }
+  if($LicenceWindow){
+    $roleFixture=Join-Path $stage 'admin-additional-project-role-assignments.test.pg.sql'
+    $roleSql=[IO.File]::ReadAllText($roleFixture)
+    $licenseAnchor="SET fixture.aal='aal1';" + [Environment]::NewLine + "SELECT public.assert_case(NOT EXISTS(SELECT FROM public.fixture_project_visible),'recipient requires AAL2');"
+    if(!$roleSql.Contains($licenseAnchor)){
+      $licenseAnchor=$licenseAnchor.Replace("`r`n","`n")
+    }
+    if(!$roleSql.Contains($licenseAnchor)){throw 'Missing active ADM-07 beneficiary anchor'}
+    [IO.File]::WriteAllText($roleFixture,$roleSql.Replace($licenseAnchor,
+      ('\ir admin-licence-subscription-window-adm07.test.pg.sql' + [char]10 + $licenseAnchor)),$utf)
   }
   $password=[guid]::NewGuid().ToString('N')
   $dockerArgs=@('run','--detach','--network','none','--name',$container,'--label','p6one.fixture=admin-access-delegation',
@@ -53,7 +73,8 @@ try {
   if(!$ready){throw 'Disposable PostgreSQL fixture did not start'}
   docker cp "$stage/." "$($container):/tmp/admin-access-delegation"
   if($LASTEXITCODE -ne 0){throw 'Fixture copy failed'}
-  $scenario=if($AdditionalRoles){'admin-additional-project-role-assignments.test.pg.sql'}
+  $scenario=if($PlanningSubmodule){'admin-planning-project-delegation.test.pg.sql'}
+    elseif($AdditionalRoles -or $LicenceWindow){'admin-additional-project-role-assignments.test.pg.sql'}
     elseif($ProjectRoles){'admin-project-role-assignments.test.pg.sql'}
     elseif($ObjectOptions){'admin-access-delegation-object-options.test.pg.sql'}
     else{'admin-access-delegation.test.pg.sql'}

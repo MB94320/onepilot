@@ -31,8 +31,11 @@ import { createClient } from "@/lib/supabase/client";
 import {p6ChartMetric} from '@/lib/p6-ui/chartPresentation';
 import {subscriptionStatePresentation,subscriptionCycleLabel} from '@/lib/subscription/presentation';
 import {P6SemanticBadge} from '@/components/p6/P6Primitives';
+import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
+import {assignableManualLicenceVersion,manualDemoLicenceEnvironment,manualLicenceTargets,missingSubscriptionCapacity,validManualLicence} from "@/lib/subscription/manualDemoLicence";
 
 const supabase = createClient();
+const demoLicence = manualDemoLicenceEnvironment(process.env.NEXT_PUBLIC_SUPABASE_URL);
 const unavailable = "Non configuré";
 const formatDate = (value?: string | null) => value ? new Intl.DateTimeFormat("fr-FR", { dateStyle: "short" }).format(new Date(value)) : unavailable;
 const formatCurrency = (value: number, currency = "EUR") => new Intl.NumberFormat("fr-FR", {
@@ -92,7 +95,10 @@ async function loadSaasControlPlane() {
     supabase.from("privacy_retention_policies").select("id,organization_id,data_category,legal_basis,retention_months,action_after_expiry,status").order("data_category"),
     supabase.rpc("get_platform_admin_control_plane"),
   ]);
-  for (const result of [corePlans, coreVersions, organizations, subscriptions, capacities]) if (result.error) throw new Error(result.error.message);
+  for (const result of [corePlans, coreVersions, organizations, subscriptions]) if (result.error) throw new Error(result.error.message);
+  if (capacities.error && !(demoLicence && missingSubscriptionCapacity(capacities.error))) {
+    throw new Error(capacities.error.message);
+  }
   const catalogById = new Map(((catalogPlans.error ? [] : catalogPlans.data || []) as Array<Pick<Plan, "id" | "is_public" | "is_qa_only" | "self_service_enabled" | "quote_only">>).map((plan) => [plan.id, plan]));
   const benefitsById = new Map(((enrichedVersions.error ? [] : enrichedVersions.data || []) as Array<Pick<PlanVersion, "id" | "benefits">>).map((version) => [version.id, version.benefits]));
   const planRows = ((corePlans.data || []) as Array<Omit<Plan, "is_public" | "is_qa_only" | "self_service_enabled" | "quote_only">>).map((plan) => ({
@@ -143,6 +149,12 @@ async function loadSaasControlPlane() {
 export default function AdminSaasControlPlane({ view }: Readonly<{ view: "subscriptions" | "plans" }>) {
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ["admin-saas-control-plane"], queryFn: loadSaasControlPlane });
+  const english = useP6SelectorLanguage() === "EN";
+  const licenceTargets = useQuery({
+    queryKey: ["admin-manual-subscription-targets"],
+    enabled: demoLicence && view === "subscriptions" && query.data?.founder === true,
+    queryFn: async () => manualLicenceTargets(await supabase.rpc("p6_admin_manual_subscription_targets" as never)),
+  });
   const [planDraft, setPlanDraft] = useState<PlanDraft | null>(null);
   const [assignment, setAssignment] = useState<AssignmentDraft | null>(null);
   const [retentionDraft, setRetentionDraft] = useState<RetentionDraft | null>(null);
@@ -161,6 +173,38 @@ export default function AdminSaasControlPlane({ view }: Readonly<{ view: "subscr
     [plans],
   );
   const subscriptions = useMemo(() => query.data?.subscriptions || [], [query.data?.subscriptions]);
+  const assignmentOrganizations = (query.data?.organizations || []).filter(
+    (organization) => !demoLicence || licenceTargets.data?.ids.includes(organization.id),
+  );
+  const assignmentPlans = plans.filter((plan) => demoLicence
+    ? assignableManualLicenceVersion(plan.status, plan.version)
+    : plan.version && ["active","inactive"].includes(plan.status));
+  const assignmentValid = !!assignment && (demoLicence
+    ? assignmentOrganizations.some((organization) => organization.id === assignment.organizationId) &&
+      assignmentPlans.some((plan) => plan.version?.id === assignment.planVersionId) && validManualLicence(assignment)
+    : !!assignment.organizationId && !!assignment.planVersionId && assignment.reason.trim().length >= 12);
+  const licenceUnavailable = demoLicence && (
+    licenceTargets.isPending ? (english ? "Checking licence assignment…" : "Vérification de l’attribution des licences…")
+      : licenceTargets.data?.state === "not_deployed" ? (english ? "Manual licence assignment is not deployed." : "La commande d’attribution manuelle est en attente de déploiement.")
+      : licenceTargets.data?.state === "restricted" ? (english ? "Assignment requires an AAL2 Founder session and an eligible DEMO organization." : "L’attribution requiert une session Founder AAL2 et une organisation DEMO éligible.")
+      : !licenceTargets.data || licenceTargets.data.state === "unavailable" ? (english ? "Licence authorization could not be verified." : "La vérification de l’autorisation d’attribution est indisponible.")
+      : !assignmentOrganizations.length || !assignmentPlans.length ? (english ? "No eligible organization or active plan is visible." : "Aucune organisation éligible ou version de plan active n’est visible.")
+      : "");
+  const openAssignment = (subscription?: SubscriptionView) => {
+    setFeedback(null);
+    const planVersionId = subscription?.plan_version_id;
+    setAssignment({
+      organizationId: subscription?.organization_id || assignmentOrganizations[0]?.id || "",
+      planVersionId: assignmentPlans.some((plan) => plan.version?.id === planVersionId)
+        ? planVersionId! : assignmentPlans[0]?.version?.id || "",
+      cycle: demoLicence ? "manual" : subscription?.billing_cycle || "manual",
+      status: demoLicence && subscription?.status !== "trialing" ? "active" : subscription?.status || "active",
+      startsAt: demoLicence ? new Date().toISOString().slice(0,10) : subscription?.starts_at.slice(0,10) || new Date().toISOString().slice(0,10),
+      renewsAt: demoLicence ? "" : subscription?.renews_at?.slice(0,10) || "",
+      endsAt: subscription?.ends_at?.slice(0,10) || "",
+      reason: "",
+    });
+  };
   const subscriptionEvolution = useMemo(() => {
     const firstStartByTenant = new Map<string, number>();
     for (const subscription of query.data?.subscriptionHistory || []) {
@@ -239,7 +283,7 @@ export default function AdminSaasControlPlane({ view }: Readonly<{ view: "subscr
     setPlanDraft(null);
   };
   const saveAssignment = async () => {
-    if (!assignment) return;
+    if (!assignment || !assignmentValid || pending) return;
     setPending(true); setFeedback(null);
     const result = await supabase.rpc("assign_platform_subscription", {
       p_organization_id: assignment.organizationId, p_plan_version_id: assignment.planVersionId, p_billing_cycle: assignment.cycle,
@@ -254,7 +298,9 @@ export default function AdminSaasControlPlane({ view }: Readonly<{ view: "subscr
       queryClient.invalidateQueries({ queryKey: ["admin-subscriptions-golden"] }),
       queryClient.invalidateQueries({ queryKey: ["account-access-golden"] }),
     ]);
-    setFeedback({ tone: "success", message: "Abonnement tenant enregistré, capacité synchronisée et auditée." });
+    setFeedback({ tone: "success", message: demoLicence
+      ? (english ? "Manual licence recorded and audited." : "Licence manuelle enregistrée et auditée.")
+      : "Abonnement tenant enregistré, capacité synchronisée et auditée." });
     setAssignment(null);
   };
   const editRetention = (policy: RetentionPolicy) => setRetentionDraft({ id: policy.id, organizationId: policy.organization_id, dataCategory: policy.data_category, legalBasis: policy.legal_basis, retentionMonths: String(policy.retention_months), actionAfterExpiry: policy.action_after_expiry, status: policy.status, reason: "" });
@@ -374,8 +420,18 @@ export default function AdminSaasControlPlane({ view }: Readonly<{ view: "subscr
         <select aria-label="Filtrer par statut" className={goldenInputClassName} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">Tous les statuts</option>{[...new Set(subscriptions.map((row) => row.status))].map((value) => <option key={value} value={value}>{subscriptionStatePresentation(value).label}</option>)}</select>
         <select aria-label="Filtrer par cycle" className={goldenInputClassName} value={cycleFilter} onChange={(event) => setCycleFilter(event.target.value)}><option value="">Tous les cycles</option>{[...new Set(subscriptions.map((row) => row.billing_cycle))].map((value) => <option key={value} value={value}>{subscriptionCycleLabel(value)}</option>)}</select>
       </GoldenFilterBlock>
-      <GoldenBlock icon={Building2} title="Abonnements tenants" subtitle="Plan, cycle et capacité canonique. Le paiement reste explicitement séparé." semantic="finance" counter={visibleSubscriptions.length} right={query.data.founder && plans.some((plan) => plan.version) ? <button type="button" className={goldenPrimaryButtonClassName} onClick={() => setAssignment({ organizationId: query.data!.organizations[0]?.id || "", planVersionId: plans.find((plan) => plan.version)?.version?.id || "", cycle: "manual", status: "active", startsAt: new Date().toISOString().slice(0,10), renewsAt: "", endsAt: "", reason: "" })}><Plus className="h-4 w-4" />Affecter un plan</button> : undefined}>
-      <GoldenTable rows={visibleSubscriptions} columns={subscriptionColumns} label="Abonnements tenants" actions={query.data.founder ? (row) => <ActionMenu label={row.organization} onView={() => setAssignment({ organizationId: row.organization_id, planVersionId: row.plan_version_id, cycle: row.billing_cycle, status: row.status, startsAt: row.starts_at.slice(0,10), renewsAt: row.renews_at?.slice(0,10) || "", endsAt: row.ends_at?.slice(0,10) || "", reason: "" })} onEdit={() => setAssignment({ organizationId: row.organization_id, planVersionId: row.plan_version_id, cycle: row.billing_cycle, status: row.status, startsAt: row.starts_at.slice(0,10), renewsAt: row.renews_at?.slice(0,10) || "", endsAt: row.ends_at?.slice(0,10) || "", reason: "" })} /> : undefined} emptyMessage="Aucun abonnement tenant canonique ne correspond aux filtres. Aucune donnée Billing n’est simulée." />
+      <GoldenBlock icon={Building2} title="Abonnements tenants" subtitle="Plan, cycle et capacité canonique. Le paiement reste explicitement séparé." semantic="finance" counter={visibleSubscriptions.length} right={query.data.founder ? (
+        <button type="button" className={goldenPrimaryButtonClassName} disabled={Boolean(licenceUnavailable) || !assignmentPlans.length} onClick={() => openAssignment()}>
+          <Plus className="h-4 w-4" />{demoLicence ? (english ? "Assign a licence" : "Attribuer une licence") : "Affecter un plan"}
+        </button>
+      ) : undefined}>
+      {query.data.founder && licenceUnavailable && <p className="mb-3 text-xs text-muted-foreground" role="status">{licenceUnavailable}</p>}
+      <GoldenTable rows={visibleSubscriptions} columns={subscriptionColumns} label="Abonnements tenants" actions={query.data.founder ? (row) => {
+        if (demoLicence && !assignmentOrganizations.some((organization) => organization.id === row.organization_id)) {
+          return <span className="text-xs text-muted-foreground">{english ? "Read-only" : "Consultation"}</span>;
+        }
+        return <ActionMenu label={row.organization} onView={demoLicence ? undefined : () => openAssignment(row)} onEdit={() => openAssignment(row)} />;
+      } : undefined} emptyMessage="Aucun abonnement tenant canonique ne correspond aux filtres. Aucune donnée Billing n’est simulée." />
       <p className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300">Facturation non connectée : prix et cycle sont des références de plan ; aucun paiement, facture ou revenu n’est inventé.</p>
     </GoldenBlock></>}
 
@@ -405,19 +461,25 @@ export default function AdminSaasControlPlane({ view }: Readonly<{ view: "subscr
       <GoldenFormSection title="Traçabilité" description="La création et chaque nouvelle version sont auditées."><label className="md:col-span-2"><span className="text-xs font-bold">Motif (12 caractères minimum)</span><textarea className={`${goldenInputClassName} mt-1 min-h-20 py-3`} value={planDraft.reason} onChange={(event) => setPlanDraft({ ...planDraft, reason: event.target.value })} /></label></GoldenFormSection>
     </GoldenDrawer>}
 
-    {assignment && <GoldenDrawer title="Affecter un plan" subtitle="Abonnement tenant et limite de sièges synchronisés atomiquement" onClose={() => setAssignment(null)} footer={<div className="flex justify-end gap-2"><button type="button" className={goldenSecondaryButtonClassName} onClick={() => setAssignment(null)}>Annuler</button><button type="button" className={goldenPrimaryButtonClassName} disabled={pending || !assignment.organizationId || !assignment.planVersionId || assignment.reason.trim().length < 12} onClick={saveAssignment}>{pending ? "Enregistrement…" : "Enregistrer l’abonnement"}</button></div>}>
+    {assignment && <GoldenDrawer title={demoLicence ? (english ? "Assign a DEMO licence" : "Attribuer une licence DEMO") : "Affecter un plan"}
+      subtitle={demoLicence
+        ? (english ? "Manual, time-limited access. No payment or automatic renewal." : "Accès manuel à durée limitée, sans paiement ni renouvellement automatique.")
+        : "Abonnement tenant et limite de sièges synchronisés atomiquement"}
+      onClose={() => setAssignment(null)} footer={<div className="flex justify-end gap-2"><button type="button" className={goldenSecondaryButtonClassName} onClick={() => setAssignment(null)}>{english ? "Cancel" : "Annuler"}</button><button type="button" className={goldenPrimaryButtonClassName} disabled={pending || !assignmentValid} onClick={saveAssignment}>{pending ? (english ? "Saving…" : "Enregistrement…") : demoLicence ? (english ? "Save licence" : "Enregistrer la licence") : "Enregistrer l’abonnement"}</button></div>}>
       {feedback && <p role={feedback.tone === "error" ? "alert" : "status"} className={`rounded-xl border p-3 text-xs font-bold ${feedback.tone === "error" ? "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/35 dark:text-rose-200" : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/35 dark:text-emerald-200"}`}>{feedback.message}</p>}
-      <GoldenFormSection title="Tenant et plan" description="Seules les versions canoniques actives sont assignables.">
-        <label><span className="text-xs font-bold">Organisation</span><select className={`${goldenInputClassName} mt-1`} value={assignment.organizationId} onChange={(event) => setAssignment({ ...assignment, organizationId: event.target.value })}>{query.data.organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}</select></label>
-        <label><span className="text-xs font-bold">Plan / version</span><select className={`${goldenInputClassName} mt-1`} value={assignment.planVersionId} onChange={(event) => setAssignment({ ...assignment, planVersionId: event.target.value })}>{plans.filter((plan) => plan.version && ["active", "inactive"].includes(plan.status)).map((plan) => <option key={plan.version!.id} value={plan.version!.id}>{plan.name} · v{plan.version!.version} · {plan.version!.included_seats} sièges</option>)}</select></label>
-        <label><span className="text-xs font-bold">Cycle</span><select className={`${goldenInputClassName} mt-1`} value={assignment.cycle} onChange={(event) => setAssignment({ ...assignment, cycle: event.target.value })}><option value="monthly">Mensuel</option><option value="annual">Annuel</option><option value="manual">Manuel / hors Billing</option></select></label>
-        <label><span className="text-xs font-bold">Statut</span><select className={`${goldenInputClassName} mt-1`} value={assignment.status} onChange={(event) => setAssignment({ ...assignment, status: event.target.value })}><option value="trialing">Essai</option><option value="active">Actif</option><option value="past_due">Impayé</option><option value="suspended">Suspendu</option><option value="cancel_at_period_end">Résiliation en fin de période</option><option value="cancelled">Résilié</option><option value="expired">Expiré</option></select></label>
-        <label><span className="text-xs font-bold">Début</span><input type="date" className={`${goldenInputClassName} mt-1`} value={assignment.startsAt} onChange={(event) => setAssignment({ ...assignment, startsAt: event.target.value })} /></label>
-        <label><span className="text-xs font-bold">Renouvellement</span><input type="date" className={`${goldenInputClassName} mt-1`} value={assignment.renewsAt} onChange={(event) => setAssignment({ ...assignment, renewsAt: event.target.value })} /></label>
-        <label><span className="text-xs font-bold">Fin</span><input type="date" className={`${goldenInputClassName} mt-1`} value={assignment.endsAt} onChange={(event) => setAssignment({ ...assignment, endsAt: event.target.value })} /></label>
-        <div className="flex items-end"><p className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs font-semibold text-sky-900 dark:border-sky-900 dark:bg-sky-950/35 dark:text-sky-100"><CalendarClock className="mr-2 inline h-4 w-4" />La capacité tenant reprend les sièges du plan.</p></div>
+      <GoldenFormSection title={english ? "Organization and plan" : "Tenant et plan"} description={english ? "Choose an eligible organization and a current plan version." : "Choisissez une organisation éligible et une version active du plan."}>
+        <label><span className="text-xs font-bold">Organisation</span><select className={`${goldenInputClassName} mt-1`} value={assignment.organizationId} onChange={(event) => setAssignment({ ...assignment, organizationId: event.target.value })}>{assignmentOrganizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}</select></label>
+        <label><span className="text-xs font-bold">Plan / version</span><select className={`${goldenInputClassName} mt-1`} value={assignment.planVersionId} onChange={(event) => setAssignment({ ...assignment, planVersionId: event.target.value })}>{assignmentPlans.map((plan) => <option key={plan.version!.id} value={plan.version!.id}>{plan.name} · v{plan.version!.version} · {plan.version!.included_seats} {english ? "seats" : "sièges"}</option>)}</select></label>
+        {!demoLicence && <label><span className="text-xs font-bold">Cycle</span><select className={`${goldenInputClassName} mt-1`} value={assignment.cycle} onChange={(event) => setAssignment({ ...assignment, cycle: event.target.value })}><option value="monthly">Mensuel</option><option value="annual">Annuel</option><option value="manual">Manuel / hors Billing</option></select></label>}
+        {demoLicence ? <label><span className="text-xs font-bold">{english ? "Licence type" : "Type de licence"}</span><select className={`${goldenInputClassName} mt-1`} value={assignment.status} onChange={(event) => setAssignment({ ...assignment, status: event.target.value })}><option value="trialing">{english ? "Pilot / trial" : "Pilote / essai"}</option><option value="active">{english ? "Complimentary" : "Offerte"}</option></select></label> : <label><span className="text-xs font-bold">Statut</span><select className={`${goldenInputClassName} mt-1`} value={assignment.status} onChange={(event) => setAssignment({ ...assignment, status: event.target.value })}><option value="trialing">Essai</option><option value="active">Actif</option><option value="past_due">Impayé</option><option value="suspended">Suspendu</option><option value="cancel_at_period_end">Résiliation en fin de période</option><option value="cancelled">Résilié</option><option value="expired">Expiré</option></select></label>}
+        <label><span className="text-xs font-bold">{english ? 'Start' : 'Début'}</span><input type="date" max={demoLicence ? new Date().toISOString().slice(0,10) : undefined} className={`${goldenInputClassName} mt-1`} value={assignment.startsAt} onChange={(event) => setAssignment({ ...assignment, startsAt: event.target.value })} /></label>
+        {!demoLicence && <label><span className="text-xs font-bold">Renouvellement</span><input type="date" className={`${goldenInputClassName} mt-1`} value={assignment.renewsAt} onChange={(event) => setAssignment({ ...assignment, renewsAt: event.target.value })} /></label>}
+        <label><span className="text-xs font-bold">{demoLicence ? (english ? 'Expiry date (UTC, exclusive)' : 'Échéance (UTC, exclue)') : 'Fin'}</span><input type="date" required={demoLicence} className={`${goldenInputClassName} mt-1`} value={assignment.endsAt} onChange={(event) => setAssignment({ ...assignment, endsAt: event.target.value })} /></label>
+        <div className="flex items-end"><p className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs font-semibold text-sky-900 dark:border-sky-900 dark:bg-sky-950/35 dark:text-sky-100"><CalendarClock className="mr-2 inline h-4 w-4" />{demoLicence
+          ? (english ? "Saving replaces the current manual licence. The previous licence stays in history. Access from this licence ends at midnight UTC on the selected date." : "L’enregistrement remplace la licence manuelle courante et conserve son historique. L’accès lié à cette licence prend fin à minuit UTC à la date choisie.")
+          : "La capacité tenant reprend les sièges du plan."}</p></div>
       </GoldenFormSection>
-      <GoldenFormSection title="Traçabilité" description="Toute affectation est historisée et auditée."><label className="md:col-span-2"><span className="text-xs font-bold">Motif (12 caractères minimum)</span><textarea className={`${goldenInputClassName} mt-1 min-h-20 py-3`} value={assignment.reason} onChange={(event) => setAssignment({ ...assignment, reason: event.target.value })} /></label></GoldenFormSection>
+      <GoldenFormSection title={english ? "Audit" : "Traçabilité"} description={english ? "Every assignment is recorded in history and audit." : "Toute affectation est historisée et auditée."}><label className="md:col-span-2"><span className="text-xs font-bold">{english ? "Reason (12 characters minimum)" : "Motif (12 caractères minimum)"}</span><textarea className={`${goldenInputClassName} mt-1 min-h-20 py-3`} value={assignment.reason} maxLength={demoLicence ? 500 : undefined} onChange={(event) => setAssignment({ ...assignment, reason: event.target.value })} /></label></GoldenFormSection>
     </GoldenDrawer>}
 
     {retentionDraft && <GoldenDrawer title={retentionDraft.id ? "Modifier la politique" : "Ajouter une politique"} subtitle="Configuration de conservation Founder sans suppression automatique" onClose={() => setRetentionDraft(null)} footer={<div className="flex justify-end gap-2"><button type="button" className={goldenSecondaryButtonClassName} onClick={() => setRetentionDraft(null)}>Annuler</button><button type="button" className={goldenPrimaryButtonClassName} disabled={pending || retentionDraft.dataCategory.trim().length < 2 || retentionDraft.legalBasis.trim().length < 2 || Number(retentionDraft.retentionMonths) < 1 || retentionDraft.reason.trim().length < 12} onClick={saveRetention}>{pending ? "Enregistrement…" : "Enregistrer la politique"}</button></div>}>

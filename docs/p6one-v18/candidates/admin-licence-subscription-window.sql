@@ -1,6 +1,6 @@
 -- Candidate for DEMO: enforce the existing subscription interval for tenant licences.
 -- Founder internal authority and subscription administration are unchanged.
--- If ADM-07 is also planned, install it first. Roll back in reverse order.
+-- Install the revised ADM-07 resolver first. Roll back in reverse order.
 BEGIN;
 SET LOCAL lock_timeout='3s';
 
@@ -15,8 +15,7 @@ DECLARE
   v_decision_body text;
   v_feature_body text;
 BEGIN
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=v_decision) NOT IN (
-       '38f108efbd986149eabcd3a2166634bc', 'af4524c6ff8f7b2752eddc6c5d85fc81')
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=v_decision) IS DISTINCT FROM 'b6fd3c5cdc9952eea03b3787b7edf1d9'
      OR v_decision IS NULL
      OR md5(pg_get_functiondef(v_feature)) IS DISTINCT FROM '0b87fc442c443ae11f4351c8e4b3348b'
      OR (SELECT count(*) FROM pg_attribute
