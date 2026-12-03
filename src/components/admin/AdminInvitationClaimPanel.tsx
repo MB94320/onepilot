@@ -26,6 +26,7 @@ const copy={
   expires:"Expiration du code",
   mfa:"Utilisez une session authentifiée avec double facteur pour continuer.",
   failed:"Le serveur a refusé la commande. Vérifiez le compte, l’invitation et son périmètre avant de réessayer.",
+  partialProfile:"Le profil partiel de cette invitation ne peut pas être activé. Vous pouvez annuler l’invitation préparée.",
   pending:"La confirmation serveur manque. Actualisez le statut avant toute autre commande.",
   state:{
    unprepared:"Préparez le rattachement d’un compte dont l’adresse de cette invitation est vérifiée.",
@@ -53,6 +54,7 @@ const copy={
   expires:"Code expiry",
   mfa:"Continue with a session authenticated with two factors.",
   failed:"The server rejected the command. Check the account, invitation and access scope before retrying.",
+  partialProfile:"This invitation’s partial profile cannot be activated. You can cancel the prepared invitation.",
   pending:"Server confirmation is missing. Refresh the status before running another command.",
   state:{
    unprepared:"Prepare an attachment for an account whose invited email address is verified.",
@@ -79,7 +81,7 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
  const [token,setToken]=useState("");
  const [reason,setReason]=useState("");
  const [user,setUser]=useState("");
- const [problem,setProblem]=useState<"mfa"|"failed"|"pending"|null>(null);
+ const [problem,setProblem]=useState<"mfa"|"failed"|"pending"|"partialProfile"|null>(null);
  const [busy,setBusy]=useState(false);
  const submitting=useRef(false);
  const url="/api/organizations/"+encodeURIComponent(tenantReference)+"/admin/invitation-claim";
@@ -102,7 +104,7 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
   return ()=>controller.abort();
  },[invitationId,organizationId,refresh,url]);
 
- const action=loaded?.state==="unprepared"?"prepare":loaded?.state==="verified"?"activate":null;
+ const action=problem==="partialProfile"?null:loaded?.state==="unprepared"?"prepare":loaded?.state==="verified"?"activate":null;
  const valid=validAuditReason(reason)&&(action!=="prepare"||Boolean(normalizeInvitationClaimId(user)));
 
  async function submit(event:FormEvent<HTMLFormElement>){
@@ -117,6 +119,11 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
    const result=await response.json();
    if(!response.ok){
     const error=invitationClaimRecord(result)?.error;
+    if(error==="INVITATION_PARTIAL_PROFILE_UNSUPPORTED"){
+     setToken("");
+     setProblem("partialProfile");
+     return;
+    }
     setProblem(error==="MFA_REQUIRED"?"mfa":error==="VERIFICATION_PENDING"?"pending":"failed");
     if(error==="VERIFICATION_PENDING")setLoaded(null);
     return;
@@ -149,7 +156,7 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
   <div role="status" className="space-y-2 text-sm">
    {loaded?.state==="unavailable"
     ? <P6CoverageNotice title={labels.title} tone="warning">{loaded.error==="MFA_REQUIRED"?labels.mfa:labels.unavailable}</P6CoverageNotice>
-    : loaded?<p>{labels.state[loaded.state as InvitationClaimState]}</p>:!problem?<p>{labels.loading}</p>:null}
+    : loaded&&problem!=="partialProfile"?<p>{labels.state[loaded.state as InvitationClaimState]}</p>:!problem?<p>{labels.loading}</p>:null}
   </div>
   {token&&<div className="space-y-1 text-[13px]">
    <p>{labels.instructions}</p>

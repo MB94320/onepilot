@@ -26,6 +26,14 @@ test("claim status checks subject, known state and expiry and never returns the 
  assert.equal(invitationClaimToken.test(token.slice(1)),false);
 });
 
+test("unsupported partial invitations show the exact refusal without offering another activation",()=>{
+ const workspace=readFileSync("src/components/admin/AdminInvitationClaimPanel.tsx","utf8");
+ assert.match(workspace,/partialProfile:"Le profil partiel de cette invitation ne peut pas être activé/);
+ assert.match(workspace,/partialProfile:"This invitation’s partial profile cannot be activated/);
+ assert.match(workspace,/error==="INVITATION_PARTIAL_PROFILE_UNSUPPORTED"\)\{\s+setToken\(""\);\s+setProblem\("partialProfile"\);\s+return;/);
+ assert.match(workspace,/const action=problem==="partialProfile"\?null:/);
+});
+
 test("recipient page and verification endpoint require a genuine proxied session",()=>{
  assert.deepEqual(decideProxyAccess({pathname:"/invitation-rattachement",search:"",authenticated:false}),{
   kind:"redirect_login",nextPath:"/invitation-rattachement"
