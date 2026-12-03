@@ -730,7 +730,7 @@ Bilan V7.0 – 1 PASS, 22 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23.
 
 ### V10.1 — Reprise runner et livraison Administration
 
-Le provisionneur détecte un refus sudo même si le contrôle root retourne 0. La reprise locale de l’état compte créé vérifie le refus explicite et l’archive. Le contrôle CI et la promotion utilisent deux secrets distincts. L’inscription OVHcloud reste à vérifier. Coolify a lancé la livraison directe du commit 124c2393bfa5cf2edaf94bac3eb59aa8ff985a75 (déploiement wkfaejhs2rg7ndwi0kqjem5v). La lecture Planification partage WBS, Gantt et Chemin critique dans le périmètre projet. Les tests ciblés passent et le harnais de recette public est prêt. L’activation des invitations partielles reste ouverte. Aucun nouveau PASS.
+Le provisionneur détecte un refus sudo même si le contrôle root retourne 0. La reprise locale de l’état compte créé vérifie le refus explicite et l’archive. Le contrôle CI et la promotion utilisent deux secrets distincts. L’inscription OVHcloud reste à vérifier. Coolify a livré directement le commit 124c2393bfa5cf2edaf94bac3eb59aa8ff985a75 (déploiement wkfaejhs2rg7ndwi0kqjem5v). HTTPS 200 et commit servi exact. Propriétaire et contributeur AAL2 recettés après F5, références copiées et refus intertenant 403. Retour applicatif public 4ef8253721884f4cc2e388ce6c2152f9f0dc6761. La reprise runner jusqu’au prompt masqué a été recettée en conteneur avec l’archive officielle. La lecture Planification partage WBS, Gantt et Chemin critique dans le périmètre projet. Les tests ciblés passent et le harnais de recette public est prêt. L’activation des invitations partielles reste ouverte. Aucun nouveau PASS.
 
 ### V10.0 — Livraison Administration et accès public DEMO
 
