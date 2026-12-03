@@ -103,3 +103,22 @@ export async function verifyRecipientInvitationClaim(request:Request){
   return NextResponse.json({state:"verified"},{headers});
  }catch(cause){return failed(cause);}
 }
+
+export async function readRecipientInvitationAccountReference(request: Request) {
+ const fetchSite = request.headers.get("sec-fetch-site");
+ if (fetchSite && fetchSite !== "same-origin") return error("FORBIDDEN", 403);
+ try {
+  if ((await cookies()).has(ROLE_SIMULATION_COOKIE)) return error("ROLE_DENIED", 403);
+  const db = await createClient();
+  const auth = await db.auth.getUser();
+  const user = auth.data.user;
+  if (auth.error || !user) return error("SESSION_REQUIRED", 401);
+  const assurance = await db.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (assurance.error || assurance.data?.currentLevel !== "aal2") return error("MFA_REQUIRED", 403);
+  const userId = normalizeInvitationClaimId(user.id);
+  if (!userId || !user.email || !user.email_confirmed_at) return error("INVITATION_IDENTITY_UNVERIFIED", 403);
+  return NextResponse.json({userId}, {headers});
+ } catch (cause) {
+  return failed(cause);
+ }
+}

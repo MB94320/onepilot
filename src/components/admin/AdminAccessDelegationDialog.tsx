@@ -10,8 +10,8 @@ import {validAuditReason} from "@/lib/p6-ui/reason";
 import {formatP6DateTime} from "@/lib/p6-ui/formatters";
 import {delegatedWbsPath} from "@/lib/projects/planningWorkspaceNavigation";
 import {
- adminAccessDelegationRule,isAdminProjectDelegationOption,sameDelegationOption,validAdminAccessDelegationPayload,
- type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminAccessDelegationRule,
+ adminAccessDelegationRule,adminProjectDelegationOffers,isAdminProjectDelegationOption,sameDelegationOption,validAdminAccessDelegationPayload,
+ type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminAccessDelegationRule,type AdminProjectDelegationOffer,
 } from "@/lib/admin/adminAccessDelegation";
 
 type Input={action:AdminAccessDelegationAction;targetId:string;tenantId:string;reason:string;payload:Record<string,unknown>};
@@ -26,6 +26,8 @@ const fr={
  empty:"Aucune délégation gérée pour ce compte.",delegations:"Délégations gérées",wbsLink:"Lien WBS du bénéficiaire",
  introduction:"Les choix proviennent du catalogue délégable. Les droits effectifs sont vérifiés par le serveur pour chaque action.",
  error:"La délégation n’a pas pu être confirmée. Actualisez le registre avant toute nouvelle tentative.",
+ checkingProject:"Vérification des droits sur ce projet…",projectUnavailable:"Le catalogue de ce projet est indisponible.",
+ projectDenied:"Cette permission ne peut pas être attribuée sur le projet sélectionné.",finishBy:"Échéance maximale",
  validation:"Vérifiez la période et le périmètre saisis.",denied:"Votre session ou votre périmètre ne permettent pas cette action.",
 };
 const en:typeof fr={
@@ -37,6 +39,8 @@ const en:typeof fr={
  empty:"No managed delegations for this account.",delegations:"Managed delegations",wbsLink:"Recipient WBS link",
  introduction:"Choices come from the delegable catalogue. The server verifies effective permissions on every action.",
  error:"The delegation could not be verified. Refresh the register before trying again.",
+ checkingProject:"Checking access to this project…",projectUnavailable:"The catalogue for this project is unavailable.",
+ projectDenied:"This permission cannot be granted for the selected project.",finishBy:"Latest expiry",
  validation:"Check the selected validity window and scope.",denied:"Your session or scope does not allow this action.",
 };
 export const adminAccessDelegationCopy={FR:fr,EN:en};
@@ -61,6 +65,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  const [optionSelection,setOptionSelection]=useState("");
  const [projectId,setProjectId]=useState("");
  const [grantId,setGrantId]=useState("");
+ const [projectOffers,setProjectOffers]=useState<{key:string;offers:AdminProjectDelegationOffer[]|null}|null>(null);
  const [startsAt,setStartsAt]=useState("");
  const [endsAt,setEndsAt]=useState("");
  const [reason,setReason]=useState("");
@@ -91,17 +96,41 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  const moduleKeys=[...new Set(selectableOptions.map(option=>option.module_key))];
  const moduleOptions=selectableOptions.filter(option=>option.module_key===moduleKey);
  const selected=moduleOptions.find(option=>optionKey(option)===optionSelection);
+ const projectKey=operation==="create"&&selected?.scope_key==="project"&&projectId
+  ?JSON.stringify([tenantId,recipientId,projectId]):null;
+ const checkedProject=projectOffers?.key===projectKey?projectOffers:null;
+ const permittedOffer=selected&&checkedProject?.offers?.find(option=>sameDelegationOption(option,selected));
+ useEffect(()=>{
+  if(!projectKey)return;
+  const controller=new AbortController();
+  const query=new URLSearchParams({recipient:recipientId,project:projectId});
+  const url="/api/organizations/"+encodeURIComponent(tenantReference)+"/admin/delegations?"+query;
+  async function loadProject(){
+   try{
+    const response=await fetch(url,{signal:controller.signal,cache:"no-store"});
+    const offers=response.ok?adminProjectDelegationOffers(await response.json(),tenantId,recipientId,projectId)
+     :response.status===403?[]:null;
+    if(!controller.signal.aborted&&projectKey)setProjectOffers({key:projectKey,offers});
+   }catch{
+    if(!controller.signal.aborted&&projectKey)setProjectOffers({key:projectKey,offers:null});
+   }
+  }
+  void loadProject();
+  return ()=>controller.abort();
+ },[projectKey,projectId,recipientId,tenantId,tenantReference]);
  const extendable=rows?.filter(rule=>isAdminProjectDelegationOption(rule)&&rule.ends_at!==null&&Date.parse(rule.ends_at)>openedAt&&options.some(option=>sameDelegationOption(option,rule)))??[];
  const availableRules=operation==="extend"?extendable:rows??[];
  const selectedRule=availableRules.find(rule=>rule.id===grantId);
  const start=instant(startsAt);
  const end=instant(endsAt);
+ const maxEnd=permittedOffer?.max_ends_at??null;
+ const projectAllowsCreation=!projectKey||Boolean(permittedOffer&&(maxEnd===null||(end&&Date.parse(end)<=Date.parse(maxEnd))));
  const action:AdminAccessDelegationAction=operation==="extend"?"extend_access_delegation"
   :operation==="revoke"?"revoke_access_delegation":"create_access_delegation";
  const patch:Record<string,unknown>=operation==="create"
   ?{...selected,scope_id:projectId,starts_at:start,ends_at:end}:operation==="extend"?{ends_at:end}:{};
  const valid=rows!==null&&!saving&&validAuditReason(reason)&&reason.trim().length>=8&&validAdminAccessDelegationPayload(action,patch)&&
-  (operation==="create"?Boolean(selected&&eligibleProjects.some(project=>project.id===projectId)&&(!startsAt||(start&&Date.parse(start)>=openedAt))&&(!endsAt||(end&&Date.parse(end)>openedAt)))
+  (operation==="create"?Boolean(projectAllowsCreation&&selected&&eligibleProjects.some(project=>project.id===projectId)&&(!startsAt||(start&&Date.parse(start)>=openedAt))&&(!endsAt||(end&&Date.parse(end)>openedAt)))
    :Boolean(selectedRule&&(operation==="revoke"||(end&&Date.parse(end)>Date.parse(selectedRule.ends_at??"")))));
  const date=(value:string)=>formatP6DateTime(value,{locale,timeZone:"UTC"});
  const scopeTitle=(scope:string)=>scope==="projects.planning"?copy.planning:scope==="project"?copy.project:scope;
@@ -167,8 +196,15 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
       {eligibleProjects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}
      </select>
     </label>
+    {projectKey&&(checkedProject===null
+     ?<p role="status" className="text-xs sm:col-span-2">{copy.checkingProject}</p>
+     :checkedProject.offers===null?<p role="alert" className="text-xs sm:col-span-2">{copy.projectUnavailable}</p>
+     :!permittedOffer?<p role="status" className="text-xs sm:col-span-2">{copy.projectDenied}</p>:null)}
     <label className="grid gap-1 text-sm">{copy.start}<input className={goldenInputClassName} type="datetime-local" value={startsAt} disabled={saving} onChange={event=>setStartsAt(event.target.value)}/></label>
-    <label className="grid gap-1 text-sm">{copy.end} · {copy.noEnd}<input className={goldenInputClassName} type="datetime-local" value={endsAt} disabled={saving} onChange={event=>setEndsAt(event.target.value)}/></label>
+    <label className="grid gap-1 text-sm">{copy.end}
+     {maxEnd?<span className="text-xs">{copy.finishBy} · {date(maxEnd)} UTC</span>
+      :(!projectKey||permittedOffer)&&<span className="text-xs">{copy.noEnd}</span>}
+     <input className={goldenInputClassName} type="datetime-local" value={endsAt} disabled={saving} onChange={event=>setEndsAt(event.target.value)}/></label>
    </div>:<p className="text-sm">{copy.noOptions}</p>)}
    {operation!=="create"&&<label className="grid gap-1 text-sm">{copy.rule}
     <select className={goldenInputClassName} value={grantId} disabled={saving} onChange={event=>setGrantId(event.target.value)}>

@@ -1,6 +1,10 @@
 import {strict as assert} from "node:assert";
 import {readFileSync} from "node:fs";
 import {test} from "node:test";
+import {createRequire} from "node:module";
+import ts from "typescript";
+import {createElement,type ComponentType} from "react";
+import {renderToStaticMarkup} from "react-dom/server";
 import {invitationClaimToken,normalizeInvitationClaimId,parseInvitationClaimStatus} from "../../src/lib/admin/adminInvitationClaim.ts";
 import {decideProxyAccess} from "../../src/lib/server/proxy/accessPolicy.ts";
 
@@ -35,4 +39,150 @@ test("recipient page and verification endpoint require a genuine proxied session
  assert.match(route,/db\.auth\.getUser\(\)/);
  assert.match(route,/receipt\.user_id!==auth\.data\.user\.id/);
  assert.match(route,/"Cache-Control":"private, no-store"/);
+});
+
+function mountRecipientReference({
+ authError = false, aal2 = true, confirmed = true, simulated = false, userId = tenant,
+} = {}) {
+ const load = createRequire(import.meta.url);
+ function compile(sourcePath: string, imports: Record<string, unknown>) {
+  const {outputText} = ts.transpileModule(readFileSync(sourcePath, "utf8"), {
+   compilerOptions: {module: ts.ModuleKind.CommonJS},
+  });
+  const result = {};
+  new Function("require", "exports", outputText)(
+   (path: string) => Object.hasOwn(imports, path) ? imports[path] : load(path),
+   result,
+  );
+  return result;
+ }
+ const contract = load("../../src/lib/admin/adminInvitationClaim.ts");
+ const service = compile("src/lib/server/admin/invitationClaimRoutes.ts", {
+  "server-only": {},
+  "next/server": {NextResponse: Response},
+  "next/headers": {cookies: async () => ({has: () => simulated})},
+  "@/lib/business/requestSecurity": {},
+  "@/lib/admin/adminContext": {},
+  "@/lib/admin/adminInvitationClaim": contract,
+  "@/lib/server/authorization/requireOrganizationAccess": {ROLE_SIMULATION_COOKIE: "test-simulation"},
+  "./context": {},
+  "@/lib/supabase/server": {
+   createClient: async () => ({
+    auth: {
+     getUser: async () => ({
+      data: {user: authError ? null : {
+       id: userId, email: "fixture@example.test", email_confirmed_at: confirmed ? "2026-12-03" : undefined,
+      }},
+      error: authError ? new Error("No session") : null,
+     }),
+     mfa: {getAuthenticatorAssuranceLevel: async () => ({
+      data: {currentLevel: aal2 ? "aal2" : "aal1"}, error: null,
+     })},
+    },
+   }),
+  },
+ });
+ return compile("src/app/api/auth/invitation-claim/route.ts", {
+  "@/lib/server/admin/invitationClaimRoutes": service,
+ }) as {GET(request: Request): Promise<Response>};
+}
+
+test("the real GET handler returns only the account on the verified session, even with a different requested ID", async () => {
+ const route = mountRecipientReference({userId: tenant.toUpperCase()});
+ const response = await route.GET(new Request("https://p6one.test/api/auth/invitation-claim?userId=" + invitation, {
+  headers: {"sec-fetch-site": "same-origin"},
+ }));
+ assert.equal(response.status, 200);
+ assert.equal(response.headers.get("cache-control"), "private, no-store");
+ assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+ assert.equal(response.headers.has("access-control-allow-origin"), false);
+ assert.deepEqual(await response.json(), {userId: tenant});
+});
+
+test("no account identity is returned outside the verified AAL2 session or to a different origin", async () => {
+ const cases = [
+  {options: {authError: true}, status: 401, code: "SESSION_REQUIRED"},
+  {options: {aal2: false}, status: 403, code: "MFA_REQUIRED"},
+  {options: {confirmed: false}, status: 403, code: "INVITATION_IDENTITY_UNVERIFIED"},
+  {options: {userId: "invalid"}, status: 403, code: "INVITATION_IDENTITY_UNVERIFIED"},
+  {options: {simulated: true}, status: 403, code: "ROLE_DENIED"},
+  {options: {}, status: 403, code: "FORBIDDEN", site: "same-site"},
+  {options: {}, status: 403, code: "FORBIDDEN", site: "cross-site"},
+ ];
+ for (const {options, status, code, site} of cases) {
+  const request = new Request("https://p6one.test/api/auth/invitation-claim", {
+   headers: {"sec-fetch-site": site ?? "same-origin"},
+  });
+  const response = await mountRecipientReference(options).GET(request);
+  assert.equal(response.status, status);
+  assert.deepEqual(await response.json(), {error: code});
+ }
+});
+
+test("the recipient workspace makes reference disclosure and clipboard copy explicit", () => {
+ const page = readFileSync("src/app/invitation-rattachement/page.tsx", "utf8");
+ const reference = readFileSync("src/components/admin/InvitationSelfAccountReference.tsx", "utf8");
+ assert.match(page, /<InvitationSelfAccountReference language=\{language\}/);
+ assert.match(reference, /onClick=\{showReference\}/);
+ assert.match(reference, /onClick=\{copyReference\}/);
+ assert.match(reference, /navigator\.clipboard\.writeText\(userId\)/);
+ assert.doesNotMatch(reference, /searchParams|localStorage|sessionStorage|token/);
+});
+
+test("the mounted reference workflow copies the result from the route only on explicit request", async () => {
+ const state: unknown[] = [];
+ const buttons = new Map<string, () => Promise<void>>();
+ const clipboard: string[] = [];
+ const route = mountRecipientReference();
+ let cursor = 0;
+ let requestCount = 0;
+ const {outputText} = ts.transpileModule(
+  readFileSync("src/components/admin/InvitationSelfAccountReference.tsx", "utf8"),
+  {compilerOptions: {module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX}},
+ );
+ const load = createRequire(import.meta.url);
+ const imports: Record<string, unknown> = {
+  react: {useState(initial: unknown) {
+   const index = cursor++;
+   if (!(index in state)) state[index] = initial;
+   return [state[index], (value: unknown) => {state[index] = value;}];
+  }},
+  "@/components/p6/P6Primitives": {P6Button({children, onClick}: {
+   children: string; onClick: () => Promise<void>;
+  }) {
+   buttons.set(children, onClick);
+   return createElement("button", null, children);
+  }},
+  "@/lib/admin/adminInvitationClaim": load("../../src/lib/admin/adminInvitationClaim.ts"),
+ };
+ const moduleExports: {default?: ComponentType<{language: "FR" | "EN"}>} = {};
+ new Function("require", "exports", "fetch", "navigator", outputText)(
+  (path: string) => imports[path] ?? load(path),
+  moduleExports,
+  async (path: string, init?: RequestInit) => {
+   requestCount++;
+   return route.GET(new Request("https://p6one.test" + path, init));
+  },
+  {clipboard: {writeText: async (value: string) => {clipboard.push(value);}}},
+ );
+ const Component = moduleExports.default;
+ assert.ok(Component);
+ function render() {
+  cursor = 0;
+  buttons.clear();
+  return renderToStaticMarkup(createElement(Component!, {language: "EN"}));
+ }
+
+ assert.match(render(), /Show my reference/);
+ assert.equal(requestCount, 0);
+ assert.deepEqual(clipboard, []);
+ await buttons.get("Show my reference")?.();
+ assert.match(render(), new RegExp(tenant));
+ assert.equal(requestCount, 1);
+ assert.deepEqual(clipboard, []);
+ const copy = buttons.get("Copy reference");
+ assert.ok(copy);
+ await copy();
+ assert.deepEqual(clipboard, [tenant]);
+ assert.match(render(), /Reference copied/);
 });

@@ -1,6 +1,6 @@
 import {NextResponse} from "next/server";
 import {getAdminContext} from "@/lib/server/admin/context";
-import {readManagedAdminAccess} from "@/lib/server/admin/accessDelegation";
+import {readAdminProjectDelegationOffers,readManagedAdminAccess} from "@/lib/server/admin/accessDelegation";
 import {AdminDenied} from "@/lib/admin/adminContext";
 import {createClient} from "@/lib/supabase/server";
 
@@ -9,13 +9,24 @@ const account=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(request:Request,{params}:{params:Promise<{orgId:string}>}){
  const {orgId}=await params;
- const values=new URL(request.url).searchParams.getAll("recipient");
- if(values.length!==1||!account.test(values[0]))return NextResponse.json({error:"VALIDATION_ERROR"},{status:400,headers});
+ const query=new URL(request.url).searchParams;
+ const values=query.getAll("recipient");
+ const projects=query.getAll("project");
+ if(values.length!==1||!account.test(values[0])||projects.length>1||(projects.length===1&&!account.test(projects[0])))return NextResponse.json({error:"VALIDATION_ERROR"},{status:400,headers});
  if(request.headers.get("sec-fetch-site")==="cross-site")return NextResponse.json({error:"FORBIDDEN"},{status:403,headers});
  try{
   const context=await getAdminContext("tenant",orgId);
   if(!context.activeTenantId||!context.accessDelegationOptions)return NextResponse.json({error:"ADMIN_CUTOVER_REQUIRED"},{status:503,headers});
-  const result=await readManagedAdminAccess(await createClient(),context.activeTenantId,values[0].toLowerCase());
+  const db=await createClient();
+  const recipient=values[0].toLowerCase();
+  if(projects.length===1){
+   const project=projects[0].toLowerCase();
+   const result=await readAdminProjectDelegationOffers(db,context.activeTenantId,recipient,project);
+   if(!result.ok)return NextResponse.json({error:result.status===403?"FORBIDDEN":"SOURCE_OF_TRUTH_UNAVAILABLE"},{status:result.status,headers});
+   return NextResponse.json({organization_id:context.activeTenantId,user_id:recipient,scope_key:"project",
+    scope_id:project,checked_at:result.checked_at,options:result.options},{headers});
+  }
+  const result=await readManagedAdminAccess(db,context.activeTenantId,recipient);
   if(!result.ok)return NextResponse.json({error:result.status===403?"FORBIDDEN":"SOURCE_OF_TRUTH_UNAVAILABLE"},{status:result.status,headers});
   return NextResponse.json({organization_id:context.activeTenantId,user_id:values[0].toLowerCase(),rules:result.rules},{headers});
  }catch(error){

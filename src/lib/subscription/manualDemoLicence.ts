@@ -120,3 +120,88 @@ export function manualLicenceModulePreview(
     removed: current?.filter((key) => !target.includes(key)) ?? [],
   };
 }
+
+export const manualLicenceHistoryPageSize = 10;
+
+const manualLicenceStates = [
+  "trialing", "active", "past_due", "suspended", "cancel_at_period_end", "cancelled", "expired",
+] as const;
+type ManualLicenceHistoryStatus = (typeof manualLicenceStates)[number];
+
+type ManualLicenceHistoryRow = {
+  id: string;
+  organization_id: string;
+  plan_version_id: string;
+  status: ManualLicenceHistoryStatus;
+  created_at: string;
+  starts_at: string;
+  ends_at: string | null;
+  is_current: boolean;
+  reason: string;
+  source: "manual_admin";
+  billing_cycle: "manual";
+};
+
+export function manualLicenceHistoryPage(
+  response: { data: unknown; error: unknown; count: number | null },
+  organizationId: string,
+  page: number,
+) {
+  const count = response.count;
+  if (response.error || count === null || !Number.isSafeInteger(count) || count < 0 ||
+      !Number.isSafeInteger(page) || page < 0 || !Array.isArray(response.data)) return null;
+  const offset = page * manualLicenceHistoryPageSize;
+  if (!Number.isSafeInteger(offset) ||
+      response.data.length !== Math.min(manualLicenceHistoryPageSize, Math.max(0, count - offset))) return null;
+  const rows = response.data as Partial<ManualLicenceHistoryRow>[];
+  const validDate = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
+  const ids = new Set<string>();
+  for (const row of rows) {
+    if (!row || typeof row.id !== "string" || !row.id || ids.has(row.id) ||
+        row.organization_id !== organizationId || row.source !== "manual_admin" || row.billing_cycle !== "manual" ||
+        typeof row.plan_version_id !== "string" || !row.plan_version_id ||
+        !row.status || !manualLicenceStates.includes(row.status) ||
+        typeof row.is_current !== "boolean" || typeof row.reason !== "string" ||
+        !validDate(row.created_at) || !validDate(row.starts_at) ||
+        (row.ends_at !== null && !validDate(row.ends_at))) return null;
+    ids.add(row.id);
+  }
+  return { rows: rows as ManualLicenceHistoryRow[], count, hasNext: offset + rows.length < count };
+}
+
+const manualLicenceMessages = {
+  SEAT_LIMIT_EXCEEDED: {
+    fr: "Le plan ne couvre pas les sièges occupés et réservés. Choisissez une capacité suffisante.",
+    en: "This plan cannot cover occupied and reserved seats. Select a plan with sufficient capacity.",
+  },
+  SEAT_CAPACITY_UNAVAILABLE: {
+    fr: "La capacité des sièges n’a pas pu être vérifiée.",
+    en: "Seat capacity could not be verified.",
+  },
+  MANUAL_LICENCE_STALE: {
+    fr: "La licence courante a changé. Relisez le registre avant de continuer.",
+    en: "The current licence changed. Refresh the registry before continuing.",
+  },
+  MANUAL_LICENCE_WINDOW_INVALID: {
+    fr: "Les dates de la licence ne sont plus valides. Vérifiez la période UTC.",
+    en: "The licence dates are no longer valid. Check the UTC validity period.",
+  },
+  MANUAL_LICENCE_STATE_INVALID: {
+    fr: "L’état de la licence ne permet plus cette action.",
+    en: "The licence status no longer allows this action.",
+  },
+  FOUNDER_DEMO_AAL2_REQUIRED: {
+    fr: "Cette action requiert une session Founder AAL2 et une organisation DEMO éligible.",
+    en: "This action requires an AAL2 Founder session and an eligible DEMO organization.",
+  },
+  PROVIDER_SUBSCRIPTION_PROTECTED: {
+    fr: "Le contrat est géré par un fournisseur. Utilisez son parcours de gestion.",
+    en: "This contract is provider-managed. Use the provider’s management workflow.",
+  },
+} as const;
+
+export function manualLicenceFailure(error: unknown, language: "fr" | "en") {
+  const code = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  if (Object.hasOwn(manualLicenceMessages, code)) return manualLicenceMessages[code as keyof typeof manualLicenceMessages][language];
+  return language === "en" ? "The licence could not be saved." : "La licence n’a pas pu être enregistrée.";
+}

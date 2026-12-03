@@ -8,6 +8,8 @@ import {
   manualLicenceTargets,
   manualLicenceActions,
   manualLicenceExtension,
+  manualLicenceFailure,
+  manualLicenceHistoryPage,
   manualLicenceLifecycleIds,
   manualLicenceModulePreview,
   missingSubscriptionCapacity,
@@ -130,4 +132,42 @@ test("plan coverage reports only enabled canonical modules and warns about remov
   assert.equal(manualLicenceModulePreview({ ...preview, data: [...data.slice(1), { ...data[0], plan_version_id: "foreign" }] }, "target", "current"), null);
   assert.deepEqual(manualLicenceModulePreview({ data: [], error: null, count: 0 }, "target", null),
     { target: [], current: null, added: [], removed: [] });
+});
+
+test("licence history keeps only complete manual pages for the exact authorized tenant", () => {
+  const row = {
+    id: "licence-1", organization_id: "tenant-a", plan_version_id: "plan-a",
+    status: "trialing", created_at: "2026-12-01T10:00:00Z", starts_at: "2026-12-01T00:00:00Z",
+    ends_at: "2026-12-10T00:00:00Z", is_current: false, reason: "Synthetic approved pilot",
+    source: "manual_admin", billing_cycle: "manual",
+  };
+  const page = { data: [row], count: 11, error: null };
+  assert.deepEqual(manualLicenceHistoryPage(page, "tenant-a", 1), { rows: [row], count: 11, hasNext: false });
+  assert.equal(manualLicenceHistoryPage(page, "tenant-a", 0), null);
+  assert.equal(manualLicenceHistoryPage(page, "tenant-b", 1), null);
+  assert.equal(manualLicenceHistoryPage({ ...page, data: [{ ...row, source: "stripe_future" }] }, "tenant-a", 1), null);
+  assert.equal(manualLicenceHistoryPage({ ...page, data: [{ ...row, billing_cycle: "annual" }] }, "tenant-a", 1), null);
+  assert.equal(manualLicenceHistoryPage({ ...page, data: [{ ...row, ends_at: "invalid" }] }, "tenant-a", 1), null);
+  assert.equal(manualLicenceHistoryPage({ ...page, data: [row, row], count: 2 }, "tenant-a", 0), null);
+  assert.equal(manualLicenceHistoryPage({ data: [], count: 0, error: { code: "42501" } }, "tenant-a", 0), null);
+  assert.deepEqual(manualLicenceHistoryPage({ data: [], count: 0, error: null }, "tenant-a", 0),
+    { rows: [], count: 0, hasNext: false });
+});
+
+test("licence history opens only after scope validation and uses a bounded canonical read", () => {
+  const workspace = readFileSync("src/components/admin/AdminSaasControlPlane.tsx", "utf8");
+  const history = readFileSync("src/components/admin/AdminManualLicenceHistory.tsx", "utf8");
+  assert.match(workspace, /const historyReady = !licenceTargets\.isFetching && licenceTargets\.data\?\.state === "available"/);
+  assert.match(workspace, /\{historyReady && historyOpen && <AdminManualLicenceHistory actorId=\{actorId\}/);
+  assert.match(history, /queryKey: \["admin-manual-licence-history", actorId, selected\?\.id, page\]/);
+  assert.match(history, /\.eq\("organization_id", selected\.id\)\.eq\("source", "manual_admin"\)\.eq\("billing_cycle", "manual"\)/);
+  assert.match(history, /\.range\(start, start \+ manualLicenceHistoryPageSize - 1\)/);
+  assert.doesNotMatch(history, /\.insert\(|\.update\(|\.delete\(/);
+});
+
+test("licence failures explain seat limits and omit unrecognized database messages", () => {
+  assert.match(manualLicenceFailure("SEAT_LIMIT_EXCEEDED", "fr"), /sièges occupés et réservés/);
+  assert.match(manualLicenceFailure(new Error("SEAT_LIMIT_EXCEEDED"), "en"), /occupied and reserved seats/);
+  assert.match(manualLicenceFailure("PROVIDER_SUBSCRIPTION_PROTECTED", "fr"), /fournisseur/);
+  assert.equal(manualLicenceFailure("unknown database detail", "en"), "The licence could not be saved.");
 });

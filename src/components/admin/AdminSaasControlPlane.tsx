@@ -27,6 +27,7 @@ import {
 } from "@/components/golden/GoldenPage";
 import { GoldenTable, type GoldenColumn } from "@/components/golden/GoldenTable";
 import ActionMenu from "@/components/ui/ActionMenu";
+import { AdminManualLicenceHistory } from "./AdminManualLicenceHistory";
 import { ProjectChartPanel } from "@/components/projects/ProjectChartPanel";
 import { createClient } from "@/lib/supabase/client";
 import {p6ChartMetric} from '@/lib/p6-ui/chartPresentation';
@@ -36,7 +37,7 @@ import {P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {
   assignableManualLicencePlans, manualDemoLicenceEnvironment, manualLicenceActions, manualLicenceExtension,
-  manualLicenceLifecycleIds, manualLicenceModulePreview, manualLicenceTargets, missingSubscriptionCapacity, validManualLicence,
+  manualLicenceFailure, manualLicenceLifecycleIds, manualLicenceModulePreview, manualLicenceTargets, missingSubscriptionCapacity, validManualLicence,
   type ManualLicenceAction,
 } from "@/lib/subscription/manualDemoLicence";
 
@@ -168,6 +169,7 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
   const router = useRouter();
   const operating = useRef(false);
   const [selectedLicenceId, setSelectedLicenceId] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ["admin-saas-control-plane", operationsOnly, actorId],
@@ -348,7 +350,7 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
         p_renews_at: null,
         p_ends_at: assignment.endsAt ? new Date(`${assignment.endsAt}T00:00:00Z`).toISOString() : null, p_reason: assignment.reason.trim(),
       });
-      if (result.error) { setFeedback({ tone: "error", message: result.error.message }); return; }
+      if (result.error) { setFeedback({ tone: "error", message: manualLicenceFailure(result.error.message, locale) }); return; }
       const receipt = result.data as { subscription_id?: unknown; organization_id?: unknown; status?: unknown } | null;
       if (!receipt || typeof receipt.subscription_id !== "string" ||
           receipt.organization_id !== assignment.organizationId || receipt.status !== assignment.status) {
@@ -359,6 +361,7 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["admin-saas-control-plane"] }),
         queryClient.invalidateQueries({ queryKey: ["admin-manual-subscription-lifecycle-targets"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin-manual-licence-history"] }),
         queryClient.invalidateQueries({ queryKey: ["admin-subscriptions-golden"] }),
         queryClient.invalidateQueries({ queryKey: ["account-access-golden"] }),
       ]);
@@ -366,8 +369,7 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
       setFeedback({ tone: "success", message: english ? "Manual licence recorded and audited." : "Licence manuelle enregistrée et auditée." });
       setAssignment(null);
     } catch (error) {
-      setFeedback({ tone: "error", message: error instanceof Error ? error.message :
-        (english ? "The licence could not be assigned." : "La licence n’a pas pu être attribuée.") });
+      setFeedback({ tone: "error", message: manualLicenceFailure(error, locale) });
     } finally {
       operating.current = false;
       setPending(false);
@@ -388,6 +390,7 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
     const refresh = () => Promise.all([
       queryClient.invalidateQueries({ queryKey: ["admin-saas-control-plane"] }),
       queryClient.invalidateQueries({ queryKey: ["admin-manual-subscription-lifecycle-targets"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin-manual-licence-history"] }),
       queryClient.invalidateQueries({ queryKey: ["admin-subscriptions-golden"] }),
       queryClient.invalidateQueries({ queryKey: ["account-access-golden"] }),
     ]);
@@ -420,8 +423,7 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
       setFeedback({ tone: "success", message: english ? "Licence updated and recorded in the audit log." : "Licence mise à jour et journalisée." });
       setLicenceTransition(null);
     } catch (error) {
-      setFeedback({ tone: "error", message: error instanceof Error ? error.message :
-        (english ? "The licence could not be updated." : "La licence n’a pas pu être mise à jour.") });
+      setFeedback({ tone: "error", message: manualLicenceFailure(error, locale) });
     } finally {
       operating.current = false;
       setPending(false);
@@ -519,12 +521,17 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
     if (!query.data.founder) return null;
     const lifecycleRows = lifecycleTargets.isFetching ? [] : subscriptions.filter((row) => lifecycleTargets.data?.ids.includes(row.id));
     const selected = lifecycleRows.find((row) => row.id === selectedLicenceId);
+    const historyReady = !licenceTargets.isFetching && licenceTargets.data?.state === "available" &&
+      assignmentOrganizations.length > 0;
+    const planHistoryLabels = new Map(plans.map((plan) => [plan.id, plan.name]));
     return <section aria-label={english ? "Manual DEMO licences" : "Licences manuelles DEMO"} className="space-y-3">
       <div className="flex flex-wrap items-end gap-3">
         <button type="button" className={goldenPrimaryButtonClassName}
           disabled={pending || Boolean(licenceUnavailable) || !assignmentPlans.length} onClick={() => openAssignment()}>
           <Plus className="h-4 w-4" />{english ? "Assign a licence" : "Attribuer une licence"}
         </button>
+        {historyReady && <button type="button" className={goldenSecondaryButtonClassName} disabled={pending}
+          onClick={() => setHistoryOpen(true)}>{english ? "Licence history" : "Historique des licences"}</button>}
         {lifecycleRows.length > 0 && <label className="min-w-52">
           <span className="text-xs font-semibold">{english ? "Current licence" : "Licence courante"}</span>
           <select className={goldenInputClassName} value={selectedLicenceId} disabled={pending}
@@ -548,6 +555,12 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
       </p>}
       {feedback && !assignment && !licenceTransition && <p role={feedback.tone === "error" ? "alert" : "status"} className="text-sm">{feedback.message}</p>}
       {licenceDrawers}
+      {historyReady && historyOpen && <AdminManualLicenceHistory actorId={actorId}
+        organizations={assignmentOrganizations} english={english} onClose={() => setHistoryOpen(false)}
+        plans={(query.data.versions ?? []).flatMap((version) => {
+          const label = planHistoryLabels.get(version.plan_id);
+          return label ? [{ id: version.id, label: label + " · v" + version.version }] : [];
+        })}/>}
     </section>;
   }
 

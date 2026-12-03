@@ -1,11 +1,21 @@
 import "server-only";
-import {adminAccessDelegationGrantIds,adminAccessDelegationRule,sameDelegationOption,type AdminAccessDelegationAction,type AdminAccessDelegationOption} from "@/lib/admin/adminAccessDelegation";
+import {adminAccessDelegationGrantIds,adminAccessDelegationRule,adminProjectDelegationOffers,sameDelegationOption,type AdminAccessDelegationAction,type AdminAccessDelegationOption} from "@/lib/admin/adminAccessDelegation";
 import type {createClient} from "@/lib/supabase/server";
 
 type Database=Awaited<ReturnType<typeof createClient>>;
 type GrantProjection={effect?:unknown};
 function allowProjection(value:unknown){
  return value!==null&&typeof value==="object"&&(value as GrantProjection).effect==="allow";
+}
+
+export async function readAdminProjectDelegationOffers(db:Database,tenantId:string,recipientId:string,projectId:string){
+ const projection=await db.rpc("p6_admin_access_delegation_options_for_object" as never,{
+  p_tenant:tenantId,p_recipient:recipientId,p_scope:"project",p_scope_id:projectId,
+ } as never);
+ if(projection.error)return {ok:false,status:projection.error.code==="42501"?403:503} as const;
+ const options=adminProjectDelegationOffers(projection.data,tenantId,recipientId,projectId);
+ if(!options)return {ok:false,status:503} as const;
+ return {ok:true,options,checked_at:(projection.data as {checked_at:string}).checked_at} as const;
 }
 
 export async function readManagedAdminAccess(db:Database,tenantId:string,recipientId:string){

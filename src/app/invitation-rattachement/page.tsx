@@ -3,6 +3,7 @@
 import Link from "next/link";
 import {useRef,useState,type FormEvent} from "react";
 import AuthBrandFrame from "@/components/auth/AuthBrandFrame";
+import InvitationSelfAccountReference from "@/components/admin/InvitationSelfAccountReference";
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import {P6Button} from "@/components/p6/P6Primitives";
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
@@ -32,7 +33,8 @@ const copy={
 } as const;
 
 export default function InvitationAttachmentPage(){
- const labels=copy[useP6SelectorLanguage()==="EN"?"EN":"FR"];
+ const language=useP6SelectorLanguage()==="EN"?"EN":"FR";
+ const labels=copy[language];
  const [organizationId,setOrganization]=useState("");
  const [invitationId,setInvitation]=useState("");
  const [token,setToken]=useState("");
@@ -64,6 +66,7 @@ export default function InvitationAttachmentPage(){
  }
 
  return <AuthBrandFrame title={labels.title} subtitle={labels.description}>
+  <InvitationSelfAccountReference language={language}/>
   {status==="complete"?<p role="status" className="text-sm">{labels.complete}</p>:<form className="space-y-3" onSubmit={submit}>
    <label className="block space-y-1 text-[13px] font-semibold"><span>{labels.org}</span>
     <input required disabled={busy} maxLength={36} className={goldenInputClassName} value={organizationId} onChange={event=>setOrganization(event.target.value)} autoComplete="off"/>

@@ -118,6 +118,7 @@ export type AuthorizationPort = {
   getPlatformSuperadmin: (userId: string) => Promise<PlatformSuperadminRecord | null>;
   getGrants: (organizationId: string, userId: string) => Promise<readonly PlatformAccessGrant[]>;
   getCanonicalTenantDecision?: (organizationId: string, request: OrganizationAccessRequest) => Promise<boolean | null>;
+  getCanonicalProjectRead?: (organizationId: string, projectId: string) => Promise<boolean>;
   resourceBelongsToOrganization: (input: { organizationId: string; type: OrganizationResourceType; id: string }) => Promise<boolean>;
   audit: (event: AuthorizationAuditEvent) => Promise<void>;
   now?: () => Date;
@@ -318,6 +319,13 @@ export function createOrganizationAccessGuard(port: AuthorizationPort) {
       if (!active.some((grant) => normalize(grant.effect || "allow") === "allow")) {
         if (scoped.some((grant) => normalize(grant.status) === "suspended" || Boolean(grant.suspendedAt))) return deny("GRANT_SUSPENDED", 403);
         if (scoped.some((grant) => !isAfter(grant.endsAt, now))) return deny("GRANT_EXPIRED", 403);
+        if (role && request.module === "projects" && submodule === normalize("portefeuille projets")
+          && request.action === "view" && request.resource?.type === "project"
+          && await port.getCanonicalProjectRead?.(organizationId, request.resource.id)) {
+          try { await audit("allow", "ALLOWED"); } catch { throw new OrganizationAuthorizationError("AUDIT_UNAVAILABLE", 503); }
+          return { userId, organizationId, organizationReference, role, platformSuperadmin: false, module: request.module,
+            submodule, action: request.action, decisionSource: "canonical_tenant" };
+        }
         return deny("GRANT_DENIED", 403);
       }
       try { await audit("allow", "ALLOWED"); } catch { throw new OrganizationAuthorizationError("AUDIT_UNAVAILABLE", 503); }

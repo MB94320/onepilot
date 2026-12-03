@@ -128,6 +128,14 @@ export async function requireOrganizationAccess(request: OrganizationAccessReque
         optional.splice(absent, 1);
       }
     },
+    async getCanonicalProjectRead(organizationId, projectId) {
+      const result = await supabase.rpc("p6one_authorize" as never, {
+        p_organization_id: organizationId, p_module_key: "projects", p_permission_key: "READ",
+        p_scope_key: "project", p_scope_id: projectId,
+      } as never);
+      if (result.error) throw result.error;
+      return result.data === true;
+    },
     async resourceBelongsToOrganization(input) {
       return commerceDetailResourceBelongs(input.type, async (table, documentType) => {
         let query = supabase.from(table).select("id")

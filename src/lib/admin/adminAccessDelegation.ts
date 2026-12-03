@@ -3,6 +3,7 @@ export const ADMIN_ACCESS_DELEGATION_ACTIONS = [
 ] as const;
 export type AdminAccessDelegationAction = (typeof ADMIN_ACCESS_DELEGATION_ACTIONS)[number];
 export type AdminAccessDelegationOption = {module_key:string;permission_key:string;scope_key:string};
+export type AdminProjectDelegationOffer = AdminAccessDelegationOption & {max_ends_at:string|null};
 export type AdminAccessDelegationRule = AdminAccessDelegationOption & {
  id:string; organization_id:string; user_id:string; scope_id:string;
  starts_at:string; ends_at:string|null; revoked_at:string|null;
@@ -50,6 +51,23 @@ export function adminAccessDelegationOptions(value:unknown,tenant:string):AdminA
  }
  return options;
 }
+export function adminProjectDelegationOffers(value:unknown,tenant:string,recipient:string,project:string):AdminProjectDelegationOffer[]|null {
+ const row=object(value);
+ if(!row||row.user_id!==recipient||row.scope_key!=="project"||row.scope_id!==project
+   ||!adminAccessDelegationTimestamp(row.checked_at))return null;
+ const options=adminAccessDelegationOptions(value,tenant);
+ if(!options)return null;
+ const offers:AdminProjectDelegationOffer[]=[];
+ const rawOptions=row.options as Record<string,unknown>[];
+ for(const [index,parsed] of options.entries()){
+  const end=rawOptions[index].max_ends_at;
+  if(parsed.scope_key!=="project"||!isAdminProjectDelegationOption(parsed)
+    ||(end!==null&&(!adminAccessDelegationTimestamp(end)||Date.parse(end)<=Date.parse(row.checked_at))))return null;
+  offers.push({...parsed,max_ends_at:end});
+ }
+ return offers;
+}
+
 export function adminAccessDelegationGrantIds(value:unknown,tenant:string,recipient:string):string[]|null {
  const row=object(value);
  if(!row||row.organization_id!==tenant||row.user_id!==recipient||!Array.isArray(row.grant_ids)||

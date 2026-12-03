@@ -33,11 +33,15 @@ new Function("require","exports",compiled)((name:string)=>{
  throw Error("Unexpected dependency");
 },port);
 
-function fixture({rpc=record as unknown,read={...record,effect:"allow"} as unknown,managed=[grant],rows=[{...record,effect:"allow"}] as unknown[]}={}){
+const projectOptions={organization_id:tenant,user_id:user,scope_key:"project",scope_id:project,
+ checked_at:start,options:[{...option,max_ends_at:end}]};
+
+function fixture({offers=projectOptions as unknown,offerError=null as {code:string}|null,rpc=record as unknown,read={...record,effect:"allow"} as unknown,managed=[grant],rows=[{...record,effect:"allow"}] as unknown[]}={}){
  const calls:Array<{name:string;args:Record<string,unknown>}>=[];
  const db={
   rpc:async(name:string,args:Record<string,unknown>)=>{
    calls.push({name,args});
+   if(name==="p6_admin_access_delegation_options_for_object")return {data:offers,error:offerError};
    if(name==="p6_admin_access_delegation_managed")return {data:{organization_id:tenant,user_id:user,grant_ids:managed,rows},error:null};
    if(name==="p6_admin_access_delegation_read")return {data:read,error:null};
    assert.equal(name,"p6_admin_access_delegation");
@@ -53,6 +57,26 @@ test("delegation capability is bound to the tenant and preserves the empty autho
  assert.deepEqual(contract.adminAccessDelegationOptions({organization_id:tenant,options:[option]},tenant),[option]);
  assert.equal(contract.adminAccessDelegationOptions({organization_id:other,options:[option]},tenant),null);
  assert.equal(contract.adminAccessDelegationOptions({organization_id:tenant,options:[option,option]},tenant),null);
+});
+
+test("project offers preserve actual Finance eligibility and expiry, binding all identity fields",async()=>{
+ const eligible=fixture();
+ assert.deepEqual(await port.readAdminProjectDelegationOffers(eligible.db,tenant,user,project),
+  {ok:true,options:projectOptions.options,checked_at:start});
+ assert.deepEqual(eligible.calls,[{name:"p6_admin_access_delegation_options_for_object",
+  args:{p_tenant:tenant,p_recipient:user,p_scope:"project",p_scope_id:project}}]);
+ assert.deepEqual(await port.readAdminProjectDelegationOffers(fixture({offers:{...projectOptions,options:[]}}).db,tenant,user,project),
+  {ok:true,options:[],checked_at:start});
+ assert.deepEqual(await port.readAdminProjectDelegationOffers(fixture({offerError:{code:"42501"}}).db,tenant,user,project),
+  {ok:false,status:403});
+ for(const offers of [
+  {...projectOptions,organization_id:other},{...projectOptions,user_id:other},{...projectOptions,scope_id:other},
+  {...projectOptions,options:[{...option,max_ends_at:start}]},
+  {...projectOptions,options:[{...option,permission_key:"WRITE",max_ends_at:null}]},
+ ]){
+  assert.deepEqual(await port.readAdminProjectDelegationOffers(fixture({offers}).db,tenant,user,project),
+   {ok:false,status:503});
+ }
 });
 
 test("generic delegation validations isolate action fields, tenant and reason",()=>{

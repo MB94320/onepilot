@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {createHmac} from "node:crypto";
 import {createRequire} from "node:module";
 import {isAbsolute} from "node:path";
 
@@ -11,14 +12,18 @@ const tenants={
  orion:{slug:"orion-freelance",id:"d3600000-0000-4000-8003-000000000000",project:"1d887187-10d6-458d-84d0-f8596567ac32"},
 };
 const scenarios={
+ administrator:{tenant:tenants.orion,actor:"owner",role:"owner",expected:"visible",other:tenants.asteria},
  director:{tenant:tenants.asteria,actor:"approver",role:"manager",expected:"denied",other:tenants.nexa},
  lead:{tenant:tenants.nexa,actor:"approver",role:"manager",expected:"denied",other:tenants.asteria},
  contributor:{tenant:tenants.asteria,actor:"writer",role:"member",expected:"visible",other:tenants.nexa},
+ "contributor-external":{tenant:tenants.asteria,actor:"writer",role:"external",expected:"denied",other:tenants.nexa},
  external:{tenant:tenants.orion,actor:"reader",role:"external",expected:"denied",other:tenants.asteria},
 };
 
 const actorEmail=({tenant,actor})=>tenant.slug+"."+actor+"@demo360.example.test";
-const [, ,build,scenarioKey,expectedOverride]=process.argv;
+const [, ,build,scenarioKey,...flags]=process.argv;
+const useVault=flags.includes("--synthetic-vault-stdin");
+const expectedOverride=flags.find(flag=>flag.startsWith("--expect-"));
 if(build==="--list"&&process.argv.length===3){
  for(const [key,definition] of Object.entries(scenarios)){
   console.log(key,actorEmail(definition),definition.role,"project-read="+definition.expected);
@@ -26,8 +31,8 @@ if(build==="--list"&&process.argv.length===3){
  process.exit(0);
 }
 assert.match(build??"",/^[A-Za-z0-9_-]+$/,"Pass the exact hosted Next.js build ID.");
-assert.ok(Object.hasOwn(scenarios,scenarioKey??""),"Choose director, lead, contributor or external. Use --list to see the actors.");
-assert.ok(process.argv.length===4||(process.argv.length===5&&["--expect-visible","--expect-denied"].includes(expectedOverride)),"Unknown recipe option.");
+assert.ok(Object.hasOwn(scenarios,scenarioKey??""),"Choose a supported scenario. Use --list to see the actors.");
+assert.ok(flags.length===new Set(flags).size&&flags.every(flag=>["--expect-visible","--expect-denied","--synthetic-vault-stdin"].includes(flag))&&flags.filter(flag=>flag.startsWith("--expect-")).length<=1,"Unknown recipe option.");
 
 const scenario=scenarios[scenarioKey];
 const expected=expectedOverride?.slice("--expect-".length)??scenario.expected;
@@ -49,6 +54,54 @@ async function ownProfile(page,{tenant,role,email}){
    aal:profile.security?.aal,
   };
  },{tenant,role,email});
+}
+
+async function readSyntheticCredential(email){
+ if(process.stdin.isTTY)throw new Error("Synthetic credential input must be piped.");
+ const chunks=[];
+ let size=0;
+ for await(const chunk of process.stdin){
+  size+=chunk.length;
+  if(size>4096)throw new Error("Invalid synthetic credential input.");
+  chunks.push(chunk);
+ }
+ try{
+  const c=JSON.parse(Buffer.concat(chunks).toString("utf8").replace(/^\uFEFF/,""));
+  if(c.ref!=="rstazhtzkfftspusooqc"||c.email!==email||typeof c.password!=="string"||
+     c.password.length<16||typeof c.totp!=="string"||!/^([A-Z2-7]{16,128})=*$/.test(c.totp))throw Error();
+  return c;
+ }catch{throw new Error("Invalid synthetic credential input.");}
+}
+
+function syntheticTotp(secret){
+ const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+ const bits=[...secret.replace(/=+$/,"")].map(character=>alphabet.indexOf(character).toString(2).padStart(5,"0")).join("");
+ const key=Buffer.from(bits.match(/.{8}/g).map(byte=>parseInt(byte,2)));
+ const counter=Buffer.alloc(8);
+ counter.writeBigUInt64BE(BigInt(Math.floor(Date.now()/30000)));
+ const hash=createHmac("sha1",key).update(counter).digest();
+ return ((hash.readUInt32BE(hash.at(-1)&15)&0x7fffffff)%1000000).toString().padStart(6,"0");
+}
+
+async function signInSynthetic(page,email,credential){
+ let stage="login";
+ try{
+  await page.goto(origin+"/login?next=%2Fprofile",{waitUntil:"domcontentloaded"});
+  const loginUrl=new URL(page.url());
+  if(loginUrl.origin!==origin||loginUrl.pathname!=="/login")throw Error();
+  await page.locator("#login-email").fill(email);
+  await page.locator("#login-password").fill(credential.password);
+  await page.locator("form button[type=submit]").click();
+  stage="mfa";
+  await page.locator("#login-mfa").waitFor({timeout:20000});
+  if(new URL(page.url()).origin!==origin)throw Error();
+  const remaining=30000-Date.now()%30000;
+  if(remaining<4000)await new Promise(resolve=>setTimeout(resolve,remaining+300));
+  await page.locator("#login-mfa").fill(syntheticTotp(credential.totp));
+  await page.locator("form button[type=submit]").click();
+  stage="profile";
+  await page.waitForURL(url=>url.origin===origin&&url.pathname==="/profile",{timeout:20000});
+ }catch{throw new Error("Synthetic sign-in failed at "+stage);}
 }
 
 async function waitForActor(page,expected){
@@ -97,8 +150,8 @@ async function observeOwnProject(page,tenant,{reload=false}={}){
    const data=await response.json();
    return {status:response.status,moduleDenied:Array.isArray(data.allowedModules)&&!data.allowedModules.includes("projects")};
   },tenant.slug);
-  assert.deepEqual(authz,{status:200,moduleDenied:true},"The denied UI did not match the canonical module read.");
-  return "MODULE_DENIED";
+  assert.equal(authz.status,200,"The route denial must be tied to the verified tenant context.");
+  return authz.moduleDenied?"MODULE_DENIED":"PROJECT_ROUTE_DENIED";
  }
 
  const response=await receipt;
@@ -115,8 +168,10 @@ async function observeOwnProject(page,tenant,{reload=false}={}){
  return await page.locator("[data-project-partial-coverage]").isVisible()?"PROJECT_READ_PARTIAL_SOURCES":"PROJECT_READ";
 }
 
+const email=actorEmail(scenario);
+const credential=useVault?await readSyntheticCredential(email):null;
 const browser=await chromium.launch({
- channel:"chrome",headless:false,
+ channel:"chrome",headless:useVault,
  args:["--host-resolver-rules=MAP p6one-qa.test 127.0.0.1","--no-proxy-server","--disable-sync"],
 });
 try{
@@ -127,12 +182,17 @@ try{
  const manifest=await page.evaluate(async path=>(await fetch(path,{cache:"no-store"})).status,"/_next/static/"+build+"/_buildManifest.js");
  assert.equal(manifest,200,"The private origin is serving a different build.");
 
- const email=actorEmail(scenario);
- console.log("QA_READY_FOR_LOCAL_SIGN_IN",scenarioKey,email,origin+"/profile");
- // The operator uses the regular login and MFA screens, without sharing credentials.
+ if(credential)await signInSynthetic(page,email,credential);
+ else console.log("QA_READY_FOR_LOCAL_SIGN_IN",scenarioKey,email,origin+"/profile");
  await waitForActor(page,{tenant:scenario.tenant.id,role:scenario.role,email});
  console.log("ADM20_AUTHENTICATED_ACTOR",{scenario:scenarioKey,role:scenario.role,aal:"aal2"});
 
+ if(scenarioKey==="administrator"){
+  await page.goto(origin+"/"+scenario.tenant.slug+"/admin/utilisateurs",{waitUntil:"domcontentloaded"});
+  if(new URL(page.url()).origin!==origin)throw new Error("The organization administration route left private QA.");
+  await page.getByRole("heading",{name:/^(Utilisateurs & accès|Users & access)$/}).first().waitFor({timeout:20000});
+  console.log("ADM20_ORGANIZATION_ADMIN_USERS",scenarioKey);
+ }
  const project=await observeOwnProject(page,scenario.tenant);
  const reloaded=await observeOwnProject(page,scenario.tenant,{reload:true});
  assert.equal(reloaded,project,"The exact project read must survive F5.");

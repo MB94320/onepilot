@@ -329,3 +329,32 @@ test("canonical target passes the exact submodule or validated object instead of
   assert.equal(canonicalTenantTarget({...baseRequest,action:"reject"}),null);
   assert.equal(canonicalTenantTarget({...baseRequest,resource:{type:"project",id:"project-id"}}),null);
 });
+
+test("actual canonical Project READ admits assigned members only on the exact view", async () => {
+  const request = {
+    orgId: "tenant-a",
+    ...PILOT_ROUTE_POLICIES.projectDetail,
+    resource: { type: "project", id: "resource-a" },
+  } as const;
+  const checks: [string, string][] = [];
+  const { port } = makePort({
+    getMembership: async org => org === "org-a" ? { role: "member", status: "active" } : null,
+    getGrants: async () => [],
+    getCanonicalProjectRead: async (org, project) => {
+      checks.push([org, project]);
+      return true;
+    },
+  });
+  const guard = createOrganizationAccessGuard(port);
+  assert.equal((await guard(request)).decisionSource, "canonical_tenant");
+  await expectError(guard({ ...request, orgId: "tenant-b" }), "NO_MEMBERSHIP", 403);
+  await expectError(guard({ ...request, resource: { type: "project", id: "foreign" } }), "RESOURCE_TENANT_MISMATCH", 404);
+  await expectError(guard({ ...request, action: "edit" }), "GRANT_DENIED", 403);
+  await expectError(guard({ ...request, resource: undefined }), "GRANT_DENIED", 403);
+  const denyGuard = createOrganizationAccessGuard({
+    ...port,
+    getGrants: async () => [{ ...baseGrant, submoduleKeys: [request.submodule], effect: "deny" }],
+  });
+  await expectError(denyGuard(request), "EXPLICIT_DENY", 403);
+  assert.deepEqual(checks, [["org-a", "resource-a"]]);
+});
