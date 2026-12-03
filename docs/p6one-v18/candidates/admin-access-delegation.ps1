@@ -1,4 +1,4 @@
-param([switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$PlatformAuditCoverage)
+param([switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$PlatformAuditCoverage)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -71,7 +71,19 @@ try {
     $sqlFiles+=@('admin-planning-external-read.sql','admin-planning-external-read-rollback.sql',
       'admin-planning-external-read.test.pg.sql')
   }
+
+  if($PlanningDeleteBoundary){
+    $sqlFiles+=@('project-wbs-delete-boundary.sql','project-wbs-delete-boundary-rollback.sql',
+      'project-wbs-delete-boundary.test.pg.sql','project-wbs-before-delete.fixture.sql')
+    $repo=[IO.Path]::GetFullPath((Join-Path $root '../../..'))
+    $command=[IO.File]::ReadAllText((Join-Path $repo 'supabase/migrations/20261019163540_p6one_wbs_task_dependency_transaction.sql'))
+    $scoped=[IO.File]::ReadAllText((Join-Path $repo 'supabase/migrations/20261121154700_p6one_scoped_wbs_planning.sql'))
+    $edit=[regex]::Match($scoped,'(?s)DO \$existing_edit\$.*?\$existing_edit\$;')
+    if(!$edit.Success){throw 'Missing deployed WBS source transformation'}
+    [IO.File]::WriteAllText((Join-Path $stage 'project-wbs-before-delete.fixture.sql'),$command.Replace("`r`n","`n")+"`n"+$edit.Value.Replace("`r`n","`n"),$utf)
+  }
   foreach($file in $sqlFiles){
+    if($file -eq 'project-wbs-before-delete.fixture.sql'){continue}
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
   }
   if($ExternalPlanning){
@@ -159,7 +171,8 @@ SET fixture.session = '30000000-0000-4000-8000-000000000057';
   if(!$ready){throw 'Disposable PostgreSQL fixture did not start'}
   docker cp "$stage/." "$($container):/tmp/admin-access-delegation"
   if($LASTEXITCODE -ne 0){throw 'Fixture copy failed'}
-  $scenario=if($PlanningReadContext){'admin-planning-read-context.test.pg.sql'}
+  $scenario=if($PlanningDeleteBoundary){'project-wbs-delete-boundary.test.pg.sql'}
+    elseif($PlanningReadContext){'admin-planning-read-context.test.pg.sql'}
     elseif($PlanningSubmodule){'admin-planning-project-delegation.test.pg.sql'}
     elseif($AdditionalRoles -or $LicenceWindow){'admin-additional-project-role-assignments.test.pg.sql'}
     elseif($ProjectRoles){'admin-project-role-assignments.test.pg.sql'}
