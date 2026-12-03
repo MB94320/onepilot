@@ -30,6 +30,14 @@ async function verifyCommand(db:Awaited<ReturnType<typeof createClient>>,command
   return !read.error && read.data?.status===(suspended ? "suspended" : "active") &&
    (suspended ? Boolean(read.data.suspended_at) : read.data.suspended_at===null);
  }
+ if(command.action==="revoke_membership"){
+  if(result.organization_id!==command.tenantId||result.user_id!==command.targetId||result.status!=="revoked"||
+     typeof result.revoked_at!=="string"||!Number.isFinite(Date.parse(result.revoked_at))||result.suspended_at!==null)return false;
+  const read=await db.from("organization_members").select("status,revoked_at,suspended_at")
+   .eq("organization_id",command.tenantId).eq("user_id",command.targetId).maybeSingle();
+  return !read.error && read.data?.status==="revoked" && read.data.revoked_at===result.revoked_at &&
+   read.data.suspended_at===null;
+ }
  if(command.action==="set_membership_expiry"){
   const requested=typeof command.payload.ends_at==="string"?Date.parse(command.payload.ends_at):NaN;
   if(result.organization_id!==command.tenantId||result.user_id!==command.targetId||typeof result.ends_at!=="string"||

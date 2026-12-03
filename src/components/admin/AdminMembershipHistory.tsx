@@ -13,7 +13,7 @@ const copy={
   refresh:"Actualiser le journal",
   more:"Afficher les entrées précédentes",
   unavailable:"Le journal n’a pas pu être lu avec cette session.",
-  empty:"Aucune action d’adhésion visible dans le journal.",expiry:"Échéance d’adhésion enregistrée",
+  empty:"Aucune action d’adhésion visible dans le journal.",expiry:"Échéance d’adhésion enregistrée",revoke:"Adhésion révoquée",
   limited:"Dernières entrées visibles du journal.",
  },
  EN:{
@@ -22,7 +22,7 @@ const copy={
   refresh:"Refresh audit log",
   more:"Show older entries",
   unavailable:"The audit log could not be read with this session.",
-  empty:"No membership actions are visible in the audit log.",expiry:"Membership expiry saved",
+  empty:"No membership actions are visible in the audit log.",expiry:"Membership expiry saved",revoke:"Membership revoked",
   limited:"Latest visible audit entries.",
  },
 } as const;
@@ -82,7 +82,7 @@ export function AdminMembershipHistory({tenantId,tenantReference,userId,language
   {history&&<div role="status" className="space-y-2 text-[13px]">
    {history.rows.length===0?<p>{labels.empty}</p>:<ul className="space-y-1">
     {history.rows.map(event=><li key={event.id} className="flex flex-wrap gap-x-3 gap-y-1">
-     <span>{event.action==="admin.set_membership_expiry"?labels.expiry:audit.actions[event.action]}</span>
+     <span>{event.action==="admin.set_membership_expiry"?labels.expiry:event.action==="admin.revoke_membership"?labels.revoke:audit.actions[event.action]}</span>
      <time dateTime={event.occurredAt}>{formatP6DateTime(event.occurredAt,{locale:language==="FR"?"fr":"en",timeZone:"UTC",fallback:audit.unknown})}</time>
     </li>)}
    </ul>}

@@ -1,4 +1,4 @@
-export const membershipHistoryActions=["admin.suspend_membership","admin.reactivate_membership","admin.set_membership_expiry"] as const;
+export const membershipHistoryActions=["admin.suspend_membership","admin.reactivate_membership","admin.set_membership_expiry","admin.revoke_membership"] as const;
 export type MembershipHistoryAction=(typeof membershipHistoryActions)[number];
 export type MembershipHistoryRow=Readonly<{id:string;action:MembershipHistoryAction;occurredAt:string}>;
 export const membershipHistoryLimit=20;
