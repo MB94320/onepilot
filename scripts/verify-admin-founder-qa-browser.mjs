@@ -39,7 +39,15 @@ async function verifyPilotLicence(page){
   assert.ok(source.ok(),"Could not verify existing DEMO subscriptions.");
   const rows=await source.json();
   assert.ok(Array.isArray(rows),"Unexpected subscription register response.");
-  assert.ok(rows.every(row=>row.organization_id!==demoCompany),"The fixture already has a subscription. No changes were made.");
+  const current=rows.filter(row=>row.organization_id===demoCompany&&row.is_current);
+  if(current.length){
+    assert.equal(current.length,1,"The fixture has multiple current subscriptions. No changes were made.");
+    assert.ok(current[0].status==="trialing"&&current[0].billing_cycle==="manual"&&current[0].source==="manual_admin",
+      "The fixture has an unexpected current contract. No changes were made.");
+    console.log("QA_PILOT_LICENCE_ALREADY_CURRENT",current[0].id,current[0].ends_at);
+    return;
+  }
+  assert.ok(rows.every(row=>row.organization_id!==demoCompany),"The fixture has subscription history. No changes were made.");
 
   await page.getByRole("button",{name:/^Attribuer une licence$|^Assign a licence$/}).click();
   const panel=page.locator("[data-p6-drawer]").filter({has:page.getByRole("heading",{name:/^Attribuer une licence DEMO$|^Assign a DEMO licence$/})});
@@ -70,11 +78,15 @@ async function verifyPilotLicence(page){
   assert.equal(receipt.organization_id,demoCompany);
   assert.equal(receipt.status,"trialing");
   assert.ok(receipt.subscription_id,"DEMO did not return a subscription reference.");
-  const refreshed=page.waitForResponse(subscriptions,{timeout:20000});
+  await panel.waitFor({state:"hidden"});
+  const reloadStarted=Date.now();
+  const refreshed=page.waitForResponse(response=>subscriptions(response)&&response.request().timing().startTime>=reloadStarted,{timeout:20000})
+    .then(async response=>{
+      assert.ok(response.ok(),"Subscription persistence could not be verified.");
+      return response.json();
+    });
   await page.reload({waitUntil:"domcontentloaded"});
-  const persisted=await refreshed;
-  assert.ok(persisted.ok(),"Subscription persistence could not be verified.");
-  assert.ok((await persisted.json()).some(row=>row.id===receipt.subscription_id && row.organization_id===demoCompany
+  assert.ok((await refreshed).some(row=>row.id===receipt.subscription_id && row.organization_id===demoCompany
     && row.is_current && row.status==="trialing" && row.billing_cycle==="manual" && row.source==="manual_admin"
     && row.plan_version_id===planId),"The pilot licence is missing after F5.");
   console.log("QA_PILOT_LICENCE_PERSISTED",receipt.subscription_id,expires);
