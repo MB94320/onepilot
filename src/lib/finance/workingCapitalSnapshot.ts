@@ -199,6 +199,31 @@ export function workingCapitalBalanceReview(input: unknown, expected: WorkingCap
     }];
   });
 }
+
+/** Compare balances at two cut-offs. The snapshots remain independent; missing
+ * balances or an unmatched turnover horizon never produce a variation. */
+export function workingCapitalSnapshotComparison(
+  currentInput: unknown,
+  earlierInput: unknown,
+  scope: WorkingCapitalScope,
+  earlierDate: string,
+) {
+  importDate(earlierDate, "comparison.asOf");
+  if (dateDay(earlierDate) >= dateDay(scope.asOf)) throw new WorkingCapitalImportError("comparison.asOf");
+  const current = workingCapitalFromSnapshot(currentInput, scope);
+  const earlier = workingCapitalFromSnapshot(earlierInput, {...scope, asOf: earlierDate});
+  const amountDelta = (currentMinor: number | null, earlierMinor: number | null) =>
+    currentMinor === null || earlierMinor === null ? null : safeMinor(BigInt(currentMinor) - BigInt(earlierMinor));
+  return {
+    earlier,
+    current,
+    operatingDeltaMinor: amountDelta(current.operatingMinor, earlier.operatingMinor),
+    overallDeltaMinor: amountDelta(current.overallMinor, earlier.overallMinor),
+    operatingDaysDelta: current.operatingDays !== null && earlier.operatingDays !== null && current.turnoverDays === earlier.turnoverDays
+      ? current.operatingDays - earlier.operatingDays : null,
+  };
+}
+
 export const WORKING_CAPITAL_FILE_LIMIT = 32 * 1024;
 
 export function readWorkingCapitalSnapshotFile(content: string, byteLength: number, expected: WorkingCapitalScope) {

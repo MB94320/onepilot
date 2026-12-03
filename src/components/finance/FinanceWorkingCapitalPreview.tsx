@@ -263,6 +263,7 @@ export function FinanceWorkingCapitalPreview({language, scope}: {language: "FR" 
       </section>}
       {canPreview && rawUser?.id && <FinanceWorkingCapitalHistory key={JSON.stringify([rawUser.id, scope.organizationId, date, currency])}
         language={language} actorId={rawUser.id} scope={selection}
+        formatMinor={amount => minorMoney(amount, currency, locale, labels.unavailable)}
         candidate={activePreview && !activePreview.revision && activePreview.snapshot.balances.length ? activePreview.snapshot : null}
         onOpen={(selected, latest) => {clear(); setPreview({...selected, actorId: rawUser.id, comparison: latest});}} />}
     </div>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  importWorkingCapitalSnapshot, parseWorkingCapitalFile, workingCapitalBalanceReview, workingCapitalFromSnapshot, workingCapitalTemplate,
+  importWorkingCapitalSnapshot, parseWorkingCapitalFile, workingCapitalBalanceReview, workingCapitalFromSnapshot, workingCapitalSnapshotComparison, workingCapitalTemplate,
   WorkingCapitalImportError, WORKING_CAPITAL_FILE_LIMIT,
 } from "../../src/lib/finance/workingCapitalSnapshot.ts";
 
@@ -133,5 +133,33 @@ test("balance evidence distinguishes inapplicability and refuses another entity,
   assert.equal(detail.comparison, null);
   for (const change of [{legalEntityId: "another-entity"}, {organizationId: "other"}, {currency: "USD"}, {asOf: "2026-04-30"}]) {
     assert.throws(() => workingCapitalBalanceReview(documented, scope, {...snapshot, scope: {...scope, ...change}}), /:scope$/);
+  }
+});
+
+test("working capital change compares two independent reconciled cut-offs of the same scope", () => {
+  const earlierDate="2025-12-31";
+  const earlier={...snapshot, scope:{...scope,asOf:earlierDate},sourceDocument:"closing-2025",
+    balances:[...operating.map(balance=>balance.category==="tradeReceivables"?{...balance,amountMinor:400}:balance),...nonOperating],
+    turnover:{...turnover,from:"2025-10-03",to:earlierDate}};
+  const compared=workingCapitalSnapshotComparison(snapshot,earlier,scope,earlierDate);
+  assert.equal(compared.earlier.sourceDocument,"closing-2025");
+  assert.equal(compared.earlier.operatingMinor,700);
+  assert.equal(compared.current.operatingMinor,800);
+  assert.equal(compared.operatingDeltaMinor,100);
+  assert.equal(compared.overallDeltaMinor,100);
+  assert.ok(Math.abs((compared.operatingDaysDelta ?? 0)-3.75)<1e-8);
+  const mismatch={...earlier,turnover:{...earlier.turnover,from:"2025-10-04"}};
+  assert.equal(workingCapitalSnapshotComparison(snapshot,mismatch,scope,earlierDate).operatingDaysDelta,null);
+  assert.equal(workingCapitalSnapshotComparison(snapshot,{...earlier,balances:operating},scope,earlierDate).overallDeltaMinor,null);
+});
+
+test("working capital change refuses future cut-offs and cross-scope statements", () => {
+  const earlierDate="2025-12-31";
+  for (const date of [scope.asOf,"2026-04-30","2026-02-31"]) {
+    assert.throws(()=>workingCapitalSnapshotComparison(snapshot,snapshot,scope,date),/:comparison.asOf$/);
+  }
+  for(const delta of [{organizationId:"other-org"},{legalEntityId:null},{currency:"USD"},{asOf:"2025-11-30"}]) {
+    const earlier={...snapshot,scope:{...scope,asOf:earlierDate,...delta},turnover:null};
+    assert.throws(()=>workingCapitalSnapshotComparison(snapshot,earlier,scope,earlierDate),/:scope$/);
   }
 });
