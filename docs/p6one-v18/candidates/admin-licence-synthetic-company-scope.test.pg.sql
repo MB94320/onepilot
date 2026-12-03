@@ -54,19 +54,29 @@ DECLARE
  v_impostor constant uuid := 'd3600000-0000-4000-8010-000000000002';
  v_plan constant uuid := '40000000-0000-4000-8000-000000000001';
  v_small constant uuid := '40000000-0000-4000-8000-000000000017';
+ v_partial constant uuid := '40000000-0000-4000-8000-000000000018';
  v_end constant timestamptz := statement_timestamp()+interval '10 days';
  v_initial uuid;
  v_extended uuid;
  v_suspended uuid;
  v_reactivated uuid;
  v_revoked uuid;
+ v_offered uuid;
 BEGIN
  INSERT INTO public.organizations(id,name,slug,type,owner_user_id)
  VALUES(v_impostor,'Unproven fixture','qa-unproven-licence','company',v_owner);
  INSERT INTO public.organization_members(organization_id,user_id,role,status)
  VALUES(v_impostor,v_owner,'owner','active');
  INSERT INTO public.platform_plan_versions(id,version,plan_id,included_seats)
- VALUES(v_small,17,'41000000-0000-4000-8000-000000000001',1);
+ VALUES(v_small,17,'41000000-0000-4000-8000-000000000001',1),
+       (v_partial,18,'41000000-0000-4000-8000-000000000001',2);
+ INSERT INTO public.canonical_plan_entitlements(plan_version_id,entitlement_key,enabled)
+ SELECT version_id,'module.projects',true
+ FROM unnest(ARRAY[v_plan,v_partial]) version_id
+ WHERE NOT EXISTS (
+   SELECT FROM public.canonical_plan_entitlements e
+   WHERE e.plan_version_id=version_id AND e.entitlement_key='module.projects'
+ );
 
  SET LOCAL ROLE authenticated;
  PERFORM public.p6_admin_create_organization(v_company,'Fixture Qualifying Company','qa-licence-qualified',v_owner,'Fixture création de licence');
@@ -117,6 +127,7 @@ BEGIN
  PERFORM set_config('fixture.session','30000000-0000-4000-8000-000000000002',true);
  IF public.current_organization_role(v_company) IS DISTINCT FROM 'tenant_owner'
     OR NOT p6one_commercial.feature_entitled(v_company,'module.finance')
+    OR NOT p6one_commercial.feature_entitled(v_company,'module.projects')
  THEN RAISE EXCEPTION 'ADM18 assigned entitlement did not reach actual synthetic owner'; END IF;
  BEGIN
    PERFORM public.p6_admin_manual_subscription_transition(v_company,v_initial,'suspend',NULL,'Fixture gestion refusée owner');
@@ -135,11 +146,35 @@ BEGIN
                'Fixture révocation société')->>'subscription_id')::uuid;
  IF v_revoked=ANY(public.p6_admin_manual_subscription_lifecycle_targets())
  THEN RAISE EXCEPTION 'ADM18 terminal licence remained mutable'; END IF;
+
+ BEGIN
+   PERFORM public.assign_platform_subscription(v_company,v_partial,'manual','partner',NULL,NULL,v_end,
+           'Fixture statut partenaire non pris en charge');
+   RAISE EXCEPTION 'ADM18 accepted an unsupported licence status';
+ EXCEPTION WHEN invalid_parameter_value THEN
+   IF SQLERRM <> 'MANUAL_LICENCE_REQUIRED' THEN RAISE; END IF;
+ END;
+ v_offered := (public.assign_platform_subscription(v_company,v_partial,'manual','active',NULL,NULL,v_end,
+               'Fixture licence offerte partielle')->>'subscription_id')::uuid;
+ PERFORM set_config('fixture.uid',v_owner::text,true);
+ PERFORM set_config('fixture.session','30000000-0000-4000-8000-000000000002',true);
+ IF public.current_organization_role(v_company) IS DISTINCT FROM 'tenant_owner'
+    OR NOT p6one_commercial.feature_entitled(v_company,'module.projects')
+    OR p6one_commercial.feature_entitled(v_company,'module.finance')
+ THEN RAISE EXCEPTION 'ADM18 partial offer did not preserve the exact module scope for its tenant owner'; END IF;
+ PERFORM set_config('fixture.uid',v_founder::text,true);
+ PERFORM set_config('fixture.session',v_session::text,true);
  RESET ROLE;
 
- IF (SELECT count(*) FROM public.platform_subscriptions WHERE organization_id=v_company) <> 5
-    OR (SELECT count(*) FROM public.authorization_audit_logs WHERE organization_id=v_company) <> 6
-    OR NOT EXISTS (SELECT FROM public.platform_subscriptions WHERE id=v_revoked AND is_current AND status='cancelled')
+ IF (SELECT count(*) FROM public.platform_subscriptions WHERE organization_id=v_company) <> 6
+    OR (SELECT count(*) FROM public.authorization_audit_logs WHERE organization_id=v_company) <> 7
+    OR NOT EXISTS (SELECT FROM public.platform_subscriptions WHERE id=v_revoked AND NOT is_current AND status='cancelled')
+    OR NOT EXISTS (SELECT FROM public.platform_subscriptions WHERE id=v_offered AND plan_version_id=v_partial
+       AND is_current AND status='active' AND billing_cycle='manual' AND source='manual_admin'
+       AND ends_at=v_end AND renews_at IS NULL)
+    OR NOT EXISTS (SELECT FROM public.authorization_audit_logs WHERE resource_id=v_offered
+       AND action_key='subscription_assigned' AND metadata->>'previous_subscription_id'=v_revoked::text
+       AND metadata->>'seats_used'='1' AND metadata->>'seats_reserved'='1' AND metadata->>'seats_limit'='2')
     OR NOT EXISTS (SELECT FROM public.authorization_audit_logs WHERE resource_id=v_initial
        AND metadata->>'seats_used'='1' AND metadata->>'seats_reserved'='1' AND session_id=v_session)
     OR NOT EXISTS (SELECT FROM public.authorization_audit_logs WHERE resource_id=v_reactivated
@@ -153,8 +188,8 @@ $test$;
 DO $test$
 BEGIN
  IF to_regprocedure('p6one_verified_tenant_admin.manual_licence_allowed(uuid)') IS NOT NULL
-    OR (SELECT count(*) FROM public.platform_subscriptions WHERE organization_id='d3600000-0000-4000-8010-000000000001') <> 5
-    OR (SELECT count(*) FROM public.authorization_audit_logs WHERE organization_id='d3600000-0000-4000-8010-000000000001') <> 6
+    OR (SELECT count(*) FROM public.platform_subscriptions WHERE organization_id='d3600000-0000-4000-8010-000000000001') <> 6
+    OR (SELECT count(*) FROM public.authorization_audit_logs WHERE organization_id='d3600000-0000-4000-8010-000000000001') <> 7
  THEN RAISE EXCEPTION 'ADM18 scope rollback changed history'; END IF;
  SET LOCAL ROLE authenticated;
  IF 'd3600000-0000-4000-8010-000000000001'::uuid=ANY(public.p6_admin_manual_subscription_targets())
