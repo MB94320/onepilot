@@ -38,6 +38,7 @@ test('tenant User details show only permitted rule dates and restore the validit
   const address=new URL('http://localhost/admin?'+search);
   const dependencies:Record<string,unknown>={
    './AdminProjectRoles':{AdminProjectRoles:()=>null},
+   './AdminMembershipHistory':{AdminMembershipHistory:()=>null},
    'next/navigation':{useSearchParams:()=>new URLSearchParams(address.searchParams.toString())},
    '@/components/p6/useWorkspaceQuery':{useWorkspaceQuery:()=>[{},()=>{}]},
    '@/components/p6/P6Domains':{P6Domains:()=>null},'@/components/golden/GoldenPage':{},
