@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {businessNavigationRouteVisible, PILOTAGE_ACCESS_REGISTRY_PATH, visibleBusinessNavigation} from '../../src/lib/business/navigation.ts';
 import {getPlatformAccessCopy,platformAccessExpiry,platformAccessState} from '../../src/components/access/platformAccessEditorCopy.ts';
 
-import {AccessRegistryReadError, accessRegistryResultState, readAccessRegistryPage, requestAccessRegistry} from '../../src/lib/pilotage/accessRegistryRead.ts';
+import {AccessRegistryReadError, accessRegistryCoverage, accessRegistryResultState, readAccessRegistryPage, requestAccessRegistry} from '../../src/lib/pilotage/accessRegistryRead.ts';
 
 test('historical access states distinguish archived, scheduled, suspended and expired grants',()=>{
   const now=Date.parse('2026-11-13T12:00:00Z');
@@ -134,4 +134,16 @@ test('delegated navigation is also discoverable in Home and removed from recent 
   assert.match(home,/visibleBusinessNavigation\(tenant.allowedModules,tenant.canAccessPilotageRegistry\)/);
   assert.match(history,/businessNavigationRouteVisible\(relative,entry.module,tenant.allowedModules,tenant.canAccessPilotageRegistry\)/);
   assert.match(history,/businessNavigationRouteVisible\(path,entry.module,tenant.allowedModules,tenant.canAccessPilotageRegistry\)/);
+});
+test('DEMO access registry never presents a direct RLS count as authoritative coverage',()=>{
+  const model=readFileSync('src/lib/server/authorization/readPilotageAccessRegistry.ts','utf8');
+  assert.match(model,/isBoundDemoTenant\(\{id: organizationId, slug: tenant.slug\}\)/);
+  assert.match(model,/isOvhDemo\(process.env,\(await headers\(\)\).get\("host"\)\)/);
+  assert.match(model,/accessRegistryCoverage\(page,restrictedSource\)/);
+  assert.throws(()=>accessRegistryCoverage({rows:[],complete:true},true),
+    (error:unknown)=>error instanceof AccessRegistryReadError&&error.reason==='source');
+  assert.deepEqual(accessRegistryCoverage({rows:[{id:'one'}],complete:true},true),
+    {rows:[{id:'one'}],complete:false});
+  assert.deepEqual(accessRegistryCoverage({rows:[],complete:true},false),
+    {rows:[],complete:true});
 });

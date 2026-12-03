@@ -1,5 +1,7 @@
 import "server-only";
-import {AccessRegistryReadError, accessRegistryFields, readAccessRegistryPage, type AccessRegistryGrant, type AccessRegistryPage} from "@/lib/pilotage/accessRegistryRead";
+import {headers} from "next/headers";
+import {AccessRegistryReadError, accessRegistryCoverage, accessRegistryFields, readAccessRegistryPage, type AccessRegistryGrant, type AccessRegistryPage} from "@/lib/pilotage/accessRegistryRead";
+import {isBoundDemoTenant, isOvhDemo} from "@/lib/server/auth/founderDemoReference";
 import {getUiContext} from "@/lib/server/auth/uiContext";
 import {createClient} from "@/lib/supabase/server";
 import {pilotageRegistryAccess} from "./pilotageRegistryAccess";
@@ -27,7 +29,10 @@ export async function readPilotageAccessRegistry(orgId: string): Promise<AccessR
     .select(accessRegistryFields.join(","),{count:"exact"})
     .eq("organization_id",organizationId);
   if(delegated)query.eq("module_key","pilotage").contains("submodule_keys",["accès & partage"]);
-  const {rows, complete} = readAccessRegistryPage(await query.order("created_at",{ascending:false}).order("id").limit(1000).overrideTypes<AccessRegistryGrant[],{merge:false}>());
+  const page = readAccessRegistryPage(await query.order("created_at",{ascending:false}).order("id").limit(1000).overrideTypes<AccessRegistryGrant[],{merge:false}>());
+  const restrictedSource = tenant.slug !== null && isBoundDemoTenant({id: organizationId, slug: tenant.slug})
+    && isOvhDemo(process.env,(await headers()).get("host"));
+  const {rows, complete} = accessRegistryCoverage(page,restrictedSource);
   const identities: Record<string,{name:string|null;email:string|null}> = {};
   if (!delegated && context.allowedModules.includes("resources")) {
     const employeeIds = [...new Set(rows.flatMap(row => row.employee_id ? [row.employee_id] : []))];

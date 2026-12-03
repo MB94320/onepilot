@@ -33,6 +33,14 @@ export function readAccessRegistryPage<T>({
   return {rows: data, complete: count === data.length};
 }
 
+// Direct RLS can hide every row and count only those it allows. Until the
+// exact DEMO projection is active, treat this source as bounded visibility.
+export function accessRegistryCoverage<T>(page: {rows: T[]; complete: boolean}, restrictedSource: boolean) {
+  if (!restrictedSource) return page;
+  if (page.rows.length === 0) throw new AccessRegistryReadError("source");
+  return {rows: page.rows, complete: false};
+}
+
 export function accessRegistryResultState(rowCount: number, visibleCount: number, complete: boolean) {
   if (visibleCount > 0) return "populated";
   if (!complete) return "incomplete";
