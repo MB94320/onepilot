@@ -1,3 +1,5 @@
+param([switch]$ObjectOptions)
+
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
 $stage=Join-Path ([IO.Path]::GetTempPath()) ('p6-admin-delegation-'+[guid]::NewGuid().ToString('N'))
@@ -18,9 +20,14 @@ try {
   if(!$founder.Success -or !$member.Success){throw 'Missing reviewed Administration authority definitions'}
   [IO.File]::WriteAllText((Join-Path $stage 'authority.sql'),
     ('CREATE SCHEMA p6one_admin_membership;'+[char]10+$founder.Value+[char]10+$member.Value+[char]10),$utf)
-  foreach($file in @('founder-v51-canonical-authority.sql','admin-access-delegation.sql',
-      'admin-access-delegation.test.pg.sql','admin-access-delegation-rollback.sql',
-      'admin-canonical-audit-truncate-acl.sql','admin-canonical-audit-truncate-acl-rollback.sql')){
+  $sqlFiles=@('founder-v51-canonical-authority.sql','admin-access-delegation.sql',
+    'admin-access-delegation.test.pg.sql','admin-access-delegation-rollback.sql',
+    'admin-canonical-audit-truncate-acl.sql','admin-canonical-audit-truncate-acl-rollback.sql')
+  if($ObjectOptions){
+    $sqlFiles+=@('admin-access-delegation-object-options.sql','admin-access-delegation-object-options-rollback.sql',
+      'admin-access-delegation-object-options.test.pg.sql')
+  }
+  foreach($file in $sqlFiles){
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
   }
   $password=[guid]::NewGuid().ToString('N')
@@ -38,16 +45,15 @@ try {
   if(!$ready){throw 'Disposable PostgreSQL fixture did not start'}
   docker cp "$stage/." "$($container):/tmp/admin-access-delegation"
   if($LASTEXITCODE -ne 0){throw 'Fixture copy failed'}
-  docker exec $container psql -X -w -q -U postgres -v ON_ERROR_STOP=1 -f /tmp/admin-access-delegation/admin-access-delegation.test.pg.sql
+  $scenario=if($ObjectOptions){'admin-access-delegation-object-options.test.pg.sql'}else{'admin-access-delegation.test.pg.sql'}
+  docker exec $container psql -X -w -q -U postgres -v ON_ERROR_STOP=1 -f "/tmp/admin-access-delegation/$scenario"
   if($LASTEXITCODE -ne 0){throw 'Administration delegation test failed'}
 } finally {
   if($started){
     $label=docker inspect -f '{{ index .Config.Labels "p6one.fixture" }}' $container
     if($label -eq 'admin-access-delegation'){docker rm -f $container | Out-Null}
   }
-  foreach($name in @('baseline.sql','authority.sql','founder-v51-canonical-authority.sql',
-      'admin-access-delegation.sql','admin-access-delegation.test.pg.sql','admin-access-delegation-rollback.sql',
-      'admin-canonical-audit-truncate-acl.sql','admin-canonical-audit-truncate-acl-rollback.sql')){
+  foreach($name in (@('baseline.sql','authority.sql')+$sqlFiles)){
     $file=Join-Path $stage $name
     if(Test-Path -LiteralPath $file){Remove-Item -LiteralPath $file}
   }
