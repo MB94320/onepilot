@@ -660,4 +660,4 @@ Bilan A1 0/5, A2 0/3, A3 0/6, A4 0/4, A5 0/4, X-04 0/1. Total 23, 0 PASS, 22 PAR
 
 Bilan A1 0/5, A2 0/3, A3 0/6, A4 0/4, A5 0/4, X-04 0/1. Total 23, 0 PASS, 22 PARTIAL, 0 BLOCKED, 0 FAIL, 1 NOT TESTED (ADM-20).
 
-- **ADM-13 / ADM-14** — PostgreSQL 17.6 confirme la pagination bornée avec 6 000 collaborateurs synthétiques et 3 001 règles d’un bénéficiaire parcourues en 31 pages, sans doublons, omissions ni transfert de règles entre bénéficiaires. Test `admin-access-rule-page-scale.test.pg.sql`. La limite de la projection des sources et la recette à grande échelle de l’interface restent ouvertes.
+- **ADM-13 / ADM-14** — PostgreSQL 17.6 confirme la pagination bornée avec 6 000 collaborateurs synthétiques et 125 000 habilitations ajoutées. Les 5 020 règles d’un bénéficiaire sont restituées en 101 pages, dans l’ordre exact, sans doublons, omissions ni transfert entre bénéficiaires. Le plan du curseur utilise l’index canonique. Test `admin-access-rule-page-scale.test.pg.sql`. La limite de la projection des sources et la recette à grande échelle de l’interface restent ouvertes.
