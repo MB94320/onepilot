@@ -7,14 +7,14 @@ import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import {formatP6DateTime} from "@/lib/p6-ui/formatters";
 import {domainLabel} from "@/lib/p6-ui/domainLabels";
 import {createClient} from "@/lib/supabase/client";
-import {readAdminProjectRoleAssignment,readAdminProjectRoleAssignments,readAdminProjectRoleCatalog,type AdminProjectRole,type AdminProjectRoleAssignment} from "@/lib/admin/adminProjectRoleAssignment";
+import {projectRoleMutationMatches,readAdminProjectRoleAssignment,readAdminProjectRoleAssignments,readAdminProjectRoleCatalog,sameProjectRoleAssignment,type AdminProjectRole,type AdminProjectRoleAssignment,type AdminProjectRoleMutation} from "@/lib/admin/adminProjectRoleAssignment";
 
 const labels={
  FR:{title:"Rôles additionnels par projet",assign:"Affecter un profil projet",revoke:"Révoquer",extend:"Prolonger",suspend:"Suspendre",reactivate:"Réactiver",profile:"Profil",member:"Profil Membre",manager:"Profil Manager",
   source:"Source",assignmentRegister:"Registre des affectations projet",declared:"Actions du profil sur ce projet",read:"Lecture",profileCapabilities:"Lecture Projets et Finance",suspendedAt:"Suspension",revokedAt:"Révocation",
   loading:"Lecture des affectations…",unavailable:"Registre des affectations indisponible.",catalogUnavailable:"Catalogue des profils indisponible",commandsUnavailable:"Réessayez avant de modifier une affectation.",
   project:"Projet",select:"Sélectionner un projet",starts:"Début facultatif",ends:"Fin facultative",unlimited:"Sans échéance",
-  empty:"Aucun profil projet enregistré.",error:"La confirmation serveur n’a pas abouti. Relisez la fiche avant de réessayer.",
+  empty:"Aucun profil projet enregistré.",confirmed:"Affectation relue et confirmée par le serveur.",error:"La confirmation serveur n’a pas abouti. Relisez la fiche avant de réessayer.",
   window:"Les dates saisies utilisent le fuseau horaire de votre navigateur.",
   scope:"La licence, l’adhésion, la session et les restrictions explicites déterminent l’accès effectif à chaque demande.",
   statuses:{scheduled:"Planifié",active:"Dans la période",expired:"Expiré",suspended:"Suspendu",revoked:"Révoqué"}},
@@ -22,7 +22,7 @@ const labels={
   source:"Source",assignmentRegister:"Project assignment register",declared:"Profile actions for this project",read:"Read",profileCapabilities:"Projects and Finance read access",suspendedAt:"Suspension",revokedAt:"Revocation",
   loading:"Loading assignments…",unavailable:"The assignment register is unavailable.",catalogUnavailable:"Profile catalogue unavailable",commandsUnavailable:"Retry before changing an assignment.",
   project:"Project",select:"Select a project",starts:"Optional start",ends:"Optional expiry",unlimited:"No expiry",
-  empty:"No project profile recorded.",error:"Server confirmation failed. Check the user record before retrying.",
+  empty:"No project profile recorded.",confirmed:"The server confirmed the assignment on readback.",error:"Server confirmation failed. Check the user record before retrying.",
   window:"Entered dates use your browser time zone.",
   scope:"The licence, membership, session and explicit restrictions determine effective access on each request.",
   statuses:{scheduled:"Scheduled",active:"Within validity window",expired:"Expired",suspended:"Suspended",revoked:"Revoked"}},
@@ -51,6 +51,7 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
  const [reason,setReason]=useState("");
  const [error,setError]=useState(false);
  const [pending,setPending]=useState(false);
+ const [confirmed,setConfirmed]=useState(false);
  const submitting=useRef(false);
  useEffect(()=>{
   const controller=new AbortController();
@@ -95,10 +96,18 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
   (!extending||!!end&&Date.parse(end)>Date.parse(dialog.row.ends_at??""));
  function open(value:RoleDialog){
   if(error||profiles===null)return;
-  setDialog(value);setProject("");setRole(availableProfiles.length===1?availableProfiles[0]:"");setStarts("");setEnds("");setReason("");
+  setConfirmed(false);setDialog(value);setProject("");setRole(availableProfiles.length===1?availableProfiles[0]:"");setStarts("");setEnds("");setReason("");
  }
  async function submit(){
   if(!valid||!dialog||submitting.current)return;
+  let mutation:AdminProjectRoleMutation;
+  if(dialog.action==="create"){
+   if(!role)return;
+   mutation={action:"create",project,role,start,end};
+  }else if(dialog.action==="extend"){
+   if(!end)return;
+   mutation={action:"extend",previous:dialog.row,end};
+  }else mutation={action:dialog.action,previous:dialog.row};
   submitting.current=true;setPending(true);setError(false);
   try{
    const client=createClient();
@@ -108,26 +117,22 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
    } as never);
    if(result.error)throw result.error;
    const receipt=readAdminProjectRoleAssignment(result.data,tenantId,userId);
-   if(dialog.action==="create"?receipt.project_id!==project||receipt.role_key!==role||receipt.revoked_at!==null:
-    receipt.id!==dialog.row.id||receipt.role_key!==dialog.row.role_key||receipt.project_id!==dialog.row.project_id)throw Error();
-   if(dialog.action==="extend"&&(!receipt.ends_at||!end||Date.parse(receipt.ends_at)!==Date.parse(end)))throw Error();
-   if(dialog.action==="suspend"&&receipt.suspended_at===null||dialog.action==="reactivate"&&receipt.suspended_at!==null||
-      dialog.action==="revoke"&&receipt.revoked_at===null)throw Error();
+   if(!projectRoleMutationMatches(receipt,mutation))throw Error();
    const read=await client.rpc("p6_admin_project_role_assignments" as never,{p_tenant:tenantId,p_recipient:userId} as never);
    if(read.error)throw read.error;
    const refreshed=readAdminProjectRoleAssignments(read.data,tenantId,userId);
-   if(!refreshed.some(rule=>rule.id===receipt.id&&rule.revoked_at===receipt.revoked_at&&
-    rule.suspended_at===receipt.suspended_at&&rule.ends_at===receipt.ends_at))throw Error();
-   setRows(refreshed);setDialog(null);
+   if(!refreshed.some(rule=>sameProjectRoleAssignment(rule,receipt)))throw Error();
+   setRows(refreshed);setDialog(null);setConfirmed(true);
   }catch{setError(true);}
   finally{submitting.current=false;setPending(false);}
  }
  return <section aria-label={copy.title} className="space-y-2 text-sm">
   <h3 className="font-semibold">{copy.title}</h3>
   <p>{copy.scope}</p>
+  {confirmed&&<p role="status" className="text-xs">{copy.confirmed}</p>}
   {profiles===null&&<P6CoverageNotice title={copy.catalogUnavailable} tone="warning">{copy.commandsUnavailable}</P6CoverageNotice>}
-  {rows.length===0?<p>{copy.empty}</p>:<ul className="space-y-2">{rows.map(row=><li key={row.id}
-   className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 p-2 dark:border-slate-700">
+  {rows.length===0?<p>{copy.empty}</p>:<ul className="space-y-2">{rows.map(row=><li key={row.id} data-project-role-assignment={row.id} data-project={row.project_id}
+   data-role={row.role_key} data-status={row.status} className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 p-2 dark:border-slate-700">
    <div><p>{copy[row.role_key]} · {projectName(row.project_id)}</p>
     <p className="text-xs">{copy.statuses[row.status]} · {date(row.starts_at)} — {row.ends_at?date(row.ends_at):copy.unlimited}</p>
     <dl className="space-y-1 text-xs">

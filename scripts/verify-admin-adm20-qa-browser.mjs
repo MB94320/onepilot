@@ -12,7 +12,7 @@ const tenants={
  orion:{slug:"orion-freelance",id:"d3600000-0000-4000-8003-000000000000",project:"1d887187-10d6-458d-84d0-f8596567ac32"},
 };
 const scenarios={
- administrator:{tenant:tenants.orion,actor:"owner",role:"owner",expected:"visible",other:tenants.asteria},
+ administrator:{tenant:tenants.orion,actor:"owner",role:"owner",expected:"admin-users",other:tenants.asteria},
  director:{tenant:tenants.asteria,actor:"approver",role:"manager",expected:"denied",other:tenants.nexa},
  lead:{tenant:tenants.nexa,actor:"approver",role:"manager",expected:"denied",other:tenants.asteria},
  contributor:{tenant:tenants.asteria,actor:"writer",role:"member",expected:"visible",other:tenants.nexa},
@@ -23,6 +23,7 @@ const scenarios={
 const actorEmail=({tenant,actor})=>tenant.slug+"."+actor+"@demo360.example.test";
 const [, ,build,scenarioKey,...flags]=process.argv;
 const useVault=flags.includes("--synthetic-vault-stdin");
+const verifyInvitationReference=flags.includes("--invitation-reference");
 const expectedOverride=flags.find(flag=>flag.startsWith("--expect-"));
 if(build==="--list"&&process.argv.length===3){
  for(const [key,definition] of Object.entries(scenarios)){
@@ -32,8 +33,9 @@ if(build==="--list"&&process.argv.length===3){
 }
 assert.match(build??"",/^[A-Za-z0-9_-]+$/,"Pass the exact hosted Next.js build ID.");
 assert.ok(Object.hasOwn(scenarios,scenarioKey??""),"Choose a supported scenario. Use --list to see the actors.");
-assert.ok(flags.length===new Set(flags).size&&flags.every(flag=>["--expect-visible","--expect-denied","--synthetic-vault-stdin"].includes(flag))&&flags.filter(flag=>flag.startsWith("--expect-")).length<=1,"Unknown recipe option.");
+assert.ok(flags.length===new Set(flags).size&&flags.every(flag=>["--expect-visible","--expect-denied","--synthetic-vault-stdin","--invitation-reference"].includes(flag))&&flags.filter(flag=>flag.startsWith("--expect-")).length<=1,"Unknown recipe option.");
 
+if(verifyInvitationReference&&!useVault)throw new Error("Synthetic vault input is required to verify the exact account reference.");
 const scenario=scenarios[scenarioKey];
 const expected=expectedOverride?.slice("--expect-".length)??scenario.expected;
 const bundle=process.env.P6ONE_QA_PLAYWRIGHT_PATH;
@@ -69,6 +71,7 @@ async function readSyntheticCredential(email){
   const c=JSON.parse(Buffer.concat(chunks).toString("utf8").replace(/^\uFEFF/,""));
   if(c.ref!=="rstazhtzkfftspusooqc"||c.email!==email||typeof c.password!=="string"||
      c.password.length<16||typeof c.totp!=="string"||!/^([A-Z2-7]{16,128})=*$/.test(c.totp))throw Error();
+  if(verifyInvitationReference&&(typeof c.userId!=="string"||!/^([0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12})$/i.test(c.userId)))throw Error();
   return c;
  }catch{throw new Error("Invalid synthetic credential input.");}
 }
@@ -187,20 +190,40 @@ try{
  await waitForActor(page,{tenant:scenario.tenant.id,role:scenario.role,email});
  console.log("ADM20_AUTHENTICATED_ACTOR",{scenario:scenarioKey,role:scenario.role,aal:"aal2"});
 
- if(scenarioKey==="administrator"){
-  await page.goto(origin+"/"+scenario.tenant.slug+"/admin/utilisateurs",{waitUntil:"domcontentloaded"});
-  if(new URL(page.url()).origin!==origin)throw new Error("The organization administration route left private QA.");
-  await page.getByRole("heading",{name:/^(Utilisateurs & accès|Users & access)$/}).first().waitFor({timeout:20000});
-  console.log("ADM20_ORGANIZATION_ADMIN_USERS",scenarioKey);
+ if(verifyInvitationReference){
+  await context.grantPermissions(["clipboard-read","clipboard-write"],{origin});
+  await page.goto(origin+"/invitation-rattachement",{waitUntil:"domcontentloaded"});
+  if(new URL(page.url()).origin!==origin)throw new Error("The invitation route left private QA.");
+  await page.getByRole("button",{name:/^(Afficher ma référence|Show my reference)$/}).click();
+  if(!await page.getByText(credential.userId,{exact:true}).isVisible()){
+   await page.getByRole("button",{name:/^(Copier la référence|Copy reference)$/}).waitFor();
+  }
+  if(!await page.getByText(credential.userId,{exact:true}).isVisible())throw new Error("The displayed reference is not the selected synthetic account.");
+  await page.getByRole("button",{name:/^(Copier la référence|Copy reference)$/}).click();
+  await page.getByRole("status").filter({hasText:/Référence copiée|Reference copied/}).waitFor();
+  if(!await page.evaluate(async reference=>(await navigator.clipboard.readText())===reference,credential.userId))throw new Error("The copied account reference did not match.");
+  console.log("ADM04_QA_OWN_REFERENCE_COPIED",scenarioKey);
  }
- const project=await observeOwnProject(page,scenario.tenant);
- const reloaded=await observeOwnProject(page,scenario.tenant,{reload:true});
- assert.equal(reloaded,project,"The exact project read must survive F5.");
- assert.equal(project.startsWith("PROJECT_READ"),expected==="visible","The own-tenant project read does not match the scenario.");
+ let result;
+ if(scenarioKey==="administrator"){
+  const usersPath="/"+scenario.tenant.slug+"/admin/utilisateurs";
+  const users=page.getByRole("heading",{name:/^(Utilisateurs & accès|Users & access)$/}).first();
+  await page.goto(origin+usersPath,{waitUntil:"domcontentloaded"});
+  assert.equal(page.url(),origin+usersPath,"The delegated organization administration route must open.");
+  await users.waitFor({timeout:20000});
+  await page.reload({waitUntil:"domcontentloaded"});
+  await users.waitFor({timeout:20000});
+  result="ORGANIZATION_ADMIN_USERS";
+ }else{
+  result=await observeOwnProject(page,scenario.tenant);
+  const reloaded=await observeOwnProject(page,scenario.tenant,{reload:true});
+  assert.equal(reloaded,result,"The exact project read must survive F5.");
+  assert.equal(result.startsWith("PROJECT_READ"),expected==="visible","The own-tenant project read does not match the scenario.");
+ }
  const foreignStatus=await page.evaluate(async slug=>
   (await fetch("/api/ui-context?reference="+encodeURIComponent(slug),{cache:"no-store"})).status,scenario.other.slug);
  assert.equal(foreignStatus,403,"The actor must be blocked by the cross-tenant context boundary.");
- console.log("ADM20_PROJECT_READ_RECIPE",{scenario:scenarioKey,result:project,f5:true,crossTenant:foreignStatus});
+ console.log("ADM20_PROJECT_READ_RECIPE",{scenario:scenarioKey,result,f5:true,crossTenant:foreignStatus});
 } finally {
  await browser.close();
 }

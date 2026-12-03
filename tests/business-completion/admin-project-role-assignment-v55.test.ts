@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFileSync} from "node:fs";
-import {readAdminProjectRoleAssignment,readAdminProjectRoleAssignments,readAdminProjectRoleCatalog} from "../../src/lib/admin/adminProjectRoleAssignment.ts";
+import {projectRoleMutationMatches,readAdminProjectRoleAssignment,readAdminProjectRoleAssignments,readAdminProjectRoleCatalog,sameProjectRoleAssignment} from "../../src/lib/admin/adminProjectRoleAssignment.ts";
 
 const tenant="10000000-0000-0000-0000-000000000001";
 const user="20000000-0000-0000-0000-000000000001";
@@ -64,4 +64,34 @@ test("assignment provenance and declared rights survive an unavailable managemen
  assert.match(file,/row\.permissions\.map\(permission=>domainLabel\(permission\.module_key,locale\)/);
  assert.match(file,/copy\.assignmentRegister/);
  assert.match(file,/restrictions explicites déterminent l’accès effectif/);
+});
+
+
+test("creation confirms the requested project, profile, and exact dated or permanent window",()=>{
+ const prior=readAdminProjectRoleAssignment(assignment,tenant,user);
+ const end="2026-12-03T08:30:00Z";
+ const create={action:"create",project:prior.project_id,role:prior.role_key,start:prior.starts_at,end} as const;
+ assert.ok(projectRoleMutationMatches({...prior,ends_at:"2026-12-03T09:30:00+01:00"},create));
+ assert.ok(!projectRoleMutationMatches(prior,create));
+ assert.ok(!projectRoleMutationMatches({...prior,ends_at:end,role_key:"member"},create));
+ assert.ok(!projectRoleMutationMatches({...prior,ends_at:end,suspended_at:prior.starts_at},create));
+ assert.ok(!projectRoleMutationMatches({...prior,ends_at:end,starts_at:end},create));
+ assert.ok(projectRoleMutationMatches(prior,{...create,start:null,end:null}));
+});
+
+test("lifecycle changes and readback validate the same persisted project and account",()=>{
+ const prior={...readAdminProjectRoleAssignment(assignment,tenant,user),ends_at:"2026-12-03T08:30:00Z"};
+ const revoked={...prior,revoked_at:"2026-12-03T08:10:00Z",status:"revoked"} as const;
+ assert.ok(projectRoleMutationMatches(revoked,{action:"revoke",previous:prior}));
+ assert.ok(!projectRoleMutationMatches({...revoked,ends_at:null},{action:"revoke",previous:prior}));
+ const suspended={...prior,suspended_at:revoked.revoked_at};
+ assert.ok(projectRoleMutationMatches(suspended,{action:"suspend",previous:prior}));
+ assert.ok(projectRoleMutationMatches(prior,{action:"reactivate",previous:suspended}));
+ assert.ok(!projectRoleMutationMatches(prior,{action:"suspend",previous:prior}));
+ const prolonged={...suspended,ends_at:"2026-12-03T09:00:00Z"};
+ assert.ok(projectRoleMutationMatches(prolonged,{action:"extend",previous:suspended,end:prolonged.ends_at}));
+ assert.ok(sameProjectRoleAssignment({...revoked,revoked_at:"2026-12-03T09:10:00+01:00"},revoked));
+ assert.ok(!sameProjectRoleAssignment({...revoked,project_id:tenant},revoked));
+ assert.ok(!sameProjectRoleAssignment({...revoked,user_id:tenant},revoked));
+ assert.ok(!sameProjectRoleAssignment(prior,revoked));
 });

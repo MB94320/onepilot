@@ -47,6 +47,35 @@ export function readAdminProjectRoleAssignment(raw:unknown,tenant:string,user:st
  return row as AdminProjectRoleAssignment;
 }
 
+export type AdminProjectRoleMutation =
+ | {action:"create";project:string;role:AdminProjectRole;start:string|null;end:string|null}
+ | {action:"extend";previous:AdminProjectRoleAssignment;end:string}
+ | {action:"suspend"|"reactivate"|"revoke";previous:AdminProjectRoleAssignment};
+
+function sameInstant(first:string|null,second:string|null){
+ return first===null||second===null?first===second:Date.parse(first)===Date.parse(second);
+}
+
+export function projectRoleMutationMatches(row:AdminProjectRoleAssignment,mutation:AdminProjectRoleMutation){
+ if(mutation.action==="create"){
+  return row.project_id===mutation.project&&row.role_key===mutation.role&&row.revoked_at===null&&row.suspended_at===null&&
+   (mutation.start===null||sameInstant(row.starts_at,mutation.start))&&sameInstant(row.ends_at,mutation.end);
+ }
+ const before=mutation.previous;
+ if(row.id!==before.id||row.role_key!==before.role_key||row.project_id!==before.project_id||
+  !sameInstant(row.starts_at,before.starts_at)||!sameInstant(row.ends_at,mutation.action==="extend"?mutation.end:before.ends_at))return false;
+ if(mutation.action==="suspend")return row.suspended_at!==null&&row.revoked_at===null;
+ if(mutation.action==="reactivate")return row.suspended_at===null&&row.revoked_at===null;
+ if(mutation.action==="revoke")return row.revoked_at!==null&&sameInstant(row.suspended_at,before.suspended_at);
+ return row.revoked_at===null&&sameInstant(row.suspended_at,before.suspended_at);
+}
+
+export function sameProjectRoleAssignment(a:AdminProjectRoleAssignment,b:AdminProjectRoleAssignment){
+ return a.id===b.id&&a.organization_id===b.organization_id&&a.user_id===b.user_id&&a.project_id===b.project_id&&
+  a.role_key===b.role_key&&sameInstant(a.starts_at,b.starts_at)&&sameInstant(a.ends_at,b.ends_at)&&
+  sameInstant(a.revoked_at,b.revoked_at)&&sameInstant(a.suspended_at,b.suspended_at);
+}
+
 export function readAdminProjectRoleAssignments(raw:unknown,tenant:string,user:string):AdminProjectRoleAssignment[]{
  const data=raw as {organization_id?:string;user_id?:string;rows?:unknown[]}|null;
  if(!data||data.organization_id!==tenant||data.user_id!==user||!Array.isArray(data.rows)||data.rows.length>100) {

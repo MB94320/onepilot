@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
  [Parameter(Mandatory=$true)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Build,
- [ValidateSet('administrator','director','lead','contributor','contributor-external','external')][string[]]$Scenario=@('administrator','director','lead','contributor','external')
+ [ValidateSet('administrator','director','lead','contributor','contributor-external','external')][string[]]$Scenario=@('administrator','director','lead','contributor','external'),
+ [switch]$VerifyInvitationReference,
+ [ValidateSet('visible','denied')][string]$Expected
 )
 
 $ErrorActionPreference='Stop'
@@ -24,6 +26,9 @@ function Unprotect-SyntheticValue([string]$Encrypted){
  return [System.Net.NetworkCredential]::new('', $secure).Password
 }
 
+if($Expected -and ($Scenario.Count -ne 1 -or $Scenario[0] -eq 'administrator')){
+ throw 'Une attente Projet explicite requiert un seul scénario Projet.'
+}
 $failed=@()
 foreach($name in $Scenario){
  $tenant,$actor,$factorFile=$scenarios[$name]
@@ -35,10 +40,14 @@ foreach($name in $Scenario){
   $payload=[ordered]@{
    ref=$ref
    email=$email
+   userId=$factors.actorFactors.$actor.uid
    password=Unprotect-SyntheticValue $actors.actors.$email
    totp=Unprotect-SyntheticValue $factors.actorFactors.$actor.secret
   }
-  $payload | ConvertTo-Json -Compress | node (Join-Path $PSScriptRoot 'verify-admin-adm20-qa-browser.mjs') $Build $name --synthetic-vault-stdin
+  $flags=@('--synthetic-vault-stdin')
+  if($VerifyInvitationReference){$flags+=@('--invitation-reference')}
+  if($Expected){$flags+=@("--expect-$Expected")}
+  $payload | ConvertTo-Json -Compress | node (Join-Path $PSScriptRoot 'verify-admin-adm20-qa-browser.mjs') $Build $name @flags
   if($LASTEXITCODE -ne 0){$failed+=@($name)}
  }finally{
   if($payload){$payload.Clear()}
