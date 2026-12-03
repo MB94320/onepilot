@@ -111,8 +111,8 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
     </li>)}
    </ul>}
   </section>
-  {tenantMembership&&["member","user"].includes(tenantMembership.role)&&tenantMembership.status==="active"&&
-   <AdminProjectRoles key={pageKey} tenantId={tenantMembership.organization_id} userId={row.id} language={language} projects={options?.projects??[]}/>}
+  {tenantMembership&&["member","user","external"].includes(tenantMembership.role)&&tenantMembership.status==="active"&&
+   <AdminProjectRoles key={pageKey} tenantId={tenantMembership.organization_id} userId={row.id} primaryRole={tenantMembership.role} language={language} projects={options?.projects??[]}/>}
   {tenantMembership&&accessSources&&<section aria-label={copy.accessSources} className="space-y-2">
    <h3 className="text-sm font-semibold">{copy.accessSources}</h3>
    <p className="text-xs text-slate-600 dark:text-slate-300">{copy.accessSourceCoverage}</p>

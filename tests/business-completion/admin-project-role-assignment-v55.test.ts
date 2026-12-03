@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {readAdminProjectRoleAssignment,readAdminProjectRoleAssignments} from "../../src/lib/admin/adminProjectRoleAssignment.ts";
+import {readAdminProjectRoleAssignment,readAdminProjectRoleAssignments,readAdminProjectRoleCatalog} from "../../src/lib/admin/adminProjectRoleAssignment.ts";
 
 const tenant="10000000-0000-0000-0000-000000000001";
 const user="20000000-0000-0000-0000-000000000001";
 const assignment={
  id:"30000000-0000-0000-0000-000000000001",organization_id:tenant,user_id:user,
  project_id:"40000000-0000-0000-0000-000000000001",role_key:"manager",
- starts_at:"2026-12-03T08:00:00Z",ends_at:null,revoked_at:null,status:"active",
+ starts_at:"2026-12-03T08:00:00Z",ends_at:null,revoked_at:null,suspended_at:null,status:"active",
  permissions:[
   {module_key:"projects",permission_key:"READ",scope_key:"project"},
   {module_key:"finance",permission_key:"READ",scope_key:"project"},
@@ -29,4 +29,24 @@ test("unknown rows, duplicates and a missing server projection never become an e
  assert.throws(()=>readAdminProjectRoleAssignments({...bundle,rows:[assignment,assignment]},tenant,user));
  assert.throws(()=>readAdminProjectRoleAssignments(null,tenant,user));
  assert.throws(()=>readAdminProjectRoleAssignments({...bundle,user_id:tenant},tenant,user));
+});
+
+test("the project-role catalog limits the options to the recipient's primary role and tenant",()=>{
+ const profiles={
+  organization_id:tenant,
+  profiles:[
+   {role_key:"member",eligible_primary_roles:["external"],permissions:assignment.permissions},
+   {role_key:"manager",eligible_primary_roles:["member","external"],permissions:assignment.permissions},
+  ],
+ };
+ assert.deepEqual(readAdminProjectRoleCatalog(profiles,tenant,"external"),["member","manager"]);
+ assert.deepEqual(readAdminProjectRoleCatalog(profiles,tenant,"user"),["manager"]);
+ assert.deepEqual(readAdminProjectRoleCatalog(profiles,tenant,"admin"),[]);
+ assert.throws(()=>readAdminProjectRoleCatalog(profiles,user,"external"));
+});
+
+test("a server-confirmed suspension is shown with its recorded timestamp",()=>{
+ const suspended={...assignment,status:"suspended",suspended_at:"2026-12-03T08:03:00Z"};
+ assert.deepEqual(readAdminProjectRoleAssignment(suspended,tenant,user),suspended);
+ assert.throws(()=>readAdminProjectRoleAssignment({...suspended,suspended_at:"invalid"},tenant,user));
 });

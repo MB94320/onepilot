@@ -1,4 +1,4 @@
-param([switch]$ObjectOptions,[switch]$ProjectRoles)
+param([switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -31,6 +31,10 @@ try {
     $sqlFiles+=@('admin-project-role-assignments.sql','admin-project-role-assignments-rollback.sql',
       'admin-project-role-assignments.test.pg.sql')
   }
+  if($AdditionalRoles){
+    $sqlFiles+=@('admin-additional-project-role-assignments.sql','admin-additional-project-role-assignments-rollback.sql',
+      'admin-additional-project-role-assignments.test.pg.sql')
+  }
   foreach($file in $sqlFiles){
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
   }
@@ -49,7 +53,8 @@ try {
   if(!$ready){throw 'Disposable PostgreSQL fixture did not start'}
   docker cp "$stage/." "$($container):/tmp/admin-access-delegation"
   if($LASTEXITCODE -ne 0){throw 'Fixture copy failed'}
-  $scenario=if($ProjectRoles){'admin-project-role-assignments.test.pg.sql'}
+  $scenario=if($AdditionalRoles){'admin-additional-project-role-assignments.test.pg.sql'}
+    elseif($ProjectRoles){'admin-project-role-assignments.test.pg.sql'}
     elseif($ObjectOptions){'admin-access-delegation-object-options.test.pg.sql'}
     else{'admin-access-delegation.test.pg.sql'}
   docker exec $container psql -X -w -q -U postgres -v ON_ERROR_STOP=1 -f "/tmp/admin-access-delegation/$scenario"

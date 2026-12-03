@@ -71,7 +71,7 @@ test("create checks live authority options and verifies the exact persisted reci
  const testDb=fixture();
  const patch={...option,scope_id:project,starts_at:start,ends_at:end};
  assert.deepEqual(await port.manageAdminAccess(testDb.db,"create_access_delegation",tenant,user,reason,patch,[]),{error:"ROLE_DENIED"});
- assert.deepEqual(testDb.calls,[]);
+ assert.equal(testDb.calls.length,0);
  assert.deepEqual(await port.manageAdminAccess(testDb.db,"create_access_delegation",tenant,user,reason,patch,[option]),{receipt:record});
  assert.equal(testDb.calls[0].name,"p6_admin_access_delegation");
  assert.equal(testDb.calls[0].args.p_target,user);
