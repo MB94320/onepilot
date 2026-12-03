@@ -3,14 +3,16 @@ param(
  [Parameter(Mandatory=$true)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Build,
  [ValidateSet('administrator','director','lead','contributor','contributor-external','external')][string[]]$Scenario=@('administrator','director','lead','contributor','external'),
  [switch]$VerifyInvitationReference,
- [ValidateSet('visible','denied')][string]$Expected
+ [ValidateSet('visible','denied')][string]$Expected,
+ [switch]$VerifyPlanningRepresentations,
+ [guid]$PlanningProject,
+ [guid]$OtherProject,
+ [string]$PlanningTask
 )
 
 $ErrorActionPreference='Stop'
 $ref='rstazhtzkfftspusooqc'
 $vault=Join-Path $env:LOCALAPPDATA "P6ONE/demo360-free-$ref"
-$actors=Get-Content -Raw -LiteralPath (Join-Path $vault 'actors.dpapi.json') | ConvertFrom-Json
-if($actors.ref -cne $ref){throw 'Le coffre ne correspond pas au projet DEMO.'}
 
 $scenarios=@{
  administrator=@('orion-freelance','owner','actors-orion-totp.dpapi.json')
@@ -29,6 +31,22 @@ function Unprotect-SyntheticValue([string]$Encrypted){
 if($Expected -and ($Scenario.Count -ne 1 -or $Scenario[0] -eq 'administrator')){
  throw 'Une attente Projet explicite requiert un seul scénario Projet.'
 }
+$planningFlags=@()
+if($VerifyPlanningRepresentations){
+ if(-not $Expected -or -not $PSBoundParameters.ContainsKey('PlanningProject') -or -not $PSBoundParameters.ContainsKey('OtherProject') -or
+    $PlanningProject -eq [guid]::Empty -or $OtherProject -eq [guid]::Empty -or $PlanningProject -eq $OtherProject -or $VerifyInvitationReference){
+  throw 'La recette Planification requiert un résultat attendu et deux projets synthétiques distincts.'
+ }
+ if($Expected -eq 'visible' -and [string]::IsNullOrWhiteSpace($PlanningTask)){
+  throw "Indiquer le nom exact de la tâche synthétique datée présente dans le réseau."
+ }
+ $planningFlags=@('--planning-representations',"--planning-project=$PlanningProject","--other-project=$OtherProject")
+ if($PlanningTask){$planningFlags+=@("--planning-task=$PlanningTask")}
+}elseif($PSBoundParameters.ContainsKey('PlanningProject') -or $PSBoundParameters.ContainsKey('OtherProject') -or $PSBoundParameters.ContainsKey('PlanningTask')){
+ throw 'Utiliser -VerifyPlanningRepresentations pour spécifier les données du parcours.'
+}
+$actors=Get-Content -Raw -LiteralPath (Join-Path $vault 'actors.dpapi.json') | ConvertFrom-Json
+if($actors.ref -cne $ref){throw 'Le coffre ne correspond pas au projet DEMO.'}
 $failed=@()
 foreach($name in $Scenario){
  $tenant,$actor,$factorFile=$scenarios[$name]
@@ -47,6 +65,7 @@ foreach($name in $Scenario){
   $flags=@('--synthetic-vault-stdin')
   if($VerifyInvitationReference){$flags+=@('--invitation-reference')}
   if($Expected){$flags+=@("--expect-$Expected")}
+  $flags+=$planningFlags
   $payload | ConvertTo-Json -Compress | node (Join-Path $PSScriptRoot 'verify-admin-adm20-qa-browser.mjs') $Build $name @flags
   if($LASTEXITCODE -ne 0){$failed+=@($name)}
  }finally{

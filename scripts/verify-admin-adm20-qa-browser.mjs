@@ -23,6 +23,10 @@ const actorEmail=({tenant,actor})=>tenant.slug+"."+actor+"@demo360.example.test"
 const [, ,build,scenarioKey,...flags]=process.argv;
 const useVault=flags.includes("--synthetic-vault-stdin");
 const verifyInvitationReference=flags.includes("--invitation-reference");
+const verifyPlanning=flags.includes("--planning-representations");
+const planningProject=flags.find(flag=>flag.startsWith("--planning-project="))?.slice("--planning-project=".length);
+const otherProject=flags.find(flag=>flag.startsWith("--other-project="))?.slice("--other-project=".length);
+const planningTask=flags.find(flag=>flag.startsWith("--planning-task="))?.slice("--planning-task=".length);
 const expectedOverride=flags.find(flag=>flag.startsWith("--expect-"));
 if(build==="--list"&&process.argv.length===3){
  for(const [key,definition] of Object.entries(scenarios)){
@@ -32,11 +36,22 @@ if(build==="--list"&&process.argv.length===3){
 }
 assert.match(build??"",/^[A-Za-z0-9_-]+$/,"Pass the exact hosted Next.js build ID.");
 assert.ok(Object.hasOwn(scenarios,scenarioKey??""),"Choose a supported scenario. Use --list to see the actors.");
-assert.ok(flags.length===new Set(flags).size&&flags.every(flag=>["--expect-visible","--expect-denied","--synthetic-vault-stdin","--invitation-reference"].includes(flag))&&flags.filter(flag=>flag.startsWith("--expect-")).length<=1,"Unknown recipe option.");
+const recipeOptions=["--expect-visible","--expect-denied","--synthetic-vault-stdin","--invitation-reference","--planning-representations"];
+const planningOptions=["--planning-project", "--other-project", "--planning-task"];
+const optionNames=flags.map(flag=>flag.split("=",1)[0]);
+assert.ok(optionNames.length===new Set(optionNames).size&&flags.every((flag,index)=>recipeOptions.includes(flag)||
+ (verifyPlanning&&planningOptions.includes(optionNames[index])&&flag.includes("=")))&&
+ flags.filter(flag=>flag.startsWith("--expect-")).length<=1,"Unknown recipe option.");
 
 if(verifyInvitationReference&&!useVault)throw new Error("Synthetic vault input is required to verify the exact account reference.");
 const scenario=scenarios[scenarioKey];
 const expected=expectedOverride?.slice("--expect-".length)??scenario.expected;
+if(verifyPlanning){
+ const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+ assert.ok(expectedOverride&&scenarioKey!=="administrator"&&!verifyInvitationReference,"Select an actor and an explicit planning expectation.");
+ assert.ok(uuid.test(planningProject??"")&&uuid.test(otherProject??"")&&planningProject!==otherProject,"Pass two distinct synthetic project UUIDs.");
+ if(expected==="visible")assert.match(planningTask??"",/^[^\p{C}]{1,150}$/u,"Pass the exact title of a dated synthetic task in the project network.");
+}
 const bundle=process.env.P6ONE_QA_PLAYWRIGHT_PATH;
 if(bundle)assert.ok(isAbsolute(bundle),"P6ONE_QA_PLAYWRIGHT_PATH must point to a trusted Playwright installation.");
 const require=createRequire(import.meta.url);
@@ -162,6 +177,78 @@ async function observeOwnProject(page,tenant,{reload=false}={}){
  return await page.locator("[data-project-partial-coverage]").isVisible()?"PROJECT_READ_PARTIAL_SOURCES":"PROJECT_READ";
 }
 
+const planningDenied=/^(Planning access denied|Accès à la planification refusé|Access denied|Accès refusé)$/;
+const planningPath=(tenant,projectId,view)=>`/${tenant.slug}/projects/gantt?${new URLSearchParams({access:"wbs",view,projectId})}`;
+
+async function observeScopedPlanning(page,scenario){
+ const viewLabels={wbs:/^WBS$/,gantt:/^Gantt$/,critical:/^(Chemin critique|Critical path)$/};
+ const switcher=page.getByRole("group",{name:/^(Vue de planification|Planning view)$/});
+ const delegated=page.getByText(/^(Délégation projet en lecture seule|Read-only project delegation)$/);
+ const denied=page.getByRole("heading",{name:planningDenied}).first();
+ const open=async(tenant,projectId,view)=>{
+  const url=origin+planningPath(tenant,projectId,view);
+  await page.goto(url,{waitUntil:"domcontentloaded"});
+  assert.equal(new URL(page.url()).origin,origin,"Planning left the authorized QA origin.");
+ };
+ const assertDenied=async()=>{
+  await denied.waitFor({timeout:20000});
+  assert.equal(await delegated.isVisible(),false,"A denied route rendered project data.");
+ };
+ await open(scenario.tenant,planningProject,"wbs");
+ if(expected==="visible"){
+  await delegated.waitFor({timeout:20000});
+  const title=page.getByRole("heading",{name:/^(Planification|Planning) · /}).first();
+  const projectHeading=await title.innerText();
+  const taskTitle=planningTask.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+  const chartTask=new RegExp(` · ${taskTitle}$`);
+  const verifyWbs=async()=>{
+   await switcher.getByRole("button",{name:viewLabels.wbs}).and(page.locator('[aria-pressed="true"]')).waitFor({timeout:20000});
+   const expand=page.getByRole("button",{name:/^(Développer|Expand) WBS /});
+   if(await expand.isVisible())await expand.click();
+   await page.locator("[data-wbs-task]").getByText(planningTask,{exact:true}).first().waitFor({timeout:20000});
+  };
+  await verifyWbs();
+  await page.reload({waitUntil:"domcontentloaded"});
+  await verifyWbs();
+  for(const view of ["gantt","critical"]){
+   const selector=switcher.getByRole("button",{name:viewLabels[view]});
+   await selector.click();
+   await page.waitForURL(url=>url.origin===origin&&url.searchParams.get("view")===view&&url.searchParams.get("projectId")===planningProject);
+   const verifyContent=async()=>{
+    await selector.and(page.locator('[aria-pressed="true"]')).waitFor({timeout:20000});
+    assert.equal(await title.innerText(),projectHeading,"Switching views changed the exact project.");
+    if(view==="gantt")await page.getByRole("button",{name:chartTask}).first().waitFor({timeout:20000});
+    else {
+     await page.getByRole("button",{name:/^(Afficher le chemin critique|Show critical path)$/}).click();
+     await page.locator("[data-p6-pert]").getByRole("button",{name:chartTask}).first().waitFor({timeout:20000});
+    }
+   };
+   await verifyContent();
+   await page.reload({waitUntil:"domcontentloaded"});
+   await verifyContent();
+  }
+  await switcher.getByRole("button",{name:viewLabels.wbs}).click();
+  await page.waitForURL(url=>url.searchParams.get("view")==="wbs"&&url.searchParams.get("projectId")===planningProject);
+  await verifyWbs();
+ }else {
+  await assertDenied();
+  await page.reload({waitUntil:"domcontentloaded"});
+  await assertDenied();
+  for(const view of ["gantt","critical"]){
+   await open(scenario.tenant,planningProject,view);
+   await assertDenied();
+  }
+ }
+ for(const view of ["wbs","gantt","critical"]){
+  await open(scenario.tenant,otherProject,view);
+  await assertDenied();
+ }
+ await open(scenario.other,scenario.other.project,"gantt");
+ await assertDenied();
+ await assertQaBuild(page,build);
+ console.log("ADM20_PLANNING_REPRESENTATIONS",{scenario:scenarioKey,expected,project:planningProject,views:Object.keys(viewLabels),f5:true,otherProjectDenied:true,foreignTenantDenied:true});
+}
+
 const email=actorEmail(scenario);
 const credential=useVault?await readSyntheticCredential(email):null;
 const browser=await chromium.launch({
@@ -180,6 +267,9 @@ try{
  await waitForActor(page,{tenant:scenario.tenant.id,role:scenario.role,email});
  console.log("ADM20_AUTHENTICATED_ACTOR",{scenario:scenarioKey,role:scenario.role,aal:"aal2"});
 
+ if(verifyPlanning){
+  await observeScopedPlanning(page,scenario);
+ }else{
  if(verifyInvitationReference){
   await context.grantPermissions(["clipboard-read","clipboard-write"],{origin});
   await page.goto(origin+"/invitation-rattachement",{waitUntil:"domcontentloaded"});
@@ -218,6 +308,7 @@ try{
   (await fetch("/api/ui-context?reference="+encodeURIComponent(slug),{cache:"no-store"})).status,scenario.other.slug);
  assert.equal(foreignStatus,403,"The actor must be blocked by the cross-tenant context boundary.");
  console.log("ADM20_PROJECT_READ_RECIPE",{scenario:scenarioKey,role:scenario.role,result,reference,f5:true,crossTenant:foreignStatus});
+ }
 } finally {
  await browser.close();
 }

@@ -728,6 +728,10 @@ Bilan V7.0 – 1 PASS, 22 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23.
 
 Bilan V7.0 – 1 PASS, 22 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23.
 
+### V10.1 — Reprise runner et livraison Administration
+
+Le provisionneur détecte un refus sudo même si le contrôle root retourne 0. La reprise locale de l’état compte créé vérifie le refus explicite et l’archive. Le contrôle CI et la promotion utilisent deux secrets distincts. L’inscription OVHcloud reste à vérifier. Coolify a lancé la livraison directe du commit 124c2393bfa5cf2edaf94bac3eb59aa8ff985a75 (déploiement wkfaejhs2rg7ndwi0kqjem5v). La lecture Planification partage WBS, Gantt et Chemin critique dans le périmètre projet. Les tests ciblés passent et le harnais de recette public est prêt. L’activation des invitations partielles reste ouverte. Aucun nouveau PASS.
+
 ### V10.0 — Livraison Administration et accès public DEMO
 
 DEMO public servi sur https://demo.p6one.com via un ingress Caddy dédié. DNS IONOS, redirection HTTPS, certificat valide et refus anonyme API vérifiés. Déploiement Coolify g9zn0onsymoyujj6iuh9oouv au commit 4ef8253721884f4cc2e388ce6c2152f9f0dc6761, retour applicatif DEMO 9d4949ce27ab882b15b8124091e5bbeabebf0c5f. Une session propriétaire synthétique AAL2 a ouvert Administration après F5, copié sa référence et reçu le refus intertenant HTTP 403. La révocation depuis la fiche utilisateur est déployée et sa recette de mutation depuis cette fiche reste à faire. Le contributeur synthétique AAL2 retrouve son projet et sa référence après F5, avec refus intertenant HTTP 403. ADM-20 reste PARTIAL. Le runner reste à enregistrer. ADM-05 et X-04 restent PARTIAL. Bilan inchangé à 1 PASS et 22 PARTIAL.
