@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {readFileSync} from "node:fs";
 import {readAdminProjectRoleAssignment,readAdminProjectRoleAssignments,readAdminProjectRoleCatalog} from "../../src/lib/admin/adminProjectRoleAssignment.ts";
 
 const tenant="10000000-0000-0000-0000-000000000001";
@@ -49,4 +50,18 @@ test("a server-confirmed suspension is shown with its recorded timestamp",()=>{
  const suspended={...assignment,status:"suspended",suspended_at:"2026-12-03T08:03:00Z"};
  assert.deepEqual(readAdminProjectRoleAssignment(suspended,tenant,user),suspended);
  assert.throws(()=>readAdminProjectRoleAssignment({...suspended,suspended_at:"invalid"},tenant,user));
+});
+
+
+test("assignment provenance and declared rights survive an unavailable management catalog",()=>{
+ const file=readFileSync("src/components/admin/AdminProjectRoles.tsx","utf8");
+ assert.match(file,/Promise\.allSettled/);
+ const assignmentConfirmed=file.indexOf("setRows(readAdminProjectRoleAssignments");
+ const catalogDecision=file.indexOf('if(catalog.status==="fulfilled"');
+ assert.ok(assignmentConfirmed>=0&&catalogDecision>assignmentConfirmed);
+ assert.match(file,/profiles===null&&<P6CoverageNotice title=\{copy\.catalogUnavailable\}/);
+ assert.match(file,/profiles!==null&&row\.status!=="revoked"/);
+ assert.match(file,/row\.permissions\.map\(permission=>domainLabel\(permission\.module_key,locale\)/);
+ assert.match(file,/copy\.assignmentRegister/);
+ assert.match(file,/restrictions explicites déterminent l’accès effectif/);
 });
