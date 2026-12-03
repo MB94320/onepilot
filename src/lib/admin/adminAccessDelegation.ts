@@ -1,0 +1,65 @@
+export const ADMIN_ACCESS_DELEGATION_ACTIONS = [
+ "create_access_delegation", "extend_access_delegation", "revoke_access_delegation",
+] as const;
+export type AdminAccessDelegationAction = (typeof ADMIN_ACCESS_DELEGATION_ACTIONS)[number];
+export type AdminAccessDelegationOption = {module_key:string;permission_key:string;scope_key:string};
+export type AdminAccessDelegationRule = AdminAccessDelegationOption & {
+ id:string; organization_id:string; user_id:string; scope_id:string;
+ starts_at:string; ends_at:string|null; revoked_at:string|null;
+};
+
+const UUID_PATTERN=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const KEY_PATTERN=/^[a-z][a-z0-9_.-]{0,62}$/i;
+const TIMESTAMP_PATTERN=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
+const uuid=(value:unknown):value is string=>typeof value==="string"&&UUID_PATTERN.test(value);
+const key=(value:unknown):value is string=>typeof value==="string"&&KEY_PATTERN.test(value);
+export const adminAccessDelegationTimestamp=(value:unknown):value is string=>typeof value==="string"&&TIMESTAMP_PATTERN.test(value)&&Number.isFinite(Date.parse(value));
+export const sameDelegationOption=(a:AdminAccessDelegationOption,b:AdminAccessDelegationOption)=>
+ a.module_key===b.module_key&&a.permission_key===b.permission_key&&a.scope_key===b.scope_key;
+export function isAdminAccessDelegationAction(action:string):action is AdminAccessDelegationAction {
+ return (ADMIN_ACCESS_DELEGATION_ACTIONS as readonly string[]).includes(action);
+}
+function object(value:unknown){
+ return value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null;
+}
+function option(value:unknown):AdminAccessDelegationOption|null {
+ const row=object(value);
+ if(!row||!key(row.module_key)||!key(row.permission_key)||!key(row.scope_key))return null;
+ return {module_key:row.module_key,permission_key:row.permission_key,scope_key:row.scope_key};
+}
+export function adminAccessDelegationOptions(value:unknown,tenant:string):AdminAccessDelegationOption[]|null {
+ const row=object(value);
+ if(!row||row.organization_id!==tenant||!Array.isArray(row.options)||row.options.length>250)return null;
+ const options:AdminAccessDelegationOption[]=[];
+ for(const raw of row.options){
+  const parsed=option(raw);
+  if(!parsed||options.some(item=>sameDelegationOption(item,parsed)))return null;
+  options.push(parsed);
+ }
+ return options;
+}
+export function adminAccessDelegationGrantIds(value:unknown,tenant:string,recipient:string):string[]|null {
+ const row=object(value);
+ if(!row||row.organization_id!==tenant||row.user_id!==recipient||!Array.isArray(row.grant_ids)||
+   row.grant_ids.length>250||!row.grant_ids.every(uuid)||new Set(row.grant_ids).size!==row.grant_ids.length)return null;
+ return row.grant_ids;
+}
+export function adminAccessDelegationRule(value:unknown,tenant:string):AdminAccessDelegationRule|null {
+ const row=object(value);
+ const identity=option(value);
+ if(!row||!identity||row.organization_id!==tenant||!uuid(row.id)||!uuid(row.user_id)||!uuid(row.scope_id)||
+   !adminAccessDelegationTimestamp(row.starts_at)||
+   (row.ends_at!==null&&!adminAccessDelegationTimestamp(row.ends_at))||
+   (row.revoked_at!==null&&!adminAccessDelegationTimestamp(row.revoked_at))||
+   (row.ends_at!==null&&Date.parse(row.ends_at)<=Date.parse(row.starts_at)))return null;
+ return {...identity,id:row.id,organization_id:tenant,user_id:row.user_id,scope_id:row.scope_id,
+  starts_at:row.starts_at,ends_at:row.ends_at,revoked_at:row.revoked_at};
+}
+export function validAdminAccessDelegationPayload(action:AdminAccessDelegationAction,patch:Record<string,unknown>){
+ if(action==="revoke_access_delegation")return Object.keys(patch).length===0;
+ if(action==="extend_access_delegation")return Object.keys(patch).length===1&&adminAccessDelegationTimestamp(patch.ends_at);
+ return option(patch)!==null&&uuid(patch.scope_id)&&
+  (patch.starts_at==null||adminAccessDelegationTimestamp(patch.starts_at))&&
+  (patch.ends_at==null||adminAccessDelegationTimestamp(patch.ends_at))&&
+  (typeof patch.starts_at!=="string"||typeof patch.ends_at!=="string"||Date.parse(patch.ends_at)>Date.parse(patch.starts_at));
+}

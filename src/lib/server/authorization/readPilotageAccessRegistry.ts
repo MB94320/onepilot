@@ -1,0 +1,43 @@
+import "server-only";
+import {AccessRegistryReadError, accessRegistryFields, readAccessRegistryPage, type AccessRegistryGrant, type AccessRegistryPage} from "@/lib/pilotage/accessRegistryRead";
+import {getUiContext} from "@/lib/server/auth/uiContext";
+import {createClient} from "@/lib/supabase/server";
+import {pilotageRegistryAccess} from "./pilotageRegistryAccess";
+
+export async function readPilotageAccessRegistry(orgId: string): Promise<AccessRegistryPage> {
+  const context = await getUiContext(orgId).catch(error => {
+    if (error instanceof Error && error.message === "TENANT_DENIED") {
+      throw new AccessRegistryReadError("permission");
+    }
+    throw error;
+  });
+  if (!context) throw new AccessRegistryReadError("session");
+  const tenant = context.tenants.find(value => value.id === orgId || value.slug === orgId);
+  if (!tenant) throw new AccessRegistryReadError("permission");
+
+  const organizationId = tenant.id;
+  const access = await pilotageRegistryAccess({organizationId, hasPilotageRead: context.allowedModules.includes("pilotage")});
+  if (access === "no-session") throw new AccessRegistryReadError("session");
+  if (access === "unavailable") throw new AccessRegistryReadError("source");
+  if (access !== "standard" && access !== "delegated") throw new AccessRegistryReadError("permission");
+
+  const db = await createClient();
+  const delegated = access === "delegated";
+  const query = db.from("platform_access_grants")
+    .select(accessRegistryFields.join(","),{count:"exact"})
+    .eq("organization_id",organizationId);
+  if(delegated)query.eq("module_key","pilotage").contains("submodule_keys",["accès & partage"]);
+  const {rows, complete} = readAccessRegistryPage(await query.order("created_at",{ascending:false}).order("id").limit(1000).overrideTypes<AccessRegistryGrant[],{merge:false}>());
+  const identities: Record<string,{name:string|null;email:string|null}> = {};
+  if (!delegated && context.allowedModules.includes("resources")) {
+    const employeeIds = [...new Set(rows.flatMap(row => row.employee_id ? [row.employee_id] : []))];
+    for (let offset = 0; offset < employeeIds.length; offset += 100) {
+      const {data} = await db.from("hr_employee_overview").select("id,full_name,professional_email")
+        .eq("organization_id",organizationId).in("id",employeeIds.slice(offset,offset+100));
+      for (const employee of data ?? []) {
+        if (employee.id) identities[employee.id] = {name:employee.full_name,email:employee.professional_email};
+      }
+    }
+  }
+  return {organizationId, rows, complete, identities, delegated};
+}

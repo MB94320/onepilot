@@ -1,0 +1,51 @@
+import "server-only";
+import {adminAccessDelegationGrantIds,adminAccessDelegationRule,sameDelegationOption,type AdminAccessDelegationAction,type AdminAccessDelegationOption} from "@/lib/admin/adminAccessDelegation";
+import type {createClient} from "@/lib/supabase/server";
+
+type Database=Awaited<ReturnType<typeof createClient>>;
+type GrantProjection={effect?:unknown};
+function allowProjection(value:unknown){
+ return value!==null&&typeof value==="object"&&(value as GrantProjection).effect==="allow";
+}
+
+export async function readManagedAdminAccess(db:Database,tenantId:string,recipientId:string){
+ const managed=await db.rpc("p6_admin_access_delegation_managed" as never,{p_tenant:tenantId,p_recipient:recipientId} as never);
+ if(managed.error)return {ok:false,status:managed.error.code==="42501"?403:503} as const;
+ const ids=adminAccessDelegationGrantIds(managed.data,tenantId,recipientId);
+ const projection=managed.data as {rows?:unknown[]}|null;
+ if(!ids||!Array.isArray(projection?.rows)||projection.rows.length!==ids.length)return {ok:false,status:503} as const;
+ const idSet=new Set(ids);
+ const rules=projection.rows.map(raw=>{
+  const rule=adminAccessDelegationRule(raw,tenantId);
+  return rule&&allowProjection(raw)&&rule.revoked_at===null&&rule.user_id===recipientId&&idSet.delete(rule.id)?rule:null;
+ });
+ if(rules.some(rule=>rule===null))return {ok:false,status:503} as const;
+ return {ok:true,rules:rules.filter(rule=>rule!==null)} as const;
+}
+
+export async function manageAdminAccess(
+ db:Database,action:AdminAccessDelegationAction,tenantId:string,target:string,reason:string,patch:Record<string,unknown>,
+ options:readonly AdminAccessDelegationOption[],
+){
+ const creating=action==="create_access_delegation";
+ const extending=action==="extend_access_delegation";
+ const option={module_key:String(patch.module_key??""),permission_key:String(patch.permission_key??""),scope_key:String(patch.scope_key??"")};
+ if(creating&&!options.some(candidate=>sameDelegationOption(candidate,option)))return {error:"ROLE_DENIED"} as const;
+ const result=await db.rpc("p6_admin_access_delegation" as never,{
+  p_tenant:tenantId,p_action:creating?"create":extending?"extend":"revoke",p_target:target,p_reason:reason,
+  p_module:patch.module_key??null,p_permission:patch.permission_key??null,p_scope:patch.scope_key??null,
+  p_scope_id:patch.scope_id??null,p_starts_at:patch.starts_at??null,p_ends_at:patch.ends_at??null,
+ } as never);
+ if(result.error)return {rpcError:result.error} as const;
+ const receipt=adminAccessDelegationRule(result.data,tenantId);
+ const matchingReceipt=receipt&&(creating
+  ?receipt.user_id===target&&receipt.scope_id===patch.scope_id&&sameDelegationOption(receipt,option)&&
+   receipt.revoked_at===null&&(patch.starts_at==null||Date.parse(receipt.starts_at)===Date.parse(String(patch.starts_at)))&&
+   (patch.ends_at==null?receipt.ends_at===null:Date.parse(receipt.ends_at??"")===Date.parse(String(patch.ends_at)))
+  :receipt.id===target&&(extending?receipt.revoked_at===null&&Date.parse(receipt.ends_at??"")===Date.parse(String(patch.ends_at)):receipt.revoked_at!==null));
+ if(!receipt||!matchingReceipt)return {error:"MUTATION_VERIFICATION_PENDING"} as const;
+ const selected=await db.rpc("p6_admin_access_delegation_read" as never,{p_tenant:tenantId,p_grant:receipt.id} as never);
+ const read=adminAccessDelegationRule(selected.data,tenantId);
+ if(selected.error||!allowProjection(selected.data)||!read||JSON.stringify(read)!==JSON.stringify(receipt))return {error:"MUTATION_VERIFICATION_PENDING"} as const;
+ return {receipt} as const;
+}

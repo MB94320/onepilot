@@ -15,6 +15,7 @@ import { adminCanOfferMembershipRoleChange, type AdminContext } from "@/lib/admi
 import type { AdminCommand } from "@/lib/admin/adminCommand";
 import type { AdminProductOptions, AdminRow } from "@/lib/server/admin/readModelCore";
 import {adminPrivacyCommandError,adminPrivacyCopy,adminPrivacyValue} from './adminPrivacyWorkspace';
+import {AdminAccessDelegationDialog,adminAccessDelegationCopy} from "./AdminAccessDelegationDialog";
 import {adminIdentityCopy,adminIdentityValue} from './adminIdentityWorkspace';
 
 type Membership=AdminProductOptions["accounts"][number]["memberships"][number];
@@ -40,6 +41,7 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
  const memberships=((row.memberships as Membership[]|undefined) ?? []).filter(m=>context.scope === "platform" || m.organization_id===context.activeTenantId);
  const eligible=memberships.filter(m=>context.authoritySource!=="tenant_admin" || !["owner","tenant_owner","admin","tenant_admin"].includes(m.role));
  const [operation,setOperation]=useState<Operation>(null);
+ const [delegationsOpen,setDelegationsOpen]=useState(false);
  const [tenantId,setTenantId]=useState(eligible[0]?.organization_id ?? "");
  const membership=eligible.find(item=>item.organization_id===tenantId);
  const [fullName,setFullName]=useState(String(row.full_name ?? ""));
@@ -53,6 +55,8 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
  const [targetId,setTargetId]=useState(row.id);
  const [auditEndsAt,setAuditEndsAt]=useState("");
  const auditRules=options.auditDelegations?.filter(grant=>grant.user_id===row.id)??[];
+ const delegationAvailable=context.scope==="tenant"&&Boolean(context.activeTenantId&&context.tenantReference)&&
+  Array.isArray(context.accessDelegationOptions)&&["manager","member","user"].includes(membership?.role??"");
  const auditAvailable=context.scope==="tenant"&&context.canManageAuditDelegations===true&&options.auditDelegations!==undefined;
  const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState("");const [success,setSuccess]=useState("");
  const actorProtected=row.id===context.actorId || String(row.role).includes("Platform Superadmin") || !eligible.length;
@@ -104,7 +108,7 @@ try{
   ...grants.map(grant=>({label:`Révoquer accès ${grant.effect==="deny"?"refusé":"accordé"}`,icon:KeyRound,onSelect:()=>begin("revoke_project_grant",grant.id),tone:"rose" as const})),
  ];
 
- const menuItems=[...baseMenuItems,...(auditAvailable?[
+ const menuItems=[...baseMenuItems,...(delegationAvailable?[{label:adminAccessDelegationCopy[english?"EN":"FR"].title,icon:KeyRound,onSelect:()=>{setSuccess("");setDelegationsOpen(true);}}]:[]),...(auditAvailable?[
   ...(auditRules.length===0&&membership?.status==="active"&&["manager","member","user"].includes(membership.role)
     ?[{label:grantAuditLabel,icon:KeyRound,onSelect:()=>begin("create_audit_delegation"),tone:"sky" as const}]:[]),
   ...auditRules.map(grant=>({label:revokeAuditLabel,icon:KeyRound,onSelect:()=>begin("revoke_audit_delegation",grant.id),tone:"rose" as const})),
@@ -112,6 +116,15 @@ try{
  return <div className="flex items-center gap-1" data-admin-product-actions="user">
   <P6ActionMenu label={String(row.full_name ?? "utilisateur")} onView={onView} extraItems={menuItems}/>
   {success && <span role="status" className="text-xs text-emerald-700 dark:text-emerald-300">{success}</span>}
+  {delegationsOpen&&delegationAvailable&&context.activeTenantId&&context.tenantReference&&context.accessDelegationOptions&&
+   <AdminAccessDelegationDialog tenantId={context.activeTenantId} tenantReference={context.tenantReference}
+    recipientId={row.id} recipient={String(row.full_name??row.id)} options={context.accessDelegationOptions} projects={options.projects}
+    canCreate={membership?.status==="active"&&["manager","member","user"].includes(membership.role)}
+    language={english?"EN":"FR"} onClose={()=>setDelegationsOpen(false)} onSubmit={async input=>{
+     await runCommand(context,input);setDelegationsOpen(false);
+     setSuccess(english?"Delegation saved, audited and verified.":"Délégation enregistrée, auditée et confirmée par seconde lecture.");
+     router.refresh();
+    }}/>}
   <P6Modal title={title} open={Boolean(operation)} onClose={()=>setOperation(null)} destructive={["suspend_membership","revoke_project_grant","revoke_audit_delegation"].includes(String(operation))} loading={loading} onConfirm={valid?submit:undefined}>
    <p className="text-sm">Compte : {String(row.full_name)}. Toute action est bornée au tenant sélectionné et nécessite un motif.</p>
    <label className="block text-sm">Organisation<select className={goldenInputClassName} value={tenantId} disabled={loading || context.scope==="tenant"} onChange={event=>changeTenant(event.target.value)}>{eligible.map(item=><option key={item.organization_id} value={item.organization_id}>{item.organization}</option>)}</select></label>

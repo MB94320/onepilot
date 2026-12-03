@@ -1,3 +1,4 @@
+import type { AdminAccessDelegationOption } from "./adminAccessDelegation";
 import type { CanonicalPermission } from "../v18-core/index";
 
 export type AdminScope = "platform" | "tenant";
@@ -17,6 +18,7 @@ export type AdminContext = Readonly<{
   entitlementPlanVersionId: string | null;
   membershipLifecycleActions?: readonly AdminMembershipLifecycleAction[];
   canManageAuditDelegations?: boolean;
+  accessDelegationOptions?: readonly AdminAccessDelegationOption[]|null;
 }>;
 export function adminMembershipLifecycleActions(value: unknown, authority: AdminContext["authoritySource"]): AdminMembershipLifecycleAction[] {
   if (!value || typeof value !== "object" || !("authority" in value) || value.authority !== authority ||

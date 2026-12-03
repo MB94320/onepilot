@@ -15,36 +15,14 @@ import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import PageTutorial from "@/components/ui/PageTutorial";
 import {formatP6Date,formatP6Number} from "@/lib/p6-ui/formatters";
-import {createClient} from "@/lib/supabase/client";
-import {accessRegistryResultState,AccessRegistryReadError,readAccessRegistryPage} from "@/lib/pilotage/accessRegistryRead";
+import {useAuth} from "@/lib/AuthContext";
+import {accessRegistryResultState,AccessRegistryReadError,requestAccessRegistry} from "@/lib/pilotage/accessRegistryRead";
 import {getPlatformAccessCopy,platformAccessExpiry,platformAccessState} from "./platformAccessEditorCopy";
 
-const supabase = createClient();
 const workspaceDefaults={access_view:"pilotage",access_state:"",access_search:""};
 const accessStates=["active","scheduled","suspended","expired","archived","unknown"] as const;
 
-async function loadAccess(organizationId: string, canReadResources: boolean, delegated: boolean) {
-  const query=supabase.from("platform_access_grants")
-    .select("id,employee_id,external_name,external_email,module_key,submodule_keys,permission_matrix,access_level,can_export,can_share,status,starts_at,ends_at,archived_at,effect,justification",{count:"exact"})
-    .eq("organization_id",organizationId);
-  if(delegated)query.eq("module_key","pilotage").contains("submodule_keys",["accès & partage"]);
-  const result=await query.order("created_at",{ascending:false}).order("id").limit(1000);
-  const {rows,complete}=readAccessRegistryPage(result);
-  const employeeIds=[...new Set(rows.flatMap(row=>row.employee_id?[row.employee_id]:[]))];
-  const identities:Record<string,{name:string|null;email:string|null}>={};
-  if(canReadResources){
-    for(let offset=0;offset<employeeIds.length;offset+=100){
-      const {data}=await supabase.from("hr_employee_overview").select("id,full_name,professional_email")
-        .eq("organization_id",organizationId).in("id",employeeIds.slice(offset,offset+100));
-      for(const employee of data??[]){
-        if(employee.id) identities[employee.id]={name:employee.full_name,email:employee.professional_email};
-      }
-    }
-  }
-  return {rows,complete,identities};
-}
-
-type Grant=Awaited<ReturnType<typeof loadAccess>>["rows"][number];
+type Grant=Awaited<ReturnType<typeof requestAccessRegistry>>["rows"][number];
 
 function knownLabel(labels:Record<string,string>,value:string,fallback:string) {
   return Object.hasOwn(labels,value) ? labels[value] : fallback;
@@ -55,16 +33,19 @@ export default function PlatformAccessPage({params,delegated=false}:{params:Prom
   const language=useP6SelectorLanguage();
   const locale=language==="EN"?"en":"fr";
   const copy=getPlatformAccessCopy(language);
-  const {active,canAdmin,allowedModules}=useP6Tenant();
+  const {active,canAdmin}=useP6Tenant();
   const organizationId=active&&(active.id===orgId||active.slug===orgId)?active.id:null;
-  const canReadResources=!delegated&&allowedModules.includes("resources");
-  const query=useQuery({queryKey:["platform-access-history",organizationId,canReadResources,delegated],queryFn:()=>loadAccess(organizationId!,canReadResources,delegated),enabled:Boolean(organizationId),retry:false,gcTime:0});
+  const {rawUser}=useAuth();
+  const query=useQuery({queryKey:["platform-access-history",rawUser?.id,organizationId,delegated],
+    queryFn:({signal})=>requestAccessRegistry(orgId,organizationId!,signal),
+    enabled:Boolean(rawUser?.id&&organizationId),retry:false,gcTime:0,
+    refetchOnWindowFocus:"always",refetchOnReconnect:"always"});
   const [workspace,setWorkspace]=useWorkspaceQuery(workspaceDefaults);
   const [selected,setSelected]=useState<string|null>(null);
-  const [now]=useState(()=>Date.now());
+  const now=query.dataUpdatedAt;
   const view=workspace.access_view==="analyses"||workspace.access_view==="alerts"?workspace.access_view:"pilotage";
   const stateFilter=workspace.access_state==="soon"?"soon":accessStates.find(state=>state===workspace.access_state);
-  const data=query.isSuccess?query.data:undefined;
+  const data=query.isSuccess&&!query.isFetching?query.data:undefined;
   const rows=data?.rows??[];
   const failure=query.error instanceof AccessRegistryReadError ? query.error.reason : "source";
   const errorTitle=failure==="permission"?copy.states.permission:failure==="session"?copy.states.session:copy.states.error;
@@ -104,7 +85,7 @@ export default function PlatformAccessPage({params,delegated=false}:{params:Prom
     {key:"end",label:copy.register.ends,value:row=>row.ends_at,displayValue:endDate},
   ];
 
-  const adminHref=organizationId&&canAdmin&&!delegated?"/"+encodeURIComponent(orgId)+"/admin/utilisateurs":null;
+  const adminHref=organizationId&&canAdmin&&data?.delegated===false?"/"+encodeURIComponent(orgId)+"/admin/utilisateurs":null;
   const help=<PageTutorial compact title={copy.page.title} description={copy.help.description}
     objectives={[copy.register.history]} steps={[]} analyses={[{title:copy.views.analyses,description:copy.help.analysis}]} recommendations={[]}/>;
   return <P6PageShell composition={{

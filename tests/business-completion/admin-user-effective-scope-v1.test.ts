@@ -104,9 +104,10 @@ test('Admin read projection includes the canonical validity fields and keeps ten
  assert.match(source,/canonical_access_grants"\)\.select\("id,organization_id,user_id,scope_id,effect,starts_at,ends_at,revoked_at"\)/);
  assert.match(source,/grantsQuery=grantsQuery\.eq\("organization_id",context\.activeTenantId!\)/);
  assert.match(source,/\.eq\("module_key","projects"\)\.eq\("permission_key","READ"\)\.eq\("scope_key","project"\)/);
- assert.match(source,/\.eq\("organization_id",tenant\)\.in\("user_id",accountIds\)/);
- assert.match(source,/visibleRules\.some\(rule=>rule\.organization_id!==tenant \|\| !accounts\.has\(rule\.user_id\)\)/);
- assert.match(source,/rules:rules\.error\?null:visibleRules\.slice\(0,maxRules\)/);
+ assert.match(source,/db\.rpc\("p6_admin_access_sources" as never, \{p_tenant:tenant,p_recipients:accountIds\}/);
+ assert.match(source,/payload\.rules\.some\(rule=>rule\?\.organization_id!==tenant \|\| !accounts\.has\(rule\.user_id\)\)/);
+ assert.match(source,/rules:null,rolePermissions:null,truncated:false/);
+ assert.match(source,/rules:payload\.rules\.slice\(0,maxRules\)/);
 });
 
 test('User details expose current, scheduled, expired and revoked scope states without replacing action-time authorization',()=>{

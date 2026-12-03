@@ -1,3 +1,4 @@
+import {ADMIN_ACCESS_DELEGATION_ACTIONS,isAdminAccessDelegationAction,validAdminAccessDelegationPayload} from "./adminAccessDelegation.ts";
 import type { AdminContext } from "./adminContext";
 import { validAuditReason } from "../p6-ui/reason.ts";
 export const ADMIN_COMMANDS=[
@@ -5,6 +6,7 @@ export const ADMIN_COMMANDS=[
  "modify_profile","set_membership_modules","create_project_grant","revoke_project_grant",
  "create_invitation","cancel_invitation","attach_resource","detach_resource",
  "create_privacy_request","cancel_privacy_request","create_audit_delegation","revoke_audit_delegation",
+ ...ADMIN_ACCESS_DELEGATION_ACTIONS,
 ] as const;
 export type AdminCommand=(typeof ADMIN_COMMANDS)[number];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,6 +28,8 @@ export function parseAdminCommand(context:AdminContext,input:unknown) {
   create_invitation:["email","first_name","last_name","role","module_keys"],cancel_invitation:[],
   attach_resource:["user_id","expected_email","confirmed"],detach_resource:["user_id","confirmed"],
   create_privacy_request:["request_type"],cancel_privacy_request:[],create_audit_delegation:["ends_at"],revoke_audit_delegation:[],
+  create_access_delegation:["module_key","permission_key","scope_key","scope_id","starts_at","ends_at"],
+  extend_access_delegation:["ends_at"],revoke_access_delegation:[],
  };
  if(Object.keys(patch).some(key=>!keys[action].includes(key)))throw new Error("VALIDATION_ERROR");
  if(action === "set_membership_role" && !["admin","manager","member"].includes(String(patch.role)))throw new Error("ROLE_DENIED");
@@ -38,6 +42,11 @@ export function parseAdminCommand(context:AdminContext,input:unknown) {
  if(action === "attach_resource" && (typeof patch.expected_email!=="string" || !/^\S+@\S+\.\S+$/.test(patch.expected_email)))throw new Error("VALIDATION_ERROR");
  if(action === "create_privacy_request" && !["export","rectification","erasure","anonymization"].includes(String(patch.request_type)))throw new Error("VALIDATION_ERROR");
 
+ if(isAdminAccessDelegationAction(action)){
+  if(context.scope!=="tenant" || context.authoritySource==="platform_superadmin")throw new Error("ROLE_DENIED");
+  if(body.reason.trim().length<8 || !validAdminAccessDelegationPayload(action,patch))throw new Error("VALIDATION_ERROR");
+  return {action,targetId:body.targetId.toLowerCase(),tenantId,reason:body.reason.trim(),payload:patch};
+ }
  if(action === "create_audit_delegation" || action === "revoke_audit_delegation"){
   if(context.scope!=="tenant" || context.authoritySource==="platform_superadmin")throw new Error("ROLE_DENIED");
   if(body.reason.trim().length<8 || (patch.ends_at!==undefined && patch.ends_at!==null &&

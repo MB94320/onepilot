@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { getAdminContext } from "./context";
 import { AdminDenied, type AdminScope } from "@/lib/admin/adminContext";
 import { parseAdminCommand } from "@/lib/admin/adminCommand";
+import { isAdminAccessDelegationAction } from "@/lib/admin/adminAccessDelegation";
+import { manageAdminAccess } from "./accessDelegation";
 import { createClient } from "@/lib/supabase/server";
 import { accountSubscriptionReceipt } from "@/lib/subscription/accountSubscriptionConfirmation";
 const headers={"Cache-Control":"private, no-store"};
@@ -77,6 +79,18 @@ export async function handleAdminCommand(request:Request,scope:AdminScope,refere
    const context=await getAdminContext(scope,reference);
    const command=parseAdminCommand(context,JSON.parse(text));
 
+   if(isAdminAccessDelegationAction(command.action)){
+    if(!context.accessDelegationOptions)return failure("ADMIN_CUTOVER_REQUIRED",503);
+    const db=await createClient();
+    const result=await manageAdminAccess(db,command.action,command.tenantId,command.targetId,command.reason,command.payload,context.accessDelegationOptions);
+    if(result.rpcError){
+     if(result.rpcError.code==="PGRST202")return failure("ADMIN_CUTOVER_REQUIRED",503);
+     const code=Object.keys(errors).find(key=>result.rpcError.message.includes(key))??"FORBIDDEN";
+     return failure(code,code==="VALIDATION_ERROR"?400:code==="CONFLICT"?409:code==="NOT_FOUND"?404:403);
+    }
+    if(!result.receipt)return failure(result.error,result.error==="MUTATION_VERIFICATION_PENDING"?409:403);
+    return NextResponse.json({ok:true,verified:true,action:command.action,tenantId:command.tenantId,targetId:command.targetId,result:result.receipt},{headers});
+   }
    if(command.action==="create_audit_delegation" || command.action==="revoke_audit_delegation"){
     if(context.canManageAuditDelegations!==true)return failure("ADMIN_CUTOVER_REQUIRED",503);
     const db=await createClient();

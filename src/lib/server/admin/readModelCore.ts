@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { createClient } from "../../supabase/server";
 import type { AdminContext, AdminSection } from "../../admin/adminContext";
-import type { AdminUserAccessSources, AdminUserExplicitRule } from "../../admin/adminUserAccessScope";
+import type { AdminUserAccessSources, AdminUserExplicitRule, AdminUserRolePermission } from "../../admin/adminUserAccessScope";
 import type { CommercialCatalogue } from "../../subscription/commercial";
 import preparedCatalogue from "../../subscription/prepared-catalogue.json" with {type:"json"};
 
@@ -101,24 +101,26 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
   if(section==="users" && context.scope==="tenant" && accountRows.length>0){
    const tenant=context.activeTenantId!;
    const accountIds=accountRows.map(row=>row.id);
-   const maxRules=250;
-   const [rules,rolePermissions]=await Promise.all([
-    db.from("canonical_access_grants")
-     .select("id,organization_id,user_id,module_key,permission_key,scope_key,scope_id,effect,starts_at,ends_at,revoked_at")
-     .eq("organization_id",tenant).in("user_id",accountIds)
-     .order("created_at",{ascending:false}).order("id").limit(maxRules+1),
-    db.from("canonical_role_permissions").select("role_key,module_key,permission_key")
-     .order("role_key").order("module_key").order("permission_key"),
-   ]);
-   type ExplicitRuleRow=Omit<AdminUserExplicitRule,'effect'> & {effect:string};
-   const visibleRules=(rules.data??[]) as ExplicitRuleRow[];
-   const accounts=new Set(accountIds);
-   if(visibleRules.some(rule=>rule.organization_id!==tenant || !accounts.has(rule.user_id)))throw new Error("TENANT_DENIED");
-   tenantUserAccess={
-    rules:rules.error?null:visibleRules.slice(0,maxRules).filter((rule):rule is AdminUserExplicitRule=>rule.effect==="allow"||rule.effect==="deny"),
-    rolePermissions:rolePermissions.error?null:rolePermissions.data??[],
-    truncated:visibleRules.length>maxRules,
-   };
+   const result=await db.rpc("p6_admin_access_sources" as never, {p_tenant:tenant,p_recipients:accountIds} as never);
+   const payload=result.data as unknown as {
+    organization_id?:string;
+    rules?:AdminUserExplicitRule[];
+    role_permissions?:AdminUserRolePermission[];
+   }|null;
+   if(result.error) {
+    tenantUserAccess={rules:null,rolePermissions:null,truncated:false};
+   } else {
+    const accounts=new Set(accountIds);
+    if(payload?.organization_id!==tenant || !Array.isArray(payload.rules) || !Array.isArray(payload.role_permissions)
+      || payload.rules.some(rule=>rule?.organization_id!==tenant || !accounts.has(rule.user_id)))throw new Error("TENANT_DENIED");
+    const maxRules=250;
+    const maxPermissions=1000;
+    tenantUserAccess={
+     rules:payload.rules.slice(0,maxRules),
+     rolePermissions:payload.role_permissions.slice(0,maxPermissions),
+     truncated:payload.rules.length>maxRules || payload.role_permissions.length>maxPermissions,
+    };
+   }
   }
   let auditDelegations: AdminProductOptions['auditDelegations'];
   if(context.scope==="tenant" && context.canManageAuditDelegations && accountRows.length>0){

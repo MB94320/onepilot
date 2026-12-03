@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {businessNavigationRouteVisible, PILOTAGE_ACCESS_REGISTRY_PATH, visibleBusinessNavigation} from '../../src/lib/business/navigation.ts';
 import {getPlatformAccessCopy,platformAccessExpiry,platformAccessState} from '../../src/components/access/platformAccessEditorCopy.ts';
 
-import {AccessRegistryReadError, accessRegistryResultState, readAccessRegistryPage} from '../../src/lib/pilotage/accessRegistryRead.ts';
+import {AccessRegistryReadError, accessRegistryResultState, readAccessRegistryPage, requestAccessRegistry} from '../../src/lib/pilotage/accessRegistryRead.ts';
 
 test('historical access states distinguish archived, scheduled, suspended and expired grants',()=>{
   const now=Date.parse('2026-11-13T12:00:00Z');
@@ -30,26 +30,32 @@ test('historical access route mounts a bilingual register and preserves the audi
   assert.deepEqual(Object.keys(en.register),Object.keys(fr.register));
   const route=readFileSync('src/app/[orgId]/(protected)/(pilotage-access-registry)/pilotage/acces-partage/page.tsx','utf8');
   const page=readFileSync('src/components/access/PlatformAccessPage.tsx','utf8');
+  const model=readFileSync('src/lib/server/authorization/readPilotageAccessRegistry.ts','utf8');
+  const api=readFileSync('src/app/api/organizations/[orgId]/pilotage/access-registry/route.ts','utf8');
   assert.match(route,/<PlatformAccessPage params=\{params\}/);
   const guard=readFileSync('src/lib/server/authorization/pilotageRegistryAccess.ts','utf8');
   assert.match(route,/pilotageRegistryAccess\(\{/);
   assert.match(guard,/requireOrganizationAccess\(\{ orgId: organizationId, \.\.\.PILOT_ROUTE_POLICIES\.accessRegistry/);
   assert.match(route,/<P6ModuleDenied orgId=\{orgId\} reason=/);
   assert.doesNotMatch(route,/select-organization/);
-  assert.match(page,/organizationId&&canAdmin&&!delegated\?.*\/admin\/utilisateurs/);
+  assert.match(page,/organizationId&&canAdmin&&data\?\.delegated===false\?.*\/admin\/utilisateurs/);
   assert.match(guard,/p6_pilotage_access_registry_delegated/);
   assert.match(guard,/assurance\.data\.currentLevel !== "aal2"/);
   assert.match(guard,/delegated\.error \|\| typeof delegated\.data !== "boolean"/);
   assert.match(route,/<PlatformAccessPage params=\{params\} delegated/);
-  assert.match(page,/\.eq\("module_key","pilotage"\)\.contains\("submodule_keys",\["accès & partage"\]\)/);
-  assert.match(page,/\.eq\("organization_id",organizationId\)/);
-  assert.match(page,/if\(canReadResources\)\{[\s\S]*?\.eq\("organization_id",organizationId\)\.in\("id",employeeIds\.slice/);
+  assert.match(model,/\.eq\("module_key","pilotage"\)\.contains\("submodule_keys",\["accès & partage"\]\)/);
+  assert.match(model,/\.eq\("organization_id",organizationId\)/);
+  assert.match(model,/if \(!delegated && context\.allowedModules\.includes\("resources"\)\) \{[\s\S]*?\.eq\("organization_id",organizationId\)\.in\("id",employeeIds\.slice/);
   assert.match(page,/canCopy=\{false\} canExport=\{false\}/);
   assert.ok(page.includes('query.isError?<P6EmptyState title={errorTitle}'));
   assert.ok(page.includes('!data?<P6Loading'));
   assert.ok(page.includes('scope:view==="pilotage"&&data&&rows.length>0&&'));
   assert.match(page,/access_view:"pilotage",access_state:"soon",access_search:""/);
-  assert.doesNotMatch(page,/\.(insert|update|delete|upsert)\(|formOpen|useMutation/);
+  assert.doesNotMatch(page,/\.(insert|update|delete|upsert)\(|formOpen|useMutation|platform_access_grants/);
+  assert.match(page,/queryKey:\["platform-access-history",rawUser\?\.id,organizationId,delegated\]/);
+  assert.match(model,/await getUiContext\(orgId\)/);
+  assert.ok(model.indexOf('await pilotageRegistryAccess(')<model.indexOf('db.from("platform_access_grants")'));
+  assert.match(api,/"Cache-Control": "private, no-store", Vary: "Cookie"/);
 });
 
 test('delegated navigation opens only Accès & partage without parent READ',()=>{
@@ -102,4 +108,30 @@ test('data-source permission and session failures cannot become an empty registe
     const copy=getPlatformAccessCopy(language);
     assert.equal(new Set([copy.register.empty,copy.states.error,copy.states.permission,copy.states.filtered,copy.states.incomplete]).size,5);
   }
+});
+
+test('registry revalidation distinguishes access withdrawal, missing session and unavailable source from an authorized empty result',async()=>{
+  const tenant='00000000-0000-4000-8000-000000000001';
+  const empty={organizationId:tenant,rows:[],complete:true,identities:{},delegated:true};
+  const signal=new AbortController().signal;
+  const read=(status:number,result:unknown)=>requestAccessRegistry('orion-freelance',tenant,signal,async(input,init)=>{
+    assert.equal(input,'/api/organizations/orion-freelance/pilotage/access-registry');
+    assert.equal(init?.cache,'no-store');
+    assert.equal(init?.credentials,'same-origin');
+    assert.equal(init?.signal,signal);
+    return Response.json(result,{status});
+  });
+  assert.deepEqual(await read(200,empty),empty);
+  for(const [status,reason] of [[401,'session'],[403,'permission'],[503,'source']] as const){
+    await assert.rejects(read(status,empty),(error:unknown)=>error instanceof AccessRegistryReadError&&error.reason===reason);
+  }
+  await assert.rejects(read(200,{...empty,organizationId:'foreign-tenant'}),
+    (error:unknown)=>error instanceof AccessRegistryReadError&&error.reason==='source');
+});
+test('delegated navigation is also discoverable in Home and removed from recent visits after withdrawal',()=>{
+  const home=readFileSync('src/components/p6/P6HomeWorkspace.tsx','utf8');
+  const history=readFileSync('src/components/p6/P6NavigationHistory.tsx','utf8');
+  assert.match(home,/visibleBusinessNavigation\(tenant.allowedModules,tenant.canAccessPilotageRegistry\)/);
+  assert.match(history,/businessNavigationRouteVisible\(relative,entry.module,tenant.allowedModules,tenant.canAccessPilotageRegistry\)/);
+  assert.match(history,/businessNavigationRouteVisible\(path,entry.module,tenant.allowedModules,tenant.canAccessPilotageRegistry\)/);
 });

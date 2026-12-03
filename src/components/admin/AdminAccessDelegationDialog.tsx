@@ -1,0 +1,176 @@
+"use client";
+
+import {useEffect,useRef,useState} from "react";
+import {P6CoverageNotice,P6Modal} from "@/components/p6/P6Primitives";
+import {P6ReasonField} from "@/components/p6/P6ReasonField";
+import {goldenInputClassName} from "@/components/golden/GoldenPage";
+import {domainLabel} from "@/lib/p6-ui/domainLabels";
+import {validAuditReason} from "@/lib/p6-ui/reason";
+import {formatP6DateTime} from "@/lib/p6-ui/formatters";
+import {
+ adminAccessDelegationRule,sameDelegationOption,validAdminAccessDelegationPayload,
+ type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminAccessDelegationRule,
+} from "@/lib/admin/adminAccessDelegation";
+
+type Input={action:AdminAccessDelegationAction;targetId:string;tenantId:string;reason:string;payload:Record<string,unknown>};
+type Project={id:string;organization_id:string;name:string};
+
+const fr={
+ title:"Gérer les délégations",recipient:"Compte",operation:"Action",create:"Attribuer",extend:"Prolonger",revoke:"Révoquer",
+ module:"Module",permission:"Permission",scope:"Périmètre",project:"Projet",rule:"Délégation",start:"Début (facultatif)",end:"Échéance",
+ noEnd:"Sans échéance",select:"Sélectionner",current:"Échéance actuelle",unavailable:"Les délégations autorisées ne sont pas disponibles.",
+ retry:"Fermez la fenêtre puis réessayez depuis la fiche utilisateur.",localDates:"Les dates saisies utilisent le fuseau horaire de votre navigateur.",
+ loading:"Lecture des délégations…",noOptions:"Aucune attribution disponible pour ce compte.",
+ empty:"Aucune délégation gérée pour ce compte.",delegations:"Délégations gérées",
+ introduction:"Les choix proviennent du catalogue délégable. Les droits effectifs sont vérifiés par le serveur pour chaque action.",
+ error:"La délégation n’a pas pu être confirmée. Actualisez le registre avant toute nouvelle tentative.",
+ validation:"Vérifiez la période et le périmètre saisis.",denied:"Votre session ou votre périmètre ne permettent pas cette action.",
+};
+const en:typeof fr={
+ title:"Manage delegations",recipient:"Account",operation:"Action",create:"Grant",extend:"Extend",revoke:"Revoke",
+ module:"Module",permission:"Permission",scope:"Scope",project:"Project",rule:"Delegation",start:"Start (optional)",end:"Expiry",
+ noEnd:"No expiry",select:"Select",current:"Current expiry",unavailable:"Authorized delegations are unavailable.",
+ retry:"Close this window and retry from the user record.",localDates:"Entered dates use your browser time zone.",
+ loading:"Loading delegations…",noOptions:"No assignment is available for this account.",
+ empty:"No managed delegations for this account.",delegations:"Managed delegations",
+ introduction:"Choices come from the delegable catalogue. The server verifies effective permissions on every action.",
+ error:"The delegation could not be verified. Refresh the register before trying again.",
+ validation:"Check the selected validity window and scope.",denied:"Your session or scope does not allow this action.",
+};
+export const adminAccessDelegationCopy={FR:fr,EN:en};
+const optionKey=(item:AdminAccessDelegationOption)=>[item.module_key,item.permission_key,item.scope_key].join("|");
+function instant(value:string){
+ if(!value)return null;
+ const parsed=new Date(value);
+ return Number.isFinite(parsed.getTime())?parsed.toISOString():null;
+}
+
+export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientId,recipient,options,projects,canCreate,language,onClose,onSubmit}:{
+ tenantId:string;tenantReference:string;recipientId:string;recipient:string;options:readonly AdminAccessDelegationOption[];
+ projects:readonly Project[];canCreate:boolean;language:"FR"|"EN";onClose:()=>void;onSubmit:(input:Input)=>Promise<void>;
+}){
+ const copy=adminAccessDelegationCopy[language];
+ const locale=language==="EN"?"en":"fr";
+ const [rows,setRows]=useState<AdminAccessDelegationRule[]|null>(null);
+ const [openedAt]=useState(()=>Date.now());
+ const [readFailed,setReadFailed]=useState(false);
+ const [operation,setOperation]=useState<"create"|"extend"|"revoke">("create");
+ const [moduleKey,setModuleKey]=useState("");
+ const [optionSelection,setOptionSelection]=useState("");
+ const [projectId,setProjectId]=useState("");
+ const [grantId,setGrantId]=useState("");
+ const [startsAt,setStartsAt]=useState("");
+ const [endsAt,setEndsAt]=useState("");
+ const [reason,setReason]=useState("");
+ const [saving,setSaving]=useState(false);
+ const submitted=useRef(false);
+ const [error,setError]=useState("");
+ useEffect(()=>{
+  const controller=new AbortController();
+  const url="/api/organizations/"+encodeURIComponent(tenantReference)+"/admin/delegations?recipient="+encodeURIComponent(recipientId);
+  async function load(){
+   try{
+    const response=await fetch(url,{signal:controller.signal,cache:"no-store"});
+    const payload=await response.json() as {organization_id?:string;user_id?:string;rules?:unknown[]};
+    if(!response.ok||payload.organization_id!==tenantId||payload.user_id!==recipientId||!Array.isArray(payload.rules))throw Error();
+    const loaded=payload.rules.map(value=>adminAccessDelegationRule(value,tenantId));
+    if(loaded.some(rule=>rule===null||rule.user_id!==recipientId||rule.revoked_at!==null))throw Error();
+    if(!controller.signal.aborted)setRows(loaded.filter(rule=>rule!==null));
+   }catch{
+    if(!controller.signal.aborted)setReadFailed(true);
+   }
+  }
+  void load();
+  return ()=>controller.abort();
+ },[recipientId,tenantId,tenantReference]);
+
+ const eligibleProjects=projects.filter(project=>project.organization_id===tenantId);
+ const selectableOptions=canCreate&&eligibleProjects.length?options.filter(option=>option.scope_key==="project"):[];
+ const moduleKeys=[...new Set(selectableOptions.map(option=>option.module_key))];
+ const moduleOptions=selectableOptions.filter(option=>option.module_key===moduleKey);
+ const selected=moduleOptions.find(option=>optionKey(option)===optionSelection);
+ const extendable=rows?.filter(rule=>rule.ends_at!==null&&Date.parse(rule.ends_at)>openedAt&&options.some(option=>sameDelegationOption(option,rule)))??[];
+ const availableRules=operation==="extend"?extendable:rows??[];
+ const selectedRule=availableRules.find(rule=>rule.id===grantId);
+ const start=instant(startsAt);
+ const end=instant(endsAt);
+ const action:AdminAccessDelegationAction=operation==="extend"?"extend_access_delegation"
+  :operation==="revoke"?"revoke_access_delegation":"create_access_delegation";
+ const patch:Record<string,unknown>=operation==="create"
+  ?{...selected,scope_id:projectId,starts_at:start,ends_at:end}:operation==="extend"?{ends_at:end}:{};
+ const valid=rows!==null&&!saving&&validAuditReason(reason)&&reason.trim().length>=8&&validAdminAccessDelegationPayload(action,patch)&&
+  (operation==="create"?Boolean(selected&&eligibleProjects.some(project=>project.id===projectId)&&(!startsAt||(start&&Date.parse(start)>=openedAt))&&(!endsAt||(end&&Date.parse(end)>openedAt)))
+   :Boolean(selectedRule&&(operation==="revoke"||(end&&Date.parse(end)>Date.parse(selectedRule.ends_at??"")))));
+ const date=(value:string)=>formatP6DateTime(value,{locale,timeZone:"UTC"});
+ const ruleTitle=(rule:AdminAccessDelegationRule)=>[
+  domainLabel(rule.module_key,locale),rule.permission_key,rule.scope_key,
+  eligibleProjects.find(project=>project.id===rule.scope_id)?.name??rule.scope_id,
+ ].join(" · ");
+
+ async function submit(){
+  if(!valid||submitted.current)return;
+  submitted.current=true;setSaving(true);setError("");
+  try{
+   await onSubmit({action,targetId:operation==="create"?recipientId:grantId,tenantId,reason,payload:patch});
+  }catch(cause){
+   const code=cause&&typeof cause==="object"&&"code" in cause?cause.code:null;
+   setError(code==="VALIDATION_ERROR"?copy.validation:code==="ROLE_DENIED"||code==="MFA_REQUIRED"?copy.denied:copy.error);
+  }finally{submitted.current=false;setSaving(false);}
+ }
+
+ return <P6Modal title={copy.title} open onClose={onClose} loading={saving} destructive={operation==="revoke"} onConfirm={valid?submit:undefined}>
+  <p className="text-sm font-semibold">{copy.recipient} · {recipient}</p>
+  <p className="text-sm">{copy.introduction}</p>
+  {readFailed?<P6CoverageNotice title={copy.unavailable} tone="warning">{copy.retry}</P6CoverageNotice>:rows===null
+   ?<p role="status" className="text-sm">{copy.loading}</p>:<>
+   <section aria-label={copy.delegations} className="space-y-1">
+    <h3 className="text-sm font-semibold">{copy.delegations}</h3>
+    {rows.length===0?<p className="text-xs">{copy.empty}</p>:<ul className="space-y-1 break-words text-xs">
+     {rows.map(rule=><li key={rule.id}>{ruleTitle(rule)} · {date(rule.starts_at)} — {rule.ends_at?date(rule.ends_at):copy.noEnd}</li>)}
+    </ul>}
+   </section>
+   {Boolean(selectableOptions.length||rows.length)&&<label className="grid gap-1 text-sm">
+    {copy.operation}<select value={operation} disabled={saving} className={goldenInputClassName}
+     onChange={event=>{const value=event.target.value;if(value==="create"||value==="extend"||value==="revoke"){setOperation(value);setGrantId("");setEndsAt("");setError("");}}}>
+     <option value="create" disabled={!selectableOptions.length}>{copy.create}</option>
+     {extendable.length>0&&<option value="extend">{copy.extend}</option>}
+     {rows.length>0&&<option value="revoke">{copy.revoke}</option>}
+    </select>
+   </label>}
+   {operation==="create"&&(selectableOptions.length>0?<div className="grid gap-3 sm:grid-cols-2">
+    <label className="grid gap-1 text-sm">{copy.module}<select className={goldenInputClassName} value={moduleKey} disabled={saving}
+     onChange={event=>{setModuleKey(event.target.value);setOptionSelection("");setProjectId("");}}>
+     <option value="">{copy.select}</option>
+     {moduleKeys.map(key=><option key={key} value={key}>{domainLabel(key,locale)}</option>)}
+    </select></label>
+    <label className="grid gap-1 text-sm">{copy.permission} / {copy.scope}
+     <select className={goldenInputClassName} value={optionSelection} disabled={!moduleKey||saving}
+      onChange={event=>{setOptionSelection(event.target.value);setProjectId("");}}>
+      <option value="">{copy.select}</option>
+      {moduleOptions.map(option=><option key={optionKey(option)} value={optionKey(option)}>{option.permission_key} · {copy.project}</option>)}
+     </select>
+    </label>
+    <label className="grid gap-1 text-sm sm:col-span-2">{copy.project}
+     <select className={goldenInputClassName} value={projectId} disabled={!selected||saving} onChange={event=>setProjectId(event.target.value)}>
+      <option value="">{copy.select}</option>
+      {eligibleProjects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}
+     </select>
+    </label>
+    <label className="grid gap-1 text-sm">{copy.start}<input className={goldenInputClassName} type="datetime-local" value={startsAt} disabled={saving} onChange={event=>setStartsAt(event.target.value)}/></label>
+    <label className="grid gap-1 text-sm">{copy.end} · {copy.noEnd}<input className={goldenInputClassName} type="datetime-local" value={endsAt} disabled={saving} onChange={event=>setEndsAt(event.target.value)}/></label>
+   </div>:<p className="text-sm">{copy.noOptions}</p>)}
+   {operation!=="create"&&<label className="grid gap-1 text-sm">{copy.rule}
+    <select className={goldenInputClassName} value={grantId} disabled={saving} onChange={event=>setGrantId(event.target.value)}>
+     <option value="">{copy.select}</option>{availableRules.map(rule=><option key={rule.id} value={rule.id}>{ruleTitle(rule)}</option>)}
+    </select>
+   </label>}
+   {operation==="extend"&&<label className="grid gap-1 text-sm">{copy.end}
+    {selectedRule?.ends_at&&<span className="text-xs">{copy.current} · {date(selectedRule.ends_at)}</span>}
+    <input className={goldenInputClassName} type="datetime-local" value={endsAt} disabled={!selectedRule||saving} onChange={event=>setEndsAt(event.target.value)}/>
+   </label>}
+   {(operation==="extend"||(operation==="create"&&selectableOptions.length>0))&&<p className="text-xs">{copy.localDates}</p>}
+   {Boolean(selectableOptions.length||rows.length)&&<P6ReasonField value={reason} onChange={setReason} disabled={saving}/>}
+   {error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+  </>}
+ </P6Modal>;
+}

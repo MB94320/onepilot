@@ -60,8 +60,8 @@ export async function getUiContext(reference?: string) {
     return decision.data === true ? module : null;
   })) : [];
   const allowedModules=decisions.filter((module): module is string => module !== null);
-  let canAdmin=isFounder;
-  if(!isFounder&&active&&member&&adminRole(member.role)&&activeAdminMembership(member)){
+  let canAdmin=isFounder&&!active;
+  if(active&&member&&adminRole(member.role)&&activeAdminMembership(member)){
     const decision=await db.rpc("p6one_authorize" as never,{p_organization_id:active.id,p_module_key:"admin",p_permission_key:"ADMIN"} as never);
     if (decision.error || typeof decision.data !== 'boolean') throw new UiContextUnavailable('admin-authorization');
     canAdmin=decision.data===true;

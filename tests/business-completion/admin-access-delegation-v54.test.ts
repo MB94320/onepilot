@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import test from "node:test";
+import ts from "typescript";
+import * as contract from "../../src/lib/admin/adminAccessDelegation.ts";
+import {parseAdminCommand} from "../../src/lib/admin/adminCommand.ts";
+import type * as server from "../../src/lib/server/admin/accessDelegation.ts";
+import type {AdminContext} from "../../src/lib/admin/adminContext.ts";
+
+const tenant="a1111111-1111-4111-8111-111111111111";
+const other="a2222222-2222-4222-8222-222222222222";
+const user="a3333333-3333-4333-8333-333333333333";
+const grant="a4444444-4444-4444-8444-444444444444";
+const project="a5555555-5555-4555-8555-555555555555";
+const option={module_key:"finance",permission_key:"READ",scope_key:"project"};
+const start="2026-12-03T08:00:00Z";
+const end="2026-12-04T08:00:00Z";
+const reason="Délégation de recette synthétique";
+const record={...option,id:grant,scope_id:project,organization_id:tenant,user_id:user,starts_at:start,ends_at:end,revoked_at:null};
+const context:AdminContext={
+ scope:"tenant",activeTenantId:tenant,tenantReference:"asteria",tenantName:"Asteria",
+ actorId:other,actorPlatformRole:null,actorTenantMembership:null,authoritySource:"tenant_admin",
+ permissions:["READ","ADMIN"],entitlements:[],entitlementPlanVersionId:null,
+};
+
+const compiled=ts.transpileModule(readFileSync("src/lib/server/admin/accessDelegation.ts","utf8"),{
+ compilerOptions:{module:ts.ModuleKind.CommonJS},
+}).outputText;
+const port={} as typeof server;
+new Function("require","exports",compiled)((name:string)=>{
+ if(name==="server-only")return {};
+ if(name==="@/lib/admin/adminAccessDelegation")return contract;
+ throw Error("Unexpected dependency");
+},port);
+
+function fixture({rpc=record as unknown,read={...record,effect:"allow"} as unknown,managed=[grant],rows=[{...record,effect:"allow"}] as unknown[]}={}){
+ const calls:Array<{name:string;args:Record<string,unknown>}>=[];
+ const db={
+  rpc:async(name:string,args:Record<string,unknown>)=>{
+   calls.push({name,args});
+   if(name==="p6_admin_access_delegation_managed")return {data:{organization_id:tenant,user_id:user,grant_ids:managed,rows},error:null};
+   if(name==="p6_admin_access_delegation_read")return {data:read,error:null};
+   assert.equal(name,"p6_admin_access_delegation");
+   return {data:rpc,error:null};
+  },
+  from:()=>{throw Error("Direct RLS reads are unavailable");},
+ } as unknown as Parameters<typeof server.manageAdminAccess>[0];
+ return {db,calls};
+}
+
+test("delegation capability is bound to the tenant and preserves the empty authorized catalogue",()=>{
+ assert.deepEqual(contract.adminAccessDelegationOptions({organization_id:tenant,options:[]},tenant),[]);
+ assert.deepEqual(contract.adminAccessDelegationOptions({organization_id:tenant,options:[option]},tenant),[option]);
+ assert.equal(contract.adminAccessDelegationOptions({organization_id:other,options:[option]},tenant),null);
+ assert.equal(contract.adminAccessDelegationOptions({organization_id:tenant,options:[option,option]},tenant),null);
+});
+
+test("generic delegation validations isolate action fields, tenant and reason",()=>{
+ const input={action:"create_access_delegation",tenantId:tenant,targetId:user,reason,payload:{...option,scope_id:project,starts_at:start,ends_at:end}};
+ assert.equal(parseAdminCommand(context,input).targetId,user);
+ assert.throws(()=>parseAdminCommand({...context,scope:"platform"},input),/ROLE_DENIED/);
+ assert.throws(()=>parseAdminCommand(context,{...input,tenantId:other}),/TENANT_DENIED/);
+ for(const payload of [{...input.payload,role:"admin"},{...input.payload,ends_at:"tomorrow"},{...input.payload,ends_at:start}]){
+  assert.throws(()=>parseAdminCommand(context,{...input,payload}),/VALIDATION_ERROR/);
+ }
+ assert.throws(()=>parseAdminCommand(context,{...input,action:"extend_access_delegation"}),/VALIDATION_ERROR/);
+ assert.throws(()=>parseAdminCommand(context,{...input,action:"revoke_access_delegation"}),/VALIDATION_ERROR/);
+});
+
+test("create checks live authority options and verifies the exact persisted recipient and rule",async()=>{
+ const testDb=fixture();
+ const patch={...option,scope_id:project,starts_at:start,ends_at:end};
+ assert.deepEqual(await port.manageAdminAccess(testDb.db,"create_access_delegation",tenant,user,reason,patch,[]),{error:"ROLE_DENIED"});
+ assert.deepEqual(testDb.calls,[]);
+ assert.deepEqual(await port.manageAdminAccess(testDb.db,"create_access_delegation",tenant,user,reason,patch,[option]),{receipt:record});
+ assert.equal(testDb.calls[0].name,"p6_admin_access_delegation");
+ assert.equal(testDb.calls[0].args.p_target,user);
+ assert.deepEqual(testDb.calls[1],{name:"p6_admin_access_delegation_read",args:{p_tenant:tenant,p_grant:grant}});
+});
+
+test("extend and revoke verify the exact original grant and second read",async()=>{
+ const extended={...record,ends_at:"2026-12-05T08:00:00Z"};
+ const revoked={...record,revoked_at:"2026-12-03T11:00:00Z"};
+ for(const [action,expected,patch] of [
+  ["extend_access_delegation",extended,{ends_at:extended.ends_at}],
+  ["revoke_access_delegation",revoked,{}],
+ ] as const){
+  const confirmed=fixture({rpc:expected,read:{...expected,effect:"allow"}});
+  assert.deepEqual(await port.manageAdminAccess(confirmed.db,action,tenant,grant,reason,patch,[option]),{receipt:expected});
+  const mismatch=fixture({rpc:expected,read:{...expected,organization_id:other,effect:"allow"}});
+  assert.deepEqual(await port.manageAdminAccess(mismatch.db,action,tenant,grant,reason,patch,[option]),{error:"MUTATION_VERIFICATION_PENDING"});
+ }
+});
+
+test("managed reads refuse missing rows, foreign recipients and non-allow grants",async()=>{
+ const eligible=fixture();
+ assert.deepEqual(await port.readManagedAdminAccess(eligible.db,tenant,user),{ok:true,rules:[record]});
+ assert.deepEqual(eligible.calls,[{name:"p6_admin_access_delegation_managed",args:{p_tenant:tenant,p_recipient:user}}]);
+ assert.deepEqual(await port.readManagedAdminAccess(fixture({managed:[],rows:[]}).db,tenant,user),{ok:true,rules:[]});
+ for(const rows of [[],[{...record,user_id:other,effect:"allow"}],[{...record,effect:"deny"}]]){
+  assert.deepEqual(await port.readManagedAdminAccess(fixture({rows}).db,tenant,user),{ok:false,status:503});
+ }
+});
+
+test("the user action and tenant route fail closed and keep existing lifecycle guards",()=>{
+ const contextSource=readFileSync("src/lib/server/admin/context.ts","utf8");
+ const handler=readFileSync("src/lib/server/admin/commandHandler.ts","utf8");
+ const view=readFileSync("src/components/admin/AdminProductActions.tsx","utf8");
+ assert.match(contextSource,/mayReadDelegationOptions.*ROLE_SIMULATION_COOKIE/);
+ assert.match(handler,/if\(!context.accessDelegationOptions\)return failure\("ADMIN_CUTOVER_REQUIRED",503\)/);
+ assert.match(handler,/context.membershipLifecycleActions.some/);
+ assert.match(view,/context.scope==="tenant"[\s\S]*?Array.isArray\(context.accessDelegationOptions\)/);
+});

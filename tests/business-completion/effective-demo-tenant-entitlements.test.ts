@@ -49,3 +49,11 @@ test("tenant membership by itself gives no module, and a platform allow does not
   assert.ok(!context.includes("P6ONE_DEMO_EFFECTIVE_ENTITLEMENTS"));
   assert.ok(!context.includes("p6one_demo_founder_tenant_context"));
 });
+
+test("the shell does not infer a tenant administration capability from the platform role", () => {
+  const context = readFileSync("src/lib/server/auth/uiContext.ts","utf8");
+  assert.match(context,/let canAdmin=isFounder&&!active;/);
+  assert.match(context,/if\(active&&member&&adminRole\(member\.role\)&&activeAdminMembership\(member\)\)/);
+  assert.match(context,/p_organization_id:active\.id,p_module_key:"admin",p_permission_key:"ADMIN"/);
+  assert.match(context,/canAdmin=decision\.data===true/);
+});
