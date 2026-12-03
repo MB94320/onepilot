@@ -43,3 +43,30 @@ export function manualLicenceTargets(result: { data: unknown; error: { code?: st
   }
   return { state: result.data.length ? "available" : "restricted", ids: result.data };
 }
+export type ManualLicenceAction = "extend" | "suspend" | "reactivate" | "revoke";
+
+export function manualLicenceLifecycleIds(result: { data: unknown; error: unknown }): string[] {
+  return !result.error && Array.isArray(result.data) &&
+    result.data.every((id: unknown): id is string => typeof id === "string")
+    ? result.data : [];
+}
+
+export function manualLicenceActions(
+  row: { id: string; status: string; ends_at: string | null },
+  verifiedIds: readonly string[],
+  now = Date.now(),
+): ManualLicenceAction[] {
+  const end = Date.parse(row.ends_at ?? "");
+  if (!verifiedIds.includes(row.id) || !Number.isFinite(end) ||
+      !["active", "trialing", "suspended"].includes(row.status)) return [];
+  if (end <= now) return ["revoke"];
+  return row.status === "suspended" ? ["reactivate", "revoke"] : ["extend", "suspend", "revoke"];
+}
+
+export function manualLicenceExtension(date: string, previousEnd: string | null) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const end = Date.parse(date);
+  if (!Number.isFinite(end) || !(end > Date.parse(previousEnd ?? ""))) return null;
+  const iso = new Date(end).toISOString();
+  return iso.slice(0, 10) === date ? iso : null;
+}

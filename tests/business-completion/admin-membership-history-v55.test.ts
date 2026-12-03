@@ -1,7 +1,7 @@
 import {strict as assert} from "node:assert";
 import {readFileSync} from "node:fs";
 import {test} from "node:test";
-import {membershipHistoryLimit,parseMembershipHistory} from "../../src/lib/admin/adminMembershipHistory.ts";
+import {membershipHistoryLimit,parseMembershipHistory,parseMembershipHistoryCursor} from "../../src/lib/admin/adminMembershipHistory.ts";
 
 const organizationId="20000000-0000-4000-8000-000000000001";
 const userId="20000000-0000-4000-8000-000000000002";
@@ -36,4 +36,15 @@ test("history endpoint verifies tenant membership and limits audit scope before 
  assert.match(source,/db\.rpc\("p6_admin_membership_history" as never,\{p_tenant:tenant,p_target:userId\}/);
  assert.match(source,/receipt\?\.organization_id!==tenant\|\|receipt\.user_id!==userId/);
  assert.doesNotMatch(source,/service_role|createAdminClient|from\("canonical_audit_events"/);
+});
+
+test("history pagination preserves exact bigint keys and timestamp microseconds",()=>{
+ const id="9223372036854775807";
+ const at="2026-12-03T11:24:00.000123Z";
+ assert.deepEqual(parseMembershipHistoryCursor(id,at),{id,occurredAt:at});
+ assert.equal(parseMembershipHistoryCursor("9223372036854775808",at),null);
+ assert.equal(parseMembershipHistoryCursor(id,"2026-12-03"),null);
+ assert.equal(parseMembershipHistory([{...event,id:Number.MAX_SAFE_INTEGER+1}],organizationId,userId),null);
+ assert.equal(parseMembershipHistory([{...event,id:12}],organizationId,userId)?.rows[0].id,"12");
+ assert.equal(parseMembershipHistory([{...event,id}],organizationId,userId)?.rows[0].id,id);
 });

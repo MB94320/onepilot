@@ -1,12 +1,14 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
+import Link from "next/link";
 import {P6CoverageNotice,P6Modal} from "@/components/p6/P6Primitives";
 import {P6ReasonField} from "@/components/p6/P6ReasonField";
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import {domainLabel} from "@/lib/p6-ui/domainLabels";
 import {validAuditReason} from "@/lib/p6-ui/reason";
 import {formatP6DateTime} from "@/lib/p6-ui/formatters";
+import {delegatedWbsPath} from "@/lib/projects/planningWorkspaceNavigation";
 import {
  adminAccessDelegationRule,isAdminProjectDelegationOption,sameDelegationOption,validAdminAccessDelegationPayload,
  type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminAccessDelegationRule,
@@ -21,7 +23,7 @@ const fr={
  noEnd:"Sans échéance",select:"Sélectionner",current:"Échéance actuelle",unavailable:"Les délégations autorisées ne sont pas disponibles.",
  retry:"Fermez la fenêtre puis réessayez depuis la fiche utilisateur.",localDates:"Les dates saisies utilisent le fuseau horaire de votre navigateur.",
  loading:"Lecture des délégations…",noOptions:"Aucune attribution disponible pour ce compte.",
- empty:"Aucune délégation gérée pour ce compte.",delegations:"Délégations gérées",
+ empty:"Aucune délégation gérée pour ce compte.",delegations:"Délégations gérées",wbsLink:"Lien WBS du bénéficiaire",
  introduction:"Les choix proviennent du catalogue délégable. Les droits effectifs sont vérifiés par le serveur pour chaque action.",
  error:"La délégation n’a pas pu être confirmée. Actualisez le registre avant toute nouvelle tentative.",
  validation:"Vérifiez la période et le périmètre saisis.",denied:"Votre session ou votre périmètre ne permettent pas cette action.",
@@ -32,7 +34,7 @@ const en:typeof fr={
  noEnd:"No expiry",select:"Select",current:"Current expiry",unavailable:"Authorized delegations are unavailable.",
  retry:"Close this window and retry from the user record.",localDates:"Entered dates use your browser time zone.",
  loading:"Loading delegations…",noOptions:"No assignment is available for this account.",
- empty:"No managed delegations for this account.",delegations:"Managed delegations",
+ empty:"No managed delegations for this account.",delegations:"Managed delegations",wbsLink:"Recipient WBS link",
  introduction:"Choices come from the delegable catalogue. The server verifies effective permissions on every action.",
  error:"The delegation could not be verified. Refresh the register before trying again.",
  validation:"Check the selected validity window and scope.",denied:"Your session or scope does not allow this action.",
@@ -127,7 +129,14 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
    <section aria-label={copy.delegations} className="space-y-1">
     <h3 className="text-sm font-semibold">{copy.delegations}</h3>
     {rows.length===0?<p className="text-xs">{copy.empty}</p>:<ul className="space-y-1 break-words text-xs">
-     {rows.map(rule=><li key={rule.id}>{ruleTitle(rule)} · {date(rule.starts_at)} — {rule.ends_at?date(rule.ends_at):copy.noEnd}</li>)}
+     {rows.map(rule=>{
+      const active=Date.parse(rule.starts_at)<=openedAt&&(rule.ends_at===null||Date.parse(rule.ends_at)>openedAt);
+      const href=active&&isAdminProjectDelegationOption(rule)&&rule.scope_key==="projects.planning"
+       ?delegatedWbsPath(tenantReference,rule.scope_id):null;
+      return <li key={rule.id}>{ruleTitle(rule)} · {date(rule.starts_at)} — {rule.ends_at?date(rule.ends_at):copy.noEnd}
+       {href&&<> · <Link href={href} prefetch={false} className="font-semibold underline">{copy.wbsLink}</Link></>}
+      </li>;
+     })}
     </ul>}
    </section>
    {Boolean(selectableOptions.length||rows.length)&&<label className="grid gap-1 text-sm">

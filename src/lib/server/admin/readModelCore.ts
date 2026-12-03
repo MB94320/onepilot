@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { createClient } from "../../supabase/server";
 import type { AdminContext, AdminSection } from "../../admin/adminContext";
 import { parseAdminPlatformFeatureCatalogue,type AdminPlatformFeature } from "../../admin/adminPlatformFeatureCatalogue.ts";
+import { parseAdminPlatformAuditPage } from "../../admin/adminPlatformAudit.ts";
 import { adminInvitationOpenWindow } from "../../admin/adminInvitationGovernance.ts";
 import type { AdminUserAccessSources, AdminUserExplicitRule, AdminUserRolePermission } from "../../admin/adminUserAccessScope";
 import type { CommercialCatalogue } from "../../subscription/commercial";
@@ -81,6 +82,25 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
  const orgs=organizations.data ?? [];
  if(context.scope === "tenant" && orgs.some(o=>o.id !== context.activeTenantId))throw new Error("TENANT_DENIED");
  const names=new Map(orgs.map(o=>[o.id,o.name]));
+ const resolveAuditActors=async<T extends AdminRow>(rows:T[])=>{
+  const actors=[...new Set(rows.map(row=>String(row.actor_user_id??"")))].filter(Boolean);
+  if(!actors.length)return rows;
+  const profiles=await db.from("profiles").select("id,full_name").in("id",actors);
+  const labels=new Map((profiles.data??[]).map(profile=>[profile.id,profile.full_name]));
+  return rows.map(row=>({...row,actor_name:labels.get(String(row.actor_user_id))??"Identité de l’acteur non disponible"}));
+ };
+ if(section==="audit"&&context.scope==="platform"){
+  const offset=page*pageSize;
+  const unavailable={...base,rows:[] as AdminRow[],unavailable:"Le journal d’audit plateforme ne peut pas être chargé. Actualisez ou contactez votre administrateur."};
+  if(!Number.isSafeInteger(offset)||offset<0||offset>100000)return unavailable;
+  const result=await db.rpc("p6_admin_platform_audit" as never,{p_offset:offset} as never);
+  const audit=result.error?null:parseAdminPlatformAuditPage(result.data,offset,pageSize);
+  if(!audit)return unavailable;
+  const rows=await resolveAuditActors(audit.rows.map(row=>({
+   ...row,organization:row.organization_id?names.get(row.organization_id)??"Non disponible":"P6ONE",
+  })));
+  return {...base,rows,total:audit.total,limited:audit.total>pageSize};
+ }
  const productOptions=async (accountsSeed?:AdminRow[]):Promise<AdminProductOptions>=>{
   let projectsQuery=db.from("project_projects").select("id,organization_id,name").order("name");
   let grantsQuery=db.from("canonical_access_grants").select("id,organization_id,user_id,scope_id,effect,starts_at,ends_at,revoked_at").eq("module_key","projects").eq("permission_key","READ").eq("scope_key","project");
@@ -191,16 +211,7 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
    return {...projected,id:String(row.id ?? row.user_id ?? row.organization_id),organization:names.get(String(row.organization_id ?? (source.table === "organizations" ? row.id : ""))) ?? context.tenantName ?? "Non disponible",...(plan ? {plan_name:plan.name,plan_code:plan.code,recommended:plan.featured,quote_only:plan.quote_only} : {}),...(version ? {plan_version:version.version,currency:version.currency,price_monthly:version.price_monthly,price_annual:version.price_annual,included_seats:version.included_seats,trial_days:version.trial_days,benefits:version.benefits,entitlements:version.entitlements,quotas:version.quotas} : {}),...(source.table === "admin_user_invitations" ? {invitation_window:invitationWindow,delivery_state:row.revoked_at ? "CANCELLED" : row.sent_at ? "SENT" : invitationWindow==="open" ? "READY_TO_SEND" : "UNAVAILABLE"} : {})};
   });
   assertTenantProjection(context,rows);
-  if(source.table === "canonical_audit_events"){
-   // Global identity labels only for actors from the already-scoped audit page.
-   // No caller-supplied identity list, broad profile scan, or N+1 query.
-   const actors=[...new Set(rows.map(row=>String(row.actor_user_id ?? "")))].filter(Boolean);
-   if(actors.length){
-    const profiles=await db.from("profiles").select("id,full_name").in("id",actors);
-    const names=new Map((profiles.data ?? []).map(profile=>[profile.id,profile.full_name]));
-    rows=rows.map(row=>({...row,actor_name:names.get(String(row.actor_user_id)) ?? "Identité de l’acteur non disponible"}));
-   }
-  }
+  if(source.table === "canonical_audit_events")rows=await resolveAuditActors(rows);
   return {...base,rows,total:result.count ?? rows.length,limited:(result.count ?? 0)>pageSize};
  };
  if(["overview","analytics"].includes(section)){

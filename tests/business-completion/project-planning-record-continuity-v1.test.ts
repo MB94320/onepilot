@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {delegatedWbsRequest,projectRecordSelectionQuery,readPlanningWorkspace,readProjectRecordSelection,timelineMilestoneMatches,timelineProjectMatches,timelineProjectSearchText} from '../../src/lib/projects/planningWorkspaceNavigation.ts';
+import {delegatedWbsPath,delegatedWbsRequest,projectRecordSelectionQuery,readPlanningWorkspace,readProjectRecordSelection,timelineMilestoneMatches,timelineProjectMatches,timelineProjectSearchText} from '../../src/lib/projects/planningWorkspaceNavigation.ts';
 
 test('a planning record drawer survives F5 without dropping view, project or filters',()=>{
  const initial=new URLSearchParams('view=critical&projectId=project-1&status=active&q=jalon&foreign=kept');
@@ -117,4 +117,18 @@ test('delegated Planning opens only WBS for one UUID and leaves normal tabs unch
  assert.match(route,/if\(request.kind==="invalid"\)return <DelegatedProjectWbs result=\{\{status:"denied"\}\}/);
  assert.match(page,/project_projects!project_tasks_project_id_fkey!inner\(id\)/);
  assert.match(page,/project_projects!project_dependencies_project_id_fkey!inner\(id\)/);
+});
+
+test('a confirmed delegation can link to the authenticated WBS route without granting authority',()=>{
+ const projectId='50000000-0000-4000-8000-000000000075';
+ const path=delegatedWbsPath('nexa-demo',projectId);
+ assert.ok(path);
+ const url=new URL(path,'https://p6one.example');
+ assert.equal(url.pathname,'/nexa-demo/projects/gantt');
+ assert.deepEqual(delegatedWbsRequest(Object.fromEntries(url.searchParams)),{kind:'delegated',projectId});
+ assert.equal(delegatedWbsPath('../asteria',projectId),null);
+ assert.equal(delegatedWbsPath('nexa-demo','project-1'),null);
+ const dialog=readFileSync('src/components/admin/AdminAccessDelegationDialog.tsx','utf8');
+ assert.match(dialog,/active&&isAdminProjectDelegationOption\(rule\)&&rule\.scope_key==="projects\.planning"/);
+ assert.match(dialog,/<Link href=\{href\} prefetch=\{false\}/);
 });

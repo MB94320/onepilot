@@ -516,7 +516,7 @@ Les identifiants A-01 à A-09 du Lot A désignent déjà les exigences IA. Les e
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | ADM-01 | Founder complet sur tenants autorisés (A1) | P0 | Résolveur canonique actif | 20261203042519 active | QA, écritures BL ASTERIA et lecture registres trois tenants | PARTIAL | Preuves V5.2. Qualifier les autres actions et domaines, avec isolation X-01. |
 | ADM-02 | Super Admin, organisations, comptes, statuts et rattachements (A2) | P0 | Administration plateforme accessible | Acquis | Consultation seulement attestée par V5.2 | PARTIAL | Qualifier les commandes et protections des comptes critiques. |
-| ADM-03 | Configuration, catalogue, audits et intégrations plateforme (A2) | P1 | Projection catalogue serveur intégrée | 20261203092528 active | Recette de gestion à faire | NOT TESTED | Qualifier le catalogue QA puis les opérations non commerciales et audit. |
+| ADM-03 | Configuration, catalogue, audits et intégrations plateforme (A2) | P1 | Catalogue et paramètres en lecture. Audit borné intégré au code. | 20261203092528 active. Candidat Audit en revue. | Chrome Founder : catalogue persistant après actualisation. | PARTIAL | Recetter Audit après GO, compléter les commandes de configuration et la gestion des intégrations. |
 | ADM-04 | Création, invitation et rattachement tenant (A3) | P0 | Préparation et annulation raccordées. Rattachement de compte existant actif | 20261203082936 et 20261203100142 actives | Qualification PostgreSQL, recette QA ouverte | PARTIAL | Qualification sous acteur réel, création Auth et envoi contrôlé hors périmètre du GO ciblé. |
 | ADM-05 | Suspension, réactivation, prolongation, révocation, archivage tenant (A3) | P0 | Suspension, réactivation et lecture d’historique actives | 20261202214815 et 20261203100153 actives | Lecture ciblée et RLS vérifiées | PARTIAL | Recette de persistance et droits recalculés, cycle étendu et pagination selon besoin. |
 | ADM-06 | Rôle principal, navigation et audit (A4) | P0 | Commande active et intégrée | 20261203042709 active | UI visible, parcours positif à qualifier | PARTIAL | Modifier un acteur synthétique autorisé puis vérifier et restaurer. |
@@ -618,3 +618,16 @@ Matrice du chantier A après activation. 23 applicables, 0 PASS, 20 PARTIAL, 0 B
 - **ADM-18** — Contrôle de capacité actif via 20261203100158. Contrôle sous verrou, empreinte des trois abonnements inchangée. SHA-256 f47995ff2f9b91c9a0694eae3d8972b30ad5e02d5ee9994a20eece217b0f90ea.
 
 Les trois RPC sont restreintes aux utilisateurs authentifiés et conservent leurs contrôles internes. Recettes positives du build lRExfCqvee-wsaPVMWKTj à poursuivre. Le domaine p6one-qa.test ne se résout pas dans le profil Chrome général. Un profil de recette Playwright avec routage local explicite a vérifié l’origine TLS et le manifeste, puis atteint la connexion pour la prise en main utilisateur.
+
+### V5.6 — Recette Founder et intégration groupée
+
+- **ADM-03** — Catalogue plateforme et surfaces de configuration qualifié sur Chrome Founder, QA lRExfCqvee-wsaPVMWKTj. Lecture d’une fonctionnalité disponible après F5, paramètres en lecture et intégrations explicitement indisponibles. Projection Audit et commandes de configuration/intégrations à recetter.
+- **ADM-05** — Historique bigint et pagination qualifié sur PostgreSQL 17.6 isolé / tests Administration. Deux pages, curseurs exacts, refus intertenant et rollback sans données perdues. GO SQL ciblé et recette persistante ouvert.
+- **ADM-18** — Cycle de vie de licence manuelle qualifié sur PostgreSQL 17.6 isolé / tests Administration. Prolongation, suspension, réactivation, révocation, expiration et garde capacité. GO SQL ciblé puis opérations sous Founder QA.
+- **ADM-20** — Missions directeur, chef, contributeur, externe qualifié sur PostgreSQL 17.6 isolé / tests Administration. Périmètres distincts, refus d’approbation et d’autoélévation, retraite à échéance. Recette des acteurs authentifiés et GO WBS ouverts.
+
+Chrome QA natif a vérifié la page Utilisateurs et accès ASTERIA en session Founder et les commandes disponibles sur le compte de recette writer. Le premier harnais Playwright avec routage local a réussi la lecture Catalogue après actualisation. Les ouvertures des trois routes tenant du harnais ne sont pas des preuves d’accès. Le changement de rôle réversible est en attente de confirmation d’action.
+
+23 exigences applicables. 0 PASS, 21 PARTIAL, 0 BLOCKED, 0 FAIL, 2 NOT TESTED. ADM-03 passe à PARTIAL sur preuve authentifiée. ADM-18 et ADM-20 ont des sous-preuves PostgreSQL ; leurs recettes métier sur QA restent NOT TESTED.
+
+Chrome natif confirme six entrées visibles dans chacun des registres Utilisateurs et accès d’ORION, NEXA et ASTERIA sous Founder. La navigation native du profil QA est utilisable avec la résolution privée. Cette vérification couvre la lecture des registres.

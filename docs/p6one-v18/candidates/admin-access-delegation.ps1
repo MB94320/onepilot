@@ -1,4 +1,4 @@
-param([switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity)
+param([switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -6,7 +6,8 @@ $stage=Join-Path ([IO.Path]::GetTempPath()) ('p6-admin-delegation-'+[guid]::NewG
 $container='p6one-admin-delegation-'+[guid]::NewGuid().ToString('N')
 $utf=[System.Text.UTF8Encoding]::new($false)
 $started=$false
-$LicenceWindow=$LicenceWindow -or $LicenceCapacity
+$LicenceCapacity=$LicenceCapacity -or $LicenceLifecycle
+$LicenceWindow=$LicenceWindow -or $LicenceCapacity -or $Multirole
 try {
   New-Item -ItemType Directory -Path $stage | Out-Null
   $fixture=[IO.File]::ReadAllText((Join-Path $root 'founder-v51-canonical-authority.test.pg.sql'))
@@ -46,6 +47,10 @@ try {
       'admin-licence-manual-assignment.test.pg.sql','admin-licence-manual-capacity.sql',
       'admin-licence-manual-capacity-rollback.sql','admin-licence-manual-capacity.test.pg.sql')
   }
+  if($LicenceLifecycle){
+    $sqlFiles+=@('admin-licence-manual-lifecycle.sql','admin-licence-manual-lifecycle-rollback.sql',
+      'admin-licence-manual-lifecycle.test.pg.sql')
+  }
   if($PlanningSubmodule){
     $sqlFiles+=@('admin-planning-project-delegation.sql','admin-planning-project-delegation-rollback.sql',
       'admin-planning-project-delegation.test.pg.sql')
@@ -54,6 +59,7 @@ try {
     $sqlFiles+=@('admin-planning-project-delegation.sql','admin-planning-read-context.sql','admin-planning-read-context-rollback.sql',
       'admin-planning-read-context.test.pg.sql') | Where-Object { $_ -notin $sqlFiles }
   }
+  if($Multirole){$sqlFiles+=@('admin-adm20-multirole.test.pg.sql')}
   foreach($file in $sqlFiles){
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
   }
@@ -67,6 +73,14 @@ try {
     if(!$roleSql.Contains($licenseAnchor)){throw 'Missing active ADM-07 beneficiary anchor'}
     [IO.File]::WriteAllText($roleFixture,$roleSql.Replace($licenseAnchor,
       ('\ir admin-licence-subscription-window-adm07.test.pg.sql' + [char]10 + $licenseAnchor)),$utf)
+  }
+  if($Multirole){
+    $windowFixture=Join-Path $stage 'admin-licence-subscription-window-adm07.test.pg.sql'
+    $windowSql=[IO.File]::ReadAllText($windowFixture)
+    $windowAnchor='\ir admin-licence-subscription-window-rollback.sql'
+    if(!$windowSql.Contains($windowAnchor)){throw 'Missing active licence window for ADM-20'}
+    [IO.File]::WriteAllText($windowFixture,$windowSql.Replace($windowAnchor,
+      ('\ir admin-adm20-multirole.test.pg.sql' + [char]10 + $windowAnchor)),$utf)
   }
   if($LicenceCapacity){
     $repo=[IO.Path]::GetFullPath((Join-Path $root '../../..'))
@@ -94,6 +108,14 @@ SET fixture.session = '30000000-0000-4000-8000-000000000057';
     if(!$windowSql.Contains($windowAnchor)){throw 'Missing active licence window anchor'}
     [IO.File]::WriteAllText($windowFixture,$windowSql.Replace($windowAnchor,
       ($manualChain + [char]10 + $windowAnchor)),$utf)
+  }
+  if($LicenceLifecycle){
+    $capacityFixture=Join-Path $stage 'admin-licence-manual-capacity.test.pg.sql'
+    $capacitySql=[IO.File]::ReadAllText($capacityFixture)
+    $capacityAnchor='\ir admin-licence-manual-capacity-rollback.sql'
+    if(!$capacitySql.Contains($capacityAnchor)){throw 'Missing active manual capacity anchor'}
+    [IO.File]::WriteAllText($capacityFixture,$capacitySql.Replace($capacityAnchor,
+      ('\ir admin-licence-manual-lifecycle.test.pg.sql' + [char]10 + $capacityAnchor)),$utf)
   }
   $password=[guid]::NewGuid().ToString('N')
   $dockerArgs=@('run','--detach','--network','none','--name',$container,'--label','p6one.fixture=admin-access-delegation',

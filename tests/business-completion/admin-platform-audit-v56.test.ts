@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { parseAdminPlatformAuditPage } from "../../src/lib/admin/adminPlatformAudit.ts";
+import { readAdminModel } from "../../src/lib/server/admin/readModelCore.ts";
+import type { AdminContext } from "../../src/lib/admin/adminContext.ts";
+
+const organizationId="10000000-0000-4000-8000-000000000001";
+const actorId="20000000-0000-4000-8000-000000000003";
+const platform:AdminContext={
+ scope:"platform",activeTenantId:null,tenantReference:null,tenantName:null,actorId,
+ actorPlatformRole:"platform_superadmin",actorTenantMembership:null,authoritySource:"platform_superadmin",
+ permissions:["READ","ADMIN"],entitlements:[],entitlementPlanVersionId:null,
+};
+const event={
+ id:"9007199254740993",actor_user_id:actorId,organization_id:organizationId,target_id:null,
+ action_key:"admin.suspend_membership",target_type:"membership",result:"success",
+ occurred_at:"2026-10-25T10:27:00Z",authority_source:"tenant_admin",
+};
+function fixture(data:unknown,error:unknown=null){
+ const calls:string[]=[];
+ const db={
+  rpc:async(name:string,args:{p_offset:number})=>{
+   calls.push(name+":"+args.p_offset);
+   return {data,error};
+  },
+  from:(name:string)=>{
+   calls.push(name);
+   const builder={
+    select:()=>builder,order:()=>builder,
+    in:(key:string,ids:string[])=>{
+     assert.equal(key,"id");
+     assert.deepEqual(ids,[actorId]);
+     return builder;
+    },
+    then:(resolve:(value:unknown)=>unknown)=>Promise.resolve(resolve({
+     data:name==="organizations"?[{id:organizationId,name:"Synthetic organization"}]:[{id:actorId,full_name:"Synthetic administrator"}],
+     error:null,
+    })),
+   };
+   return builder;
+  },
+ } as unknown as Parameters<typeof readAdminModel>[0];
+ return {db,calls};
+}
+
+test("platform audit validates server page scope and preserves exact bigint detail identifiers",()=>{
+ const page={scope:"platform",total:51,limit:50,offset:50,rows:[{...event,metadata:{secret:"private"},reason:"private"}]};
+ assert.deepEqual(parseAdminPlatformAuditPage(page,50,50),{rows:[event],total:51});
+ assert.equal(parseAdminPlatformAuditPage({...page,scope:"tenant"},50,50),null);
+ assert.equal(parseAdminPlatformAuditPage(page,0,50),null);
+ assert.equal(parseAdminPlatformAuditPage({...page,total:52,rows:[event,event]},50,50),null);
+ assert.equal(parseAdminPlatformAuditPage({...page,rows:[{...event,id:9007199254740992}]},50,50),null);
+ assert.equal(parseAdminPlatformAuditPage({...page,rows:[{...event,action_key:"finance.invoice.read"}]},50,50),null);
+});
+
+test("authorized platform audit returns the second page and joins only the viewed event actor",async()=>{
+ const {db,calls}=fixture({scope:"platform",total:51,limit:50,offset:50,rows:[event]});
+ const result=await readAdminModel(db,platform,"audit",1);
+ assert.equal(result.total,51);
+ assert.equal(result.limited,true);
+ assert.equal(result.page,1);
+ assert.deepEqual(result.rows,[{...event,organization:"Synthetic organization",actor_name:"Synthetic administrator"}]);
+ assert.deepEqual(calls,["organizations","p6_admin_platform_audit:50","profiles"]);
+});
+
+test("platform audit distinguishes denied or missing RPC from a genuinely empty authorized page",async()=>{
+ for(const error of [{code:"PGRST202"},{code:"42501"}]){
+  const {db,calls}=fixture(null,error);
+  const result=await readAdminModel(db,platform,"audit");
+  assert.ok(result.unavailable);
+  assert.deepEqual(result.rows,[]);
+  assert.deepEqual(calls,["organizations","p6_admin_platform_audit:0"]);
+ }
+ const {db}=fixture({scope:"platform",total:0,limit:50,offset:0,rows:[]});
+ const result=await readAdminModel(db,platform,"audit");
+ assert.equal(result.unavailable,null);
+ assert.deepEqual(result.rows,[]);
+});
+
+test("platform settings read the administrative organization identifiers from the authorized source",async()=>{
+ const {db,calls}=fixture(null);
+ const result=await readAdminModel(db,platform,"settings");
+ assert.equal(result.unavailable,null);
+ assert.equal(result.total,1);
+ const row=result.rows[0];
+ assert.ok(row&&"name" in row);
+ assert.equal(row.name,"Synthetic organization");
+ assert.equal(result.rows[0]?.organization_id,organizationId);
+ assert.deepEqual(calls,["organizations"]);
+});
+
+test("integrations do not represent providers as configured or permit tenant read-through",async()=>{
+ const {db,calls}=fixture(null);
+ const result=await readAdminModel(db,platform,"integrations");
+ assert.deepEqual(result.rows,[]);
+ assert.match(result.unavailable??"",/Aucune intégration plateforme configurée dans ce périmètre/);
+ assert.deepEqual(calls,["organizations"]);
+ calls.length=0;
+ const tenant:AdminContext={...platform,scope:"tenant",activeTenantId:organizationId,
+  tenantName:"Synthetic organization",tenantReference:"synthetic",authoritySource:"tenant_admin"};
+ await assert.rejects(readAdminModel(db,tenant,"integrations"),/ROLE_DENIED/);
+ assert.deepEqual(calls,[]);
+});

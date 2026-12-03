@@ -4,6 +4,9 @@ import {
   assignableManualLicenceVersion,
   manualDemoLicenceEnvironment,
   manualLicenceTargets,
+  manualLicenceActions,
+  manualLicenceExtension,
+  manualLicenceLifecycleIds,
   missingSubscriptionCapacity,
   validManualLicence,
 } from "../../src/lib/subscription/manualDemoLicence.ts";
@@ -46,4 +49,22 @@ test("only the hosted DEMO tolerates a known missing historical capacity project
   assert.equal(manualDemoLicenceEnvironment("https://other.supabase.co"), false);
   assert.equal(missingSubscriptionCapacity({ code: "PGRST205", message: "Missing table public.organization_admin_capacity" }), true);
   assert.equal(missingSubscriptionCapacity({ code: "42501", message: "permission denied on organization_admin_capacity" }), false);
+});
+test("the lifecycle menu requires a verified current subscription and respects time and status", () => {
+  const row = { id: "licence-a", status: "trialing", ends_at: "2026-12-04T00:00:00Z" };
+  assert.deepEqual(manualLicenceActions(row, [], now), []);
+  assert.deepEqual(manualLicenceActions(row, ["licence-a"], now), ["extend", "suspend", "revoke"]);
+  assert.deepEqual(manualLicenceActions({ ...row, status: "suspended" }, ["licence-a"], now), ["reactivate", "revoke"]);
+  assert.deepEqual(manualLicenceActions({ ...row, status: "cancelled" }, ["licence-a"], now), []);
+  assert.deepEqual(manualLicenceActions(row, ["licence-a"], Date.parse(row.ends_at)), ["revoke"]);
+  assert.deepEqual(manualLicenceLifecycleIds({ data: ["licence-a"], error: { code: "PGRST202" } }), []);
+  assert.deepEqual(manualLicenceLifecycleIds({ data: ["licence-a", null], error: null }), []);
+  assert.deepEqual(manualLicenceLifecycleIds({ data: ["licence-a"], error: null }), ["licence-a"]);
+});
+
+test("extension requires a valid UTC date after the exact previous deadline", () => {
+  assert.equal(manualLicenceExtension("2026-12-04", "2026-12-04T12:00:00Z"), null);
+  assert.equal(manualLicenceExtension("2026-12-05", "2026-12-04T12:00:00Z"), "2026-12-05T00:00:00.000Z");
+  assert.equal(manualLicenceExtension("2026-02-31", "2026-02-01T00:00:00Z"), null);
+  assert.equal(manualLicenceExtension("2026-12-05", null), null);
 });

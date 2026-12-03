@@ -97,9 +97,9 @@ test("WBS creation requires an exact advertised READ and an individual project",
 
  const persisted={...record,...planning};
  const ready=fixture({rpc:persisted,read:{...persisted,effect:"allow"}});
- assert.deepEqual(await port.manageAdminAccess(ready.db,input.action,tenant,user,reason,patch,[option]),{error:"ROLE_DENIED"});
+ assert.deepEqual(await port.manageAdminAccess(ready.db,"create_access_delegation",tenant,user,reason,patch,[option]),{error:"ROLE_DENIED"});
  assert.equal(ready.calls.length,0);
- assert.deepEqual(await port.manageAdminAccess(ready.db,input.action,tenant,user,reason,patch,[planning]),{receipt:persisted});
+ assert.deepEqual(await port.manageAdminAccess(ready.db,"create_access_delegation",tenant,user,reason,patch,[planning]),{receipt:persisted});
  assert.deepEqual(ready.calls[0].args,{
   p_tenant:tenant,p_action:"create",p_target:user,p_reason:reason,p_module:"projects",
   p_permission:"READ",p_scope:"projects.planning",p_scope_id:project,p_starts_at:start,p_ends_at:end,

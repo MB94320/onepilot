@@ -3,7 +3,7 @@
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, CalendarClock, CreditCard, Plus, Search, ShieldCheck, Tags, Users } from "lucide-react";
+import { Ban, Building2, CalendarClock, CreditCard, Pause, Play, Plus, Search, ShieldCheck, Tags, Users } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import GoldenAccessSelector, {
@@ -32,7 +32,11 @@ import {p6ChartMetric} from '@/lib/p6-ui/chartPresentation';
 import {subscriptionStatePresentation,subscriptionCycleLabel} from '@/lib/subscription/presentation';
 import {P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
-import {assignableManualLicenceVersion,manualDemoLicenceEnvironment,manualLicenceTargets,missingSubscriptionCapacity,validManualLicence} from "@/lib/subscription/manualDemoLicence";
+import {
+  assignableManualLicenceVersion, manualDemoLicenceEnvironment, manualLicenceActions, manualLicenceExtension,
+  manualLicenceLifecycleIds, manualLicenceTargets, missingSubscriptionCapacity, validManualLicence,
+  type ManualLicenceAction,
+} from "@/lib/subscription/manualDemoLicence";
 
 const supabase = createClient();
 const demoLicence = manualDemoLicenceEnvironment(process.env.NEXT_PUBLIC_SUPABASE_URL);
@@ -79,6 +83,13 @@ const emptyPlan = (): PlanDraft => ({
 type AssignmentDraft = {
   organizationId: string; planVersionId: string; cycle: string; status: string; startsAt: string; renewsAt: string; endsAt: string; reason: string;
 };
+type LicenceTransitionDraft = { subscription: SubscriptionView; action: ManualLicenceAction; endsAt: string; reason: string };
+const licenceTransitionCopy = {
+  extend: { fr: "Prolonger", en: "Extend", icon: CalendarClock },
+  suspend: { fr: "Suspendre", en: "Suspend", icon: Pause },
+  reactivate: { fr: "Réactiver", en: "Reactivate", icon: Play },
+  revoke: { fr: "Révoquer", en: "Revoke", icon: Ban },
+} as const;
 type RetentionDraft = { id: string | null; organizationId: string | null; dataCategory: string; legalBasis: string; retentionMonths: string; actionAfterExpiry: string; status: string; reason: string };
 const emptyRetention = (): RetentionDraft => ({ id: null, organizationId: null, dataCategory: "", legalBasis: "", retentionMonths: "12", actionAfterExpiry: "review", status: "draft", reason: "" });
 
@@ -155,6 +166,12 @@ export default function AdminSaasControlPlane({ view }: Readonly<{ view: "subscr
     enabled: demoLicence && view === "subscriptions" && query.data?.founder === true,
     queryFn: async () => manualLicenceTargets(await supabase.rpc("p6_admin_manual_subscription_targets" as never)),
   });
+  const lifecycleTargets = useQuery({
+    queryKey: ["admin-manual-subscription-lifecycle-targets"],
+    enabled: demoLicence && view === "subscriptions" && query.data?.founder === true,
+    queryFn: async () => manualLicenceLifecycleIds(await supabase.rpc("p6_admin_manual_subscription_lifecycle_targets" as never)),
+  });
+  const [licenceTransition, setLicenceTransition] = useState<LicenceTransitionDraft | null>(null);
   const [planDraft, setPlanDraft] = useState<PlanDraft | null>(null);
   const [assignment, setAssignment] = useState<AssignmentDraft | null>(null);
   const [retentionDraft, setRetentionDraft] = useState<RetentionDraft | null>(null);
@@ -295,6 +312,7 @@ export default function AdminSaasControlPlane({ view }: Readonly<{ view: "subscr
     if (result.error) { setFeedback({ tone: "error", message: result.error.message }); return; }
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["admin-saas-control-plane"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin-manual-subscription-lifecycle-targets"] }),
       queryClient.invalidateQueries({ queryKey: ["admin-subscriptions-golden"] }),
       queryClient.invalidateQueries({ queryKey: ["account-access-golden"] }),
     ]);
@@ -302,6 +320,55 @@ export default function AdminSaasControlPlane({ view }: Readonly<{ view: "subscr
       ? (english ? "Manual licence recorded and audited." : "Licence manuelle enregistrée et auditée.")
       : "Abonnement tenant enregistré, capacité synchronisée et auditée." });
     setAssignment(null);
+  };
+  const licenceExtension = licenceTransition ? manualLicenceExtension(licenceTransition.endsAt, licenceTransition.subscription.ends_at) : null;
+  const licenceTransitionValid = Boolean(licenceTransition &&
+    manualLicenceActions(licenceTransition.subscription, lifecycleTargets.data ?? []).includes(licenceTransition.action) &&
+    licenceTransition.reason.trim().length >= 12 && licenceTransition.reason.trim().length <= 500 &&
+    (licenceTransition.action !== "extend" || licenceExtension !== null));
+  const saveLicenceTransition = async () => {
+    if (!licenceTransition || !licenceTransitionValid || pending) return;
+    const { subscription, action, reason } = licenceTransition;
+    setPending(true);
+    setFeedback(null);
+    const refresh = () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["admin-saas-control-plane"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin-manual-subscription-lifecycle-targets"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin-subscriptions-golden"] }),
+      queryClient.invalidateQueries({ queryKey: ["account-access-golden"] }),
+    ]);
+    try {
+      const result = await supabase.rpc("p6_admin_manual_subscription_transition" as never, {
+        p_organization_id: subscription.organization_id,
+        p_expected_subscription_id: subscription.id,
+        p_action: action,
+        p_ends_at: action === "extend" ? licenceExtension : null,
+        p_reason: reason.trim(),
+      } as never);
+      if (result.error) {
+        if (result.error.code === "40001") {
+          await refresh();
+          setFeedback({ tone: "error", message: english ? "The current licence changed. Reopen its actions." : "La licence courante a changé. Rouvrez ses actions." });
+          return;
+        }
+        throw new Error(result.error.message);
+      }
+      const updated = result.data as { subscription_id?: unknown; organization_id?: unknown } | null;
+      if (!updated || typeof updated.subscription_id !== "string" || updated.subscription_id === subscription.id ||
+          updated.organization_id !== subscription.organization_id) {
+        await refresh();
+        setFeedback({ tone: "error", message: english ? "The result could not be verified. Check the current licence." : "Le résultat est incertain. Vérifiez la licence courante." });
+        return;
+      }
+      await refresh();
+      setFeedback({ tone: "success", message: english ? "Licence updated and recorded in the audit log." : "Licence mise à jour et journalisée." });
+      setLicenceTransition(null);
+    } catch (error) {
+      setFeedback({ tone: "error", message: error instanceof Error ? error.message :
+        (english ? "The licence could not be updated." : "La licence n’a pas pu être mise à jour.") });
+    } finally {
+      setPending(false);
+    }
   };
   const editRetention = (policy: RetentionPolicy) => setRetentionDraft({ id: policy.id, organizationId: policy.organization_id, dataCategory: policy.data_category, legalBasis: policy.legal_basis, retentionMonths: String(policy.retention_months), actionAfterExpiry: policy.action_after_expiry, status: policy.status, reason: "" });
   const saveRetention = async () => {
@@ -430,7 +497,14 @@ export default function AdminSaasControlPlane({ view }: Readonly<{ view: "subscr
         if (demoLicence && !assignmentOrganizations.some((organization) => organization.id === row.organization_id)) {
           return <span className="text-xs text-muted-foreground">{english ? "Read-only" : "Consultation"}</span>;
         }
-        return <ActionMenu label={row.organization} onView={demoLicence ? undefined : () => openAssignment(row)} onEdit={() => openAssignment(row)} />;
+        return <ActionMenu label={row.organization} onView={demoLicence ? undefined : () => openAssignment(row)}
+          onEdit={() => openAssignment(row)}
+          extraItems={demoLicence ? manualLicenceActions(row, lifecycleTargets.data ?? []).map((action) => ({
+            icon: licenceTransitionCopy[action].icon,
+            label: licenceTransitionCopy[action][english ? "en" : "fr"],
+            ...(action === "revoke" ? { tone: "rose" as const } : {}),
+            onSelect: () => { setFeedback(null); setLicenceTransition({ subscription: row, action, endsAt: "", reason: "" }); },
+          })) : undefined} />;
       } : undefined} emptyMessage="Aucun abonnement tenant canonique ne correspond aux filtres. Aucune donnée Billing n’est simulée." />
       <p className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300">Facturation non connectée : prix et cycle sont des références de plan ; aucun paiement, facture ou revenu n’est inventé.</p>
     </GoldenBlock></>}
@@ -459,6 +533,35 @@ export default function AdminSaasControlPlane({ view }: Readonly<{ view: "subscr
       </GoldenFormSection>
       <GoldenFormSection title="Fonctionnalités incluses" description="Sélection canonique ; aucun identifiant technique libre."><GoldenAccessSelector value={planDraft.selection} onChange={(selection) => setPlanDraft({ ...planDraft, selection })} /></GoldenFormSection>
       <GoldenFormSection title="Traçabilité" description="La création et chaque nouvelle version sont auditées."><label className="md:col-span-2"><span className="text-xs font-bold">Motif (12 caractères minimum)</span><textarea className={`${goldenInputClassName} mt-1 min-h-20 py-3`} value={planDraft.reason} onChange={(event) => setPlanDraft({ ...planDraft, reason: event.target.value })} /></label></GoldenFormSection>
+    </GoldenDrawer>}
+
+    {licenceTransition && <GoldenDrawer
+      title={licenceTransitionCopy[licenceTransition.action][english ? "en" : "fr"]}
+      subtitle={licenceTransition.subscription.organization}
+      onClose={() => { if (!pending) setLicenceTransition(null); }}
+      footer={<div className="flex justify-end gap-2">
+        <button type="button" className={goldenSecondaryButtonClassName} disabled={pending}
+          onClick={() => setLicenceTransition(null)}>{english ? "Cancel" : "Annuler"}</button>
+        <button type="button" className={goldenPrimaryButtonClassName} disabled={pending || !licenceTransitionValid}
+          onClick={saveLicenceTransition}>{english ? "Confirm" : "Confirmer"}</button>
+      </div>}>
+      {feedback?.tone === "error" && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{feedback.message}</p>}
+      <GoldenFormSection title={english ? "Licence and reason" : "Licence et motif"}
+        description={english ? "This operation creates a version and an audit entry." : "Une version et une trace d’audit sont enregistrées."}>
+        {licenceTransition.action === "extend" && <label>
+          <span className="text-xs font-bold">{english ? "New expiry (00:00 UTC)" : "Nouvelle échéance (00 h UTC)"}</span>
+          <input type="date" className={goldenInputClassName} value={licenceTransition.endsAt}
+            onChange={(event) => setLicenceTransition({ ...licenceTransition, endsAt: event.target.value })} />
+        </label>}
+        <label className="md:col-span-2">
+          <span className="text-xs font-bold">{english ? "Reason (12–500 characters)" : "Motif (12 à 500 caractères)"}</span>
+          <textarea maxLength={500} className={goldenInputClassName} value={licenceTransition.reason}
+            onChange={(event) => setLicenceTransition({ ...licenceTransition, reason: event.target.value })} />
+        </label>
+        {licenceTransition.action === "revoke" && <p className="md:col-span-2 text-sm text-rose-700 dark:text-rose-300">
+          {english ? "Access from this licence ends immediately. This licence cannot be reactivated." : "Les accès issus de cette licence prennent fin immédiatement. Cette licence ne peut pas être réactivée."}
+        </p>}
+      </GoldenFormSection>
     </GoldenDrawer>}
 
     {assignment && <GoldenDrawer title={demoLicence ? (english ? "Assign a DEMO licence" : "Attribuer une licence DEMO") : "Affecter un plan"}
