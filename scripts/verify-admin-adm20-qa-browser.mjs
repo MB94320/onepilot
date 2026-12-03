@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import {signInSynthetic} from "./admin-qa-synthetic-browser.mjs";
+import {assertQaBuild,browserArgs,origin,signInSynthetic} from "./admin-qa-synthetic-browser.mjs";
 import {createRequire} from "node:module";
 import {isAbsolute} from "node:path";
 
-const origin="https://p6one-qa.test:8443";
 const apiOrigin="https://rstazhtzkfftspusooqc.supabase.co";
 const projectCode="PRJ-2026-001";
 const tenants={
@@ -131,7 +130,7 @@ async function observeOwnProject(page,tenant,{reload=false}={}){
  if(reload)await page.reload({waitUntil:"domcontentloaded"});
  else await page.goto(origin+path,{waitUntil:"domcontentloaded"});
  const location=new URL(page.url());
- assert.equal(location.origin,origin,"The project route left private QA.");
+ assert.equal(location.origin,origin,"The project route left the authorized QA origin.");
  assert.equal(location.pathname,path,"The project route unexpectedly redirected.");
  const visible=page.getByRole("heading",{name:/^PRJ-2026-001 · /}).first();
  const blocked=page.getByRole("heading",{name:/^(Accès refusé|Access denied)$/}).first();
@@ -167,15 +166,14 @@ const email=actorEmail(scenario);
 const credential=useVault?await readSyntheticCredential(email):null;
 const browser=await chromium.launch({
  channel:"chrome",headless:useVault,
- args:["--host-resolver-rules=MAP p6one-qa.test 127.0.0.1","--no-proxy-server","--disable-sync"],
+ args:browserArgs,
 });
 try{
  const context=await browser.newContext({viewport:{width:1440,height:940}});
  const page=await context.newPage();
  await page.goto(origin+"/profile",{waitUntil:"domcontentloaded"});
- assert.equal(new URL(page.url()).origin,origin,"Use the established private TLS origin.");
- const manifest=await page.evaluate(async path=>(await fetch(path,{cache:"no-store"})).status,"/_next/static/"+build+"/_buildManifest.js");
- assert.equal(manifest,200,"The private origin is serving a different build.");
+ assert.equal(new URL(page.url()).origin,origin,"Use the established authorized TLS origin.");
+ await assertQaBuild(page,build);
 
  if(credential)await signInSynthetic(page,email,credential);
  else console.log("QA_READY_FOR_LOCAL_SIGN_IN",scenarioKey,email,origin+"/profile");
@@ -185,7 +183,7 @@ try{
  if(verifyInvitationReference){
   await context.grantPermissions(["clipboard-read","clipboard-write"],{origin});
   await page.goto(origin+"/invitation-rattachement",{waitUntil:"domcontentloaded"});
-  if(new URL(page.url()).origin!==origin)throw new Error("The invitation route left private QA.");
+  if(new URL(page.url()).origin!==origin)throw new Error("The invitation route left the authorized QA origin.");
   await page.getByRole("button",{name:/^(Afficher ma référence|Show my reference)$/}).click();
   if(!await page.getByText(credential.userId,{exact:true}).isVisible()){
    await page.getByRole("button",{name:/^(Copier la référence|Copy reference)$/}).waitFor();

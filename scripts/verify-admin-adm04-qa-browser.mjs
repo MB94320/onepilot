@@ -2,9 +2,8 @@ import {randomUUID} from "node:crypto";
 import assert from "node:assert/strict";
 import {createRequire} from "node:module";
 import {isAbsolute} from "node:path";
-import {signInSynthetic} from "./admin-qa-synthetic-browser.mjs";
+import {assertQaBuild,browserArgs,origin,signInSynthetic} from "./admin-qa-synthetic-browser.mjs";
 
-const origin="https://p6one-qa.test:8443";
 const ref="rstazhtzkfftspusooqc";
 const orion="d3600000-0000-4000-8003-000000000000";
 const nexa="d3600000-0000-4000-8002-000000000000";
@@ -66,8 +65,7 @@ async function go(page,path) {
  return response;
 }
 async function confirmBuild(page) {
- const status=await page.evaluate(async path=>(await fetch(path,{cache:"no-store"})).status,"/_next/static/"+build+"/_buildManifest.js");
- assert.equal(status,200,"Le build exact n’est pas servi sur QA.");
+ await assertQaBuild(page,build);
 }
 
 async function ownerPreflight(ownerPage) {
@@ -269,7 +267,7 @@ async function runInvitationCycle(ownerPage,recipientPage,dialog,recipient) {
 
 const browser=await chromium.launch({
  channel:"chrome",headless:true,
- args:["--host-resolver-rules=MAP p6one-qa.test 127.0.0.1","--no-proxy-server","--disable-sync"],
+ args:browserArgs,
 });
 try{
  const ownerPage=await browser.newPage({viewport:{width:1440,height:940}});

@@ -31,6 +31,9 @@ async function api(method, path, body) {
 }
 
 async function verifyPublicRelease(expectedCommit) {
+  const redirect = await fetch('http://demo.p6one.com/login', { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+  assert.ok([301, 308].includes(redirect.status), 'The public ingress must redirect HTTP to HTTPS');
+  assert.equal(redirect.headers.get('location'), 'https://demo.p6one.com/login');
   const request = path => fetch('https://demo.p6one.com' + path, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
   const login = await request('/login');
   assert.equal(login.status, 200);

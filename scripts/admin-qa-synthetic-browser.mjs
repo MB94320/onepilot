@@ -1,6 +1,23 @@
 import {createHmac} from "node:crypto";
 
-const origin="https://p6one-qa.test:8443";
+const privateOrigin="https://p6one-qa.test:8443";
+const publicOrigin="https://demo.p6one.com";
+export const origin=process.env.P6ONE_QA_BROWSER_ORIGIN??privateOrigin;
+if(origin!==privateOrigin&&origin!==publicOrigin)throw new Error("Unapproved P6ONE QA browser origin.");
+export const browserArgs=origin===privateOrigin
+ ? ["--host-resolver-rules=MAP p6one-qa.test 127.0.0.1","--no-proxy-server","--disable-sync"]
+ : ["--disable-sync"];
+
+export async function assertQaBuild(page,expected) {
+ if(origin===publicOrigin){
+  if(!/^[a-f0-9]{40}$/.test(expected))throw new Error("The public recipe requires the full expected Git commit.");
+  const release=await page.evaluate(async ()=>(await fetch("/login",{cache:"no-store",redirect:"error"})).headers.get("x-p6one-release"));
+  if(release!==expected)throw new Error("The public origin is serving a different Git commit.");
+  return;
+ }
+ const status=await page.evaluate(async path=>(await fetch(path,{cache:"no-store"})).status,"/_next/static/"+expected+"/_buildManifest.js");
+ if(status!==200)throw new Error("The private origin is serving a different build.");
+}
 
 function syntheticTotp(secret){
  const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
