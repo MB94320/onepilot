@@ -14,20 +14,23 @@ import {createClient} from '@/lib/supabase/client';
 import type {BillingDraftKind} from '@/lib/finance/billingDraftRead';
 import {
   billingRegisterError, billingRegisterProjectIds, matchesBillingRegisterScope,
-  readBillingRegisterPage, type BillingRegisterDocument,
+  readBillingRegisterPage, readBillingSupervisionPage, type BillingRegisterRow,
 } from '@/lib/finance/billingDocumentRegister';
 
 type Project = {id:string;organization_id:string;code?:string|null;name?:string|null;title?:string|null;client_id?:string|null;client_name?:string|null};
 type Props = {organizationId:string;kind:BillingDraftKind;projects:readonly Project[];projectId?:string;month?:string;year?:string};
+type RegisterView = 'authored' | 'supervision';
 const pageSize = 25;
 const missing = '—';
 
-async function readRegister(organizationId:string, kind:BillingDraftKind, after:string|null, signal:AbortSignal) {
-  const {data,error}=await createClient().rpc('p6one_billing_document_register' as never, {
-    p_tenant:organizationId,p_kind:kind,p_after:after,p_limit:pageSize,
+async function readRegister(organizationId:string, kind:BillingDraftKind, after:string|null, signal:AbortSignal,
+  view:RegisterView, limit=pageSize) {
+  const rpc=view==='supervision'?'p6one_billing_document_supervision_register':'p6one_billing_document_register';
+  const {data,error}=await createClient().rpc(rpc as never, {
+    p_tenant:organizationId,p_kind:kind,p_after:after,p_limit:limit,
   } as never).abortSignal(signal);
   if (error) throw new Error(error.code);
-  return readBillingRegisterPage(data,kind,pageSize,after);
+  return view==='supervision'?readBillingSupervisionPage(data,kind,limit,after):readBillingRegisterPage(data,kind,limit,after);
 }
 
 async function checkOrdinaryRestitution(organizationId:string,kind:BillingDraftKind,after:string|null,expected:{id:string;version:number}[],signal?:AbortSignal) {
@@ -55,19 +58,47 @@ export function FinanceBillingDocumentRegister(props:Props) {
   const tenant=useP6Tenant();
   if (!rawUser?.id||tenant.loading||tenant.switching||tenant.error
     ||tenant.active?.id!==props.organizationId||!tenant.allowedModules.includes('finance')) return null;
-  return <BillingDocumentRegister key={rawUser.id+':'+props.organizationId+':'+props.kind} {...props} actorId={rawUser.id}/>;
+  return <BillingRegisterView key={rawUser.id+':'+props.organizationId+':'+props.kind} {...props} actorId={rawUser.id}/>;
 }
 
-function BillingDocumentRegister({organizationId,kind,projects,projectId,month,year,actorId}:Props&{actorId:string}) {
+function BillingRegisterView(props:Props&{actorId:string}) {
+  const english=useP6SelectorLanguage()==='EN';
+  const [view,setView]=useState<RegisterView>('authored');
+  const supervision=useQuery({
+    queryKey:['finance-billing-supervision-availability',props.actorId,props.organizationId,props.kind],
+    queryFn:async({signal})=>{
+      // Only the capability is cached. The endpoint authorizes the caller before
+      // returning even this bounded page, including when there are no results.
+      await readRegister(props.organizationId,props.kind,null,signal,'supervision',1);
+      return true;
+    },
+    gcTime:0,staleTime:0,retry:false,
+  });
+  const switchVisible=view==='supervision'||supervision.isSuccess&&!supervision.isFetching;
+  return <>
+    {switchVisible&&<div role="group" aria-label={english?'Document scope':'Périmètre des documents'} className="flex flex-wrap gap-2">
+      <P6Button variant={view==='authored'?'primary':'secondary'} aria-pressed={view==='authored'} onClick={()=>setView('authored')}>
+        {english?'My documents':'Mes documents'}
+      </P6Button>
+      <P6Button variant={view==='supervision'?'primary':'secondary'} aria-pressed={view==='supervision'} onClick={()=>setView('supervision')}>
+        {english?'Issued documents · Steering':'Documents émis · COPIL'}
+      </P6Button>
+    </div>}
+    <BillingDocumentRegister key={view} {...props} view={view}/>
+  </>;
+}
+
+function BillingDocumentRegister({organizationId,kind,projects,projectId,month,year,actorId,view}:Props&{actorId:string;view:RegisterView}) {
   const locale=useP6SelectorLanguage()==='EN'?'en':'fr';
   const text=(fr:string,en:string)=>locale==='en'?en:fr;
   const policy=useP6ExportPolicy();
+  const supervision=view==='supervision';
   const [history,setHistory]=useState<(string|null)[]>([null]);
   const [selectedId,setSelectedId]=useState<string|null>(null);
   const after=history.at(-1)??null;
   const query=useQuery({
-    queryKey:['finance-billing-register',actorId,organizationId,kind,after],
-    queryFn:({signal})=>readRegister(organizationId,kind,after,signal),
+    queryKey:['finance-billing-register',actorId,organizationId,kind,view,after],
+    queryFn:({signal})=>readRegister(organizationId,kind,after,signal,view),
     gcTime:0,staleTime:0,retry:false,
   });
   const rows=(query.data?.rows??[]).filter(row=>matchesBillingRegisterScope(row,{projectId,month,year}));
@@ -75,28 +106,38 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
   const ordinary=useQuery({
     queryKey:['finance-billing-ordinary-restitution',actorId,organizationId,kind,after,expected],
     queryFn:({signal})=>checkOrdinaryRestitution(organizationId,kind,after,expected,signal),
-    enabled:expected.length>0,gcTime:0,staleTime:0,retry:false,
+    enabled:!supervision&&expected.length>0,gcTime:0,staleTime:0,retry:false,
   });
   const authorizeOrdinary=async()=>{
     if(await checkOrdinaryRestitution(organizationId,kind,after,expected)!=='allowed') {
       throw Error(text('La restitution est indisponible ou les droits ont changé.','Restitution is unavailable or your permissions have changed.'));
     }
   };
-  const legacy=ordinary.data==='legacy';
-  const tablePolicy=legacy?policy:{allowed:ordinary.data==='allowed',authorize:authorizeOrdinary,
-    copy:{allowed:ordinary.data==='allowed',authorize:authorizeOrdinary}};
-  const title=kind==='bl'?text('Registre des bons de livraison','Delivery note register'):text('Registre des bons de facturation','Billing request register');
+  const currentRestitution=!supervision&&!query.isFetching&&!query.isError&&!ordinary.isFetching&&!ordinary.isError&&rows.length>0;
+  const legacy=currentRestitution&&ordinary.data==='legacy';
+  const allowed=currentRestitution&&ordinary.data==='allowed';
+  const tablePolicy=legacy?policy:{allowed,authorize:authorizeOrdinary,copy:{allowed,authorize:authorizeOrdinary}};
+  const title=supervision
+    ?kind==='bl'?text('BL émis · COPIL','Issued delivery notes · Steering'):text('BdF émis · COPIL','Issued billing requests · Steering')
+    :kind==='bl'?text('Registre des bons de livraison','Delivery note register'):text('Registre des bons de facturation','Billing request register');
   const error=query.error?billingRegisterError(query.error.message):null;
-  if (error==='unavailable'||error==='restricted') return <P6EmptyState title={title} description={error==='unavailable'
-    ?text('La lecture du registre BL/BdF est indisponible sur ce serveur.','The BL/BdF register is unavailable on this server.')
-    :text('La lecture du registre exige un accès Finance habilité et une session AAL2.','Reading this register requires authorised Finance access and an AAL2 session.')}/>;
+  if (error==='unavailable'||error==='restricted') {
+    const message=supervision
+      ?error==='unavailable'
+        ?text('Le registre COPIL est indisponible sur ce serveur.','The steering register is unavailable on this server.')
+        :text('Le registre COPIL exige une session AAL2 et des droits Finance sur les documents émis.','The steering register requires an AAL2 session and Finance access to the issued documents.')
+      :error==='unavailable'
+        ?text('La lecture du registre BL/BdF est indisponible sur ce serveur.','The BL/BdF register is unavailable on this server.')
+        :text('La lecture du registre exige un accès Finance habilité et une session AAL2.','Reading this register requires authorised Finance access and an AAL2 session.');
+    return <P6EmptyState title={title} description={message}/>;
+  }
 
   const selected=rows.find(row=>row.id===selectedId);
   const tenantProjects=projects.filter(project=>project.organization_id===organizationId);
   const projectMap=new Map(tenantProjects.map(project=>[project.id,project]));
   const clientNames=new Map(tenantProjects.flatMap(project=>project.client_id&&project.client_name
     ?[[project.client_id,project.client_name] as const]:[]));
-  const projectField=(row:BillingRegisterDocument,field:'code'|'name')=>billingRegisterProjectIds(row)
+  const projectField=(row:BillingRegisterRow,field:'code'|'name')=>billingRegisterProjectIds(row)
     .map(id=>{
       const project=projectMap.get(id);
       return (field==='code'?project?.code:project?.name||project?.title)||missing;
@@ -105,11 +146,11 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
   const statuses={
     draft:text('Brouillon','Draft'),issued:text('Émis','Issued'),unavailable:text('État d’émission indisponible','Issuance state unavailable'),
   };
-  const badge=(row:BillingRegisterDocument)=><P6SemanticBadge label={statuses[row.status]}
+  const badge=(row:BillingRegisterRow)=><P6SemanticBadge label={statuses[row.status]}
     tone={row.status==='issued'?'info':'neutral'} semanticValue={row.status}/>;
   const date=(value:string|undefined)=>formatP6Date(value,{locale,fallback:missing});
-  const amount=(row:BillingRegisterDocument)=>formatCents(row.totalCents,row.currency,locale);
-  const client=(row:BillingRegisterDocument)=>clientNames.get(row.clientId)??missing;
+  const amount=(row:BillingRegisterRow)=>formatCents(row.totalCents,row.currency,locale);
+  const client=(row:BillingRegisterRow)=>clientNames.get(row.clientId)??missing;
   const back=()=>{setHistory(current=>current.length>1?current.slice(0,-1):current);setSelectedId(null);};
   const goToStart=()=>{setHistory([null]);setSelectedId(null);};
   const forward=(cursor:string)=>{setHistory(current=>current.includes(cursor)?current:[...current,cursor]);setSelectedId(null);};
@@ -118,15 +159,18 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
   return <>
     <P6ExportPolicyProvider value={tablePolicy??{allowed:false,authorize:authorizeOrdinary}}>
     <P6DataTable label={title} rows={rows} pageSize={pageSize} initialDensity="compact"
-      contextKey={'finance-document-register-'+kind} loading={query.isPending}
+      contextKey={'finance-document-register-'+kind+'-'+view} loading={query.isPending}
       error={error==='bounded'?text('La lecture de cette page dépasse la limite de vérification des droits.','Reading this page exceeds the access-check limit.')
         :error==='cursor'?text('Le point de reprise a changé. Revenez en première page.','The continuation point changed. Return to the first page.')
         :error?text('Les documents n’ont pas pu être lus.','The documents could not be loaded.'):undefined}
       onRetry={() => error==='cursor'?goToStart():void query.refetch()}
       emptyTitle={text('Aucun document visible sur cette page','No visible documents on this page')}
       emptyDescription={text('Vérifiez les filtres de projet et de période de prestation, ou changez de page.','Check the project and service-period filters, or change page.')}
-      legend={text('Recherche, filtres, copie et export portent sur la page chargée. Les champs non publiés par la source sont indiqués par un tiret.',
-        'Search, filters, copy and export apply to the loaded page. A dash indicates a field the source does not publish.')}
+      legend={supervision
+        ?text('Synthèses des documents émis autorisés. Le filtre Projet porte sur le projet d’en-tête. La copie et l’export ne sont pas disponibles sur cette vue.',
+          'Summaries of authorised issued documents. The project filter applies to the header project. Copy and export are unavailable in this view.')
+        :text('Recherche, filtres, copie et export portent sur la page chargée. Les champs non publiés par la source sont indiqués par un tiret.',
+          'Search, filters, copy and export apply to the loaded page. A dash indicates a field the source does not publish.')}
       canCopy={tablePolicy?.copy?.allowed===true} canExport={tablePolicy?.allowed===true}
       exportConfig={legacy?undefined:{fileName:'p6one-'+kind,columns:[
         {key:'reference',label:kind==='bl'?text('N° BL','Delivery note number'):text('N° BdF','Billing request number'),value:row=>row.reference??noReference},
@@ -139,24 +183,26 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
         {key:'reference',label:kind==='bl'?text('N° BL','Delivery note number'):text('N° BdF','Billing request number'),
           value:row=>row.reference??noReference},
         {key:'status',label:text('Statut','Status'),value:row=>statuses[row.status],render:badge},
-        ...(kind==='bdf'?[notProjected('delivery',text('N° BL associé','Related delivery note'))]:[]),
+        ...(!supervision&&kind==='bdf'?[notProjected('delivery',text('N° BL associé','Related delivery note'))]:[]),
         {key:'project',label:text('N° projet','Project number'),value:row=>projectField(row,'code')},
         {key:'projectTitle',label:text('Titre du projet','Project title'),value:row=>projectField(row,'name')},
         {key:'client',label:text('Client','Customer'),value:client},
-        notProjected('order',text('N° commande','Order number')),
+        ...(!supervision?[notProjected('order',text('N° commande','Order number'))]:[]),
         {key:'total',label:kind==='bl'?text('Montant total HT','Total excluding tax'):text('Montant HT','Amount excluding tax'),
           value:amount,sortable:false},
-        kind==='bl'
+        kind==='bl'||supervision
           ?{key:'issued',label:text('Date d’émission','Issue date'),value:row=>row.issuedAt,displayValue:row=>date(row.issuedAt),render:row=>date(row.issuedAt)}
           :{key:'created',label:text('Date de création','Creation date'),value:row=>row.createdAt,displayValue:row=>date(row.createdAt),render:row=>date(row.createdAt)},
-        ...(kind==='bdf'?[notProjected('validated',text('Date de validation','Validation date'))]:[]),
-        notProjected('sent',text('Date d’envoi','Sent date')),
-        kind==='bl'?notProjected('returned',text('Date de retour client','Customer reply date'))
-          :notProjected('invoice',text('N° facture associée','Related invoice number')),
-        {key:'comment',label:text('Commentaire','Comment'),value:row=>row.observations?.trim()||missing},
-        notProjected('owner',text('Responsable','Owner')),
-        notProjected('next',text('Prochaine action','Next action')),
-        ...(kind==='bl'?[notProjected('reminder',text('Échéance de relance','Follow-up date'))]:[]),
+        ...(!supervision&&kind==='bdf'?[notProjected('validated',text('Date de validation','Validation date'))]:[]),
+        ...(!supervision?[
+          notProjected('sent',text('Date d’envoi','Sent date')),
+          kind==='bl'?notProjected('returned',text('Date de retour client','Customer reply date'))
+            :notProjected('invoice',text('N° facture associée','Related invoice number')),
+          {key:'comment',label:text('Commentaire','Comment'),value:(row:BillingRegisterRow)=>row.observations?.trim()||missing},
+          notProjected('owner',text('Responsable','Owner')),
+          notProjected('next',text('Prochaine action','Next action')),
+        ]:[]),
+        ...(!supervision&&kind==='bl'?[notProjected('reminder',text('Échéance de relance','Follow-up date'))]:[]),
       ]}
       actions={row=><P6Button onClick={()=>setSelectedId(row.id)}>{text('Voir','View')}</P6Button>}/>
     </P6ExportPolicyProvider>
@@ -173,11 +219,12 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
           {label:text('Identifiant du document','Document ID'),value:selected.id},
           {label:text('Client','Customer'),value:client(selected)},
           {label:text('Projet','Project'),value:projectField(selected,'code')},
-          {label:text('Date de création','Creation date'),value:date(selected.createdAt)},
+          supervision?{label:text('Date d’émission','Issue date'),value:date(selected.issuedAt)}
+            :{label:text('Date de création','Creation date'),value:date(selected.createdAt)},
           {label:text('Début de prestation','Service start'),value:date(selected.periodStart)},
           {label:text('Fin de prestation','Service end'),value:date(selected.periodEnd)},
           {label:text('Montant total HT','Total excluding tax'),value:amount(selected)},
-          {label:text('Commentaire','Comment'),value:selected.observations||missing},
+          ...(!supervision?[{label:text('Commentaire','Comment'),value:selected.observations||missing}]:[]),
         ]}/>
         {selected.lines.length>0&&<details>
           <summary className="cursor-pointer text-sm font-semibold">{text('Ventilation par ligne','Breakdown by line')}</summary>

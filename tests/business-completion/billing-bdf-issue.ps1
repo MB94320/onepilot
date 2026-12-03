@@ -51,6 +51,10 @@ try {
   if ($TenantMode) {
     $paths += @(
       "$tests/billing-canonical-tenant-mode.pg.sql",
+      "$candidates/finance-billing-object-scope.sql",
+      "$candidates/finance-billing-object-scope-rollback.sql",
+      "$candidates/finance-billing-supervision-register.sql",
+      "$candidates/finance-billing-supervision-register-rollback.sql",
       'docs/p6one-v18/candidates/founder-v51-canonical-authority.sql',
       'docs/p6one-v18/candidates/founder-v51-canonical-authority-rollback.sql'
     )

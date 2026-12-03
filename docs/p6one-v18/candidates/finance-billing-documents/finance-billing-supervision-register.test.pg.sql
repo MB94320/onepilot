@@ -24,6 +24,11 @@ CREATE TABLE p6one_billing_drafts.issued_snapshots (
 ALTER TABLE public.finance_billing_document_drafts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE p6one_billing_drafts.issued_references ENABLE ROW LEVEL SECURITY;
 ALTER TABLE p6one_billing_drafts.issued_snapshots ENABLE ROW LEVEL SECURITY;
+-- The V5.1 Founder branch is exercised separately against its actual canonical SQL.
+CREATE FUNCTION p6one_billing_drafts.is_founder_tenant_mode(uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+CREATE FUNCTION p6one_billing_drafts.billing_action_allowed(uuid,text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+CREATE FUNCTION p6one_billing_drafts.billing_objects_allowed(uuid,uuid,text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+CREATE FUNCTION p6one_billing_drafts.founder_decision(uuid,text,text,text,uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
 \ir finance-billing-supervision-register.sql
 
 SET p6one.test_actor='10000000-0000-0000-0000-000000000011';

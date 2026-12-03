@@ -80,12 +80,59 @@ export function readBillingRegisterPage(value: unknown, kind: BillingDraftKind, 
   return {rows,nextCursor};
 }
 
-export function billingRegisterProjectIds(document:BillingRegisterDocument) {
+/** Exact issued-summary contract. Never fall back to the author register or
+ * synthesize creation dates and line details from the frozen issue summary. */
+export type BillingSupervisionDocument = Omit<BillingRegisterDocument,
+  'createdAt' | 'lines' | 'observations' | 'status' | 'reference' | 'issuedAt' | 'totalCents'> & {
+  createdAt?: never; lines: []; observations?: never;
+  status: 'issued'; reference: string; issuedAt: string; totalCents: string;
+};
+
+export function readBillingSupervisionPage(value: unknown, kind: BillingDraftKind, limit: number, after: string|null) {
+  function invalid():never {throw new Error('BILLING_REGISTER_RESPONSE_INVALID');}
+  function record(value:unknown) {
+    return value!==null&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:invalid();
+  }
+  function optionalDay(value:unknown) {
+    if (value===undefined) return undefined;
+    if (typeof value!=='string') return invalid();
+    try {dateDay(value);} catch {return invalid();}
+    return value;
+  }
+  const response=record(value);
+  if (!Array.isArray(response.rows)||response.rows.length>limit) invalid();
+  const ids=new Set<string>();
+  const rows=response.rows.map((value):BillingSupervisionDocument=>{
+    const row=record(value);
+    const id=commerceRecordId(row.id);
+    const clientId=commerceRecordId(row.clientId);
+    const projectId=row.projectId===undefined?undefined:commerceRecordId(row.projectId);
+    const reference=typeof row.reference==='string'?(kind==='bl'?billingBlReference(row.reference):billingBdfReference(row.reference)):null;
+    const periodStart=optionalDay(row.periodStart),periodEnd=optionalDay(row.periodEnd);
+    if (!id||id===after||ids.has(id)||!clientId||projectId===null||row.kind!==kind||row.status!=='issued'
+      ||row.lines!==undefined||row.createdAt!==undefined||row.observations!==undefined
+      ||typeof row.version!=='number'||!Number.isSafeInteger(row.version)||row.version<1
+      ||typeof row.currency!=='string'||!(/^[A-Z]{3}$/.test(row.currency))||!reference||reference!==row.reference
+      ||typeof row.issuedAt!=='string'||!Number.isFinite(Date.parse(row.issuedAt))
+      ||typeof row.totalCents!=='string'||!monetaryCents.test(row.totalCents)
+      ||(periodStart===undefined)!==(periodEnd===undefined)||periodStart&&periodEnd&&periodEnd<periodStart) invalid();
+    ids.add(id);
+    return {id,kind,version:row.version,clientId,projectId,currency:row.currency,periodStart,periodEnd,
+      status:'issued',reference,issuedAt:row.issuedAt,totalCents:row.totalCents,lines:[]};
+  });
+  const nextCursor=response.nextCursor===null?null:commerceRecordId(response.nextCursor)??invalid();
+  if (nextCursor!==null&&(rows.length!==limit||rows.at(-1)?.id!==nextCursor)) invalid();
+  return {rows,nextCursor};
+}
+
+export type BillingRegisterRow = BillingRegisterDocument | BillingSupervisionDocument;
+
+export function billingRegisterProjectIds(document:BillingRegisterRow) {
   return [...new Set([document.projectId,...document.lines.map(line=>line.projectId)]
     .filter((id):id is string=>id!==undefined))];
 }
 
-export function matchesBillingRegisterScope(document:BillingRegisterDocument,{projectId,month,year}:{
+export function matchesBillingRegisterScope(document:BillingRegisterRow,{projectId,month,year}:{
   projectId?:string;month?:string;year?:string;
 }) {
   if (projectId&&!billingRegisterProjectIds(document).includes(projectId)) return false;

@@ -14,9 +14,9 @@ const id='10000000-0000-0000-0000-000000000091';
 const clientId='10000000-0000-0000-0000-000000000021';
 const projectId='10000000-0000-0000-0000-000000000071';
 const otherProjectId='10000000-0000-0000-0000-000000000072';
-const source={id,clientId,kind:'bl',version:1,currency:'EUR',status:'issued',reference:'BL-2026-001',
- createdAt:'2026-11-28 09:00:00+00',issuedAt:'2026-12-01T10:00:00+00:00',periodStart:'2026-11-29',periodEnd:'2026-12-03',
- projectId,totalCents:'9007199254740994',
+const issuedSummary={id,clientId,kind:'bl',version:1,currency:'EUR',status:'issued',reference:'BL-2026-001',
+ issuedAt:'2026-12-01T10:00:00+00:00',periodStart:'2026-11-29',periodEnd:'2026-12-03',projectId,totalCents:'9007199254740994'};
+const source={...issuedSummary,createdAt:'2026-11-28 09:00:00+00',
  lines:[{lineNumber:1,projectId,totalCents:'9007199254740993'},{lineNumber:2,projectId:otherProjectId,totalCents:'1'}]};
 
 test('reads BL totals as exact cents and preserves one document covering two projects',()=>{
@@ -57,19 +57,45 @@ test('keeps unavailable issuance and zero distinct, and classifies legacy or res
  assert.equal(billingRegisterError('22023'),'cursor');
 });
 
+const supervisionPage=billing.readBillingSupervisionPage({rows:[issuedSummary],nextCursor:id},'bl',1,null);
+test('COPIL reads issued summaries with exact cents and rejects author-level detail or bad cursor',()=>{
+ const [document]=supervisionPage.rows;
+ assert.equal(document.totalCents,'9007199254740994');
+ assert.equal(document.createdAt,undefined);
+ assert.deepEqual(document.lines,[]);
+ assert.equal(matchesBillingRegisterScope(document,{projectId,month:'2026-11'}),true);
+ assert.equal(matchesBillingRegisterScope(document,{projectId:otherProjectId}),false);
+ for(const invalid of [{...issuedSummary,status:'draft'},source,{...issuedSummary,reference:'BL-2026-0999'},
+  {...issuedSummary,periodEnd:'2026-11-18'},{...issuedSummary,clientId:null}]) {
+   assert.throws(()=>billing.readBillingSupervisionPage({rows:[invalid],nextCursor:null},'bl',25,null),/RESPONSE_INVALID/);
+ }
+ assert.throws(()=>billing.readBillingSupervisionPage({rows:[issuedSummary],nextCursor:id},'bl',25,null),/RESPONSE_INVALID/);
+});
+
 const componentPath='src/components/finance/FinanceBillingDocumentRegister.tsx';
 const compiled=ts.transpileModule(readFileSync(componentPath,'utf8'),{
  compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022},
 }).outputText;
 const tenantId='10000000-0000-0000-0000-000000000001';
 const actorId='10000000-0000-0000-0000-000000000011';
-function renderRegister(language:'FR'|'EN',queryError?:string,activeTenant=tenantId,ordinary='legacy') {
+function renderRegister(language:'FR'|'EN',queryError?:string,activeTenant=tenantId,ordinary='legacy',
+  options:{supervision?:boolean;fetching?:boolean;supervisionAvailable?:boolean}={}) {
  let queryCount=0;
  const dependencies:Record<string,unknown>={
+   ...(options.supervision?{react:{...React,useState:(initial:unknown)=>React.useState(initial==='authored'?'supervision':initial)}}:{}),
    '@tanstack/react-query':{useQuery:({queryKey,enabled}:{queryKey:string[];enabled?:boolean})=>{
-     if(queryKey[0]==='finance-billing-ordinary-restitution') return enabled?{data:ordinary}:{};
+     if(queryKey[0]==='finance-billing-supervision-availability') {
+       assert.deepEqual(queryKey.slice(1),[actorId,tenantId,'bl']);
+       return {isSuccess:options.supervisionAvailable===true};
+     }
+     if(queryKey[0]==='finance-billing-ordinary-restitution') {
+       if (options.supervision) assert.equal(enabled,false);
+       return enabled?{data:ordinary,isFetching:options.fetching}:{};
+     }
      queryCount++;
-     return queryError?{error:new Error(queryError)}:{data:readBillingRegisterPage({rows:[source],nextCursor:id},'bl',1,null)};
+     assert.equal(queryKey[4],options.supervision?'supervision':'authored');
+     return queryError?{error:new Error(queryError)}:{data:options.supervision?supervisionPage:
+       readBillingRegisterPage({rows:[source],nextCursor:id},'bl',1,null)};
    }},
    '@/components/p6/P6DataTable':{P6DataTable:(props:{
      rows:billing.BillingRegisterDocument[];columns:{label:string;value:(row:billing.BillingRegisterDocument)=>React.ReactNode}[];
@@ -112,6 +138,27 @@ test('mounts the read-only register with guarded copy and pagination and separat
 test('ordinary restitution is opt-in and an explicit denial cannot fall back to legacy copy',()=>{
  assert.match(renderRegister('FR',undefined,tenantId,'allowed').html,/data-copy="true" data-export="true"/);
  assert.match(renderRegister('EN',undefined,tenantId,'denied').html,/data-copy="false" data-export="false"/);
+});
+
+test('COPIL uses its own reader and does not offer author restitution or unprojected columns',()=>{
+ const opts={supervision:true};
+ const {html,queryCount}=renderRegister('FR',undefined,tenantId,'allowed',opts);
+ assert.equal(queryCount,1);
+ assert.match(html,/Documents émis · COPIL/);
+ assert.match(html,/N° BL BL-2026-001/);
+ assert.match(html,/data-copy="false" data-export="false"/);
+ assert.doesNotMatch(html,/Commentaire|N° commande|Prochaine action/);
+ assert.match(renderRegister('FR','PGRST202',tenantId,'allowed',opts).html,/Le registre COPIL est indisponible/);
+ assert.match(renderRegister('EN','42501',tenantId,'allowed',opts).html,/Finance access to the issued documents/);
+});
+
+test('COPIL selector is visible only after a successful scoped capability check',()=>{
+ assert.doesNotMatch(renderRegister('FR').html,/Documents émis · COPIL/);
+ assert.match(renderRegister('FR',undefined,tenantId,'legacy',{supervisionAvailable:true}).html,/Documents émis · COPIL/);
+});
+test('ordinary restitution is disabled while permissions are refreshed',()=>{
+ assert.match(renderRegister('FR',undefined,tenantId,'allowed',{fetching:true}).html,/data-copy="false" data-export="false"/);
+ assert.match(renderRegister('FR',undefined,tenantId,'legacy',{fetching:true}).html,/data-copy="false" data-export="false"/);
 });
 
 test('canonical Finance mounts the register for BL and BdF under the same tenant and artifact policy',()=>{

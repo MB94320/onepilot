@@ -31,6 +31,9 @@ VALUES ('50000000-0000-4000-8000-000000000072','d3600000-0000-4000-8002-00000000
  '{"third_party_id":"50000000-0000-4000-8000-000000000022"}','SYNTH-V51');
 \ir ../../docs/p6one-v18/candidates/founder-v51-canonical-authority.sql
 \ir ../../docs/p6one-v18/candidates/finance-billing-documents/finance-billing-tenant-mode.sql
+\ir ../../docs/p6one-v18/candidates/finance-billing-documents/finance-billing-object-scope.sql
+\ir ../../docs/p6one-v18/candidates/finance-billing-documents/finance-billing-supervision-register.sql
+
 
 BEGIN;
 SET LOCAL p6one.test_actor='20000000-0000-4000-8000-000000000001';
@@ -139,7 +142,107 @@ BEGIN
  RAISE NOTICE 'PASS exact canonical authority coupled to billing draft, register, issued BL snapshot and scoped export veto';
 END
 $proof$;
+RESET ROLE;
+-- Use a second tenant-admin fixture to prove supervision reaches the first
+-- author's issued summaries while canonical denials still hide their objects.
+INSERT INTO public.platform_superadmins(user_id,status,starts_at)
+ VALUES ('20000000-0000-4000-8000-000000000002','active',statement_timestamp());
+UPDATE public.organization_members SET role='admin'
+ WHERE organization_id='d3600000-0000-4000-8002-000000000000' AND user_id='20000000-0000-4000-8000-000000000002';
+SET LOCAL p6one.test_actor='20000000-0000-4000-8000-000000000002';
+SET LOCAL fixture.session='30000000-0000-4000-8000-000000000002';
+SET LOCAL ROLE authenticated;
+DO $supervision$
+DECLARE
+ v_tenant uuid:='d3600000-0000-4000-8002-000000000000';
+ v_bl jsonb;
+BEGIN
+ v_bl:=public.p6one_billing_document_supervision_register(v_tenant,'bl')->'rows'->0;
+ IF v_bl->>'status' IS DISTINCT FROM 'issued'
+    OR v_bl->>'totalCents' IS DISTINCT FROM '10000'
+    OR v_bl?'lines' OR v_bl?'observations' OR v_bl?'createdAt'
+    OR public.p6one_billing_document_supervision_register(v_tenant,'bdf')#>>'{rows,0,totalCents}' IS DISTINCT FROM '4000'
+    OR jsonb_array_length(public.p6one_billing_document_register(v_tenant,'bl')->'rows')<>0
+ THEN RAISE EXCEPTION 'Founder COPIL missing cross-author summaries or crossed author-register boundary'; END IF;
+END
+$supervision$;
+RESET ROLE;
+INSERT INTO public.canonical_access_grants
+ SELECT organization_id,'20000000-0000-4000-8000-000000000002','finance','READ','document',draft_id,
+   'deny',statement_timestamp(),NULL,NULL
+ FROM p6one_billing_drafts.issued_references
+ WHERE organization_id='d3600000-0000-4000-8002-000000000000' AND document_type='bl';
+SET LOCAL ROLE authenticated;
+DO $deny$
+DECLARE
+ v_tenant uuid:='d3600000-0000-4000-8002-000000000000';
+BEGIN
+ -- V5.1 treats an unqualified collection scope conservatively. Do not
+ -- bypass a resolver denial at collection level to enable a sibling row.
+ IF public.p6one_authorization_decision(v_tenant,'finance','READ','finance.billing',NULL)->>'source' IS DISTINCT FROM 'explicit_deny'
+ THEN RAISE EXCEPTION 'Canonical submodule decision did not retain the document deny'; END IF;
+ BEGIN
+   PERFORM public.p6one_billing_document_supervision_register(v_tenant,'bl');
+   RAISE EXCEPTION 'Founder COPIL overrode canonical document deny at collection level';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+   PERFORM public.p6one_billing_document_supervision_register('d3600000-0000-4000-8003-000000000000','bl');
+   RAISE EXCEPTION 'Founder COPIL ignored organization scope';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END
+$deny$;
+RESET ROLE;
+DO $exact$
+DECLARE
+ v_tenant uuid:='d3600000-0000-4000-8002-000000000000';
+ v_bl uuid;
+ v_bdf uuid;
+BEGIN
+ SELECT draft_id INTO STRICT v_bl FROM p6one_billing_drafts.issued_references WHERE organization_id=v_tenant AND document_type='bl';
+ SELECT draft_id INTO STRICT v_bdf FROM p6one_billing_drafts.issued_references WHERE organization_id=v_tenant AND document_type='bdf';
+ IF public.p6one_authorization_decision(v_tenant,'finance','READ','finance.billing',v_bl)->>'source' IS DISTINCT FROM 'explicit_deny'
+    OR public.p6one_authorization_decision(v_tenant,'finance','READ','finance.billing',v_bdf)->>'source' IS DISTINCT FROM 'founder_demo_tenant'
+ THEN RAISE EXCEPTION 'Exact canonical document decisions not isolated'; END IF;
+END
+$exact$;
+DELETE FROM public.canonical_access_grants
+ WHERE organization_id='d3600000-0000-4000-8002-000000000000' AND user_id='20000000-0000-4000-8000-000000000002'
+   AND module_key='finance' AND scope_key='document' AND effect='deny';
+INSERT INTO public.canonical_access_grants
+ VALUES ('d3600000-0000-4000-8002-000000000000','20000000-0000-4000-8000-000000000002','finance','READ','client',
+ '50000000-0000-4000-8000-000000000022','deny',statement_timestamp(),NULL,NULL);
+SET LOCAL ROLE authenticated;
+DO $deny$
+BEGIN
+ IF public.p6one_authorization_decision('d3600000-0000-4000-8002-000000000000','finance','READ','client',
+  '50000000-0000-4000-8000-000000000022')->>'source' IS DISTINCT FROM 'explicit_deny'
+ THEN RAISE EXCEPTION 'Canonical scope did not retain Finance client deny'; END IF;
+ BEGIN
+   PERFORM public.p6one_billing_document_supervision_register('d3600000-0000-4000-8002-000000000000','bdf');
+   RAISE EXCEPTION 'Founder COPIL ignored Finance client deny';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END
+$deny$;
+RESET ROLE;
+DELETE FROM public.canonical_access_grants
+ WHERE organization_id='d3600000-0000-4000-8002-000000000000' AND user_id='20000000-0000-4000-8000-000000000002'
+   AND module_key='finance' AND scope_key='client' AND effect='deny';
+INSERT INTO public.platform_access_grants(organization_id,user_id,module_key,action_keys,submodule_keys,effect,status,starts_at)
+ VALUES ('d3600000-0000-4000-8002-000000000000','20000000-0000-4000-8000-000000000002',
+         'finance',ARRAY['view'],ARRAY['finance.billing'],'deny','active',statement_timestamp());
+SET LOCAL ROLE authenticated;
+DO $deny$
+BEGIN
+ BEGIN
+   PERFORM public.p6one_billing_document_supervision_register('d3600000-0000-4000-8002-000000000000','bdf');
+   RAISE EXCEPTION 'Founder COPIL ignored finance.billing READ veto';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ RAISE NOTICE 'PASS Founder V5.1 cross-author COPIL BL/BdF, exact document and submodule denies, intertenant restriction, own register unchanged';
+END
+$deny$;
 ROLLBACK;
 
+\ir ../../docs/p6one-v18/candidates/finance-billing-documents/finance-billing-supervision-register-rollback.sql
+\ir ../../docs/p6one-v18/candidates/finance-billing-documents/finance-billing-object-scope-rollback.sql
 \ir ../../docs/p6one-v18/candidates/finance-billing-documents/finance-billing-tenant-mode-rollback.sql
 \ir ../../docs/p6one-v18/candidates/founder-v51-canonical-authority-rollback.sql
