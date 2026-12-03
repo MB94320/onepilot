@@ -727,3 +727,12 @@ Bilan V7.0 – 1 PASS, 22 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23.
 - **X-04 · PARTIAL** — OVHcloud QA sert YTIiF_OXVvD9pPKGsng-l au commit 27f85a8c425bec8500a125558fe43b8e86f6a7c9 et conserve MNuNl4YffO1KTg4-JUz2N en rollback. Archive SHA-256 1ac3386ab9e69233a462ed58987426b09bd6f891dabb0b94bb721ec604b6aed4.
 
 Bilan V7.0 – 1 PASS, 22 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23.
+
+### V10.0 — Livraison Administration et accès public DEMO
+
+- **ADM-01 · PARTIAL** — Le contexte tenant vérifie l’adhésion active et la décision canonique. Le chemin administrateur plateforme reste distinct. Qualification locale du lot 586a3551c07609620fddbeca6001234749d3b032. Recette hébergée sur ORION, NEXA et ASTERIA à effectuer sur ce lot.
+- **ADM-02 / ADM-03 · PARTIAL** — Désignation administrative et navigation WBS à périmètre exact installées sur DEMO par la migration 20261203141848. La migration 20261203142602 restitue en Audit les deux désignations d’un événement canonique. Contrat courant accessible côté serveur après vérification de l’identité administrative exacte, sans adhésion métier. Les interfaces correspondantes attendent la recette hébergée.
+- **ADM-04 / ADM-18 · PARTIAL** — Le formulaire d’invitation a présenté les options attendues sous ORION propriétaire AAL2 sur YTIiF_OXVvD9pPKGsng-l. Aucun contrat pilote n’était encore enregistré pour la société de recette à la dernière relecture. Le harnais Founder est prêt pour le registre et l’attribution manuelle avec contrôle de persistance.
+- **X-04 · PARTIAL** — Le build YTIiF_OXVvD9pPKGsng-l est servi sur QA privée et conserve MNuNl4YffO1KTg4-JUz2N en rollback. Workflow de qualification GitHub 47127285173 lancé sur 586a3551c07609620fddbeca6001234749d3b032. Manifeste Git Compose, garde de séparation APP / DEMO et promotion Coolify privée intégrés. L’ingress OVH 80/443 et le changement DNS DEMO restent à qualifier. Le domaine DEMO pointe encore vers IONOS, APP et le site public restent dans leur configuration existante. Aucune preuve de livraison autonome ni mise en production APP.
+
+Bilan V10.0 — 1 PASS, 22 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23.
