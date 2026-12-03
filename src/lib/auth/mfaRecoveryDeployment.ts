@@ -1,3 +1,4 @@
+import { isOvhDemoDeployment } from './ovhDemoDeployment.ts';
 import { validatePreviewBackend } from "./previewBackend.ts";
 
 /** Non-secret, deterministic deployment policy. Inputs MUST come from server
@@ -81,15 +82,13 @@ export async function withRecoveryDatabasePolicy<T>(policy: RecoveryDeploymentPo
   return operation();
 }
 
-/** The private Founder preview uses the hosted DEMO's own session quarantine
+/** The OVH DEMO deployment uses the hosted DEMO's own session quarantine
  * guard. Recovery operations and privileged credentials remain disabled. */
 export function useDemoSessionRecoveryGuard(env: RecoveryEnvironment) {
   if (env.P6ONE_DEMO_RECOVERY_GATE !== 'backend-guard-v1') return false;
-  if (env.NODE_ENV !== 'production' || env.VERCEL || env.VERCEL_ENV
+  if (!isOvhDemoDeployment(env)
     || env.P6ONE_MFA_RECOVERY_ENVIRONMENT || env.P6ONE_MFA_RECOVERY_ENABLED !== '0'
-    || env.SUPABASE_SERVICE_ROLE_KEY || env.P6ONE_QA_AUTH_ADMIN_TOKEN
-    || env.NEXT_PUBLIC_SUPABASE_URL !== 'https://rstazhtzkfftspusooqc.supabase.co'
-    || env.NEXT_PUBLIC_P6ONE_DEMO_ORIGIN !== 'https://p6one-qa.test:8443') return deny();
+    || env.SUPABASE_SERVICE_ROLE_KEY || env.P6ONE_QA_AUTH_ADMIN_TOKEN) return deny();
   return true;
 }
 

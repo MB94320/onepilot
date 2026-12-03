@@ -11,11 +11,16 @@ assertPrivateDemoConfiguration(process.env);
 const nextConfig = (phase: string): NextConfig => {
   if (phase === PHASE_PRODUCTION_BUILD) assertNetlifyDemoBuild(process.env);
   const qaContainer=process.env.P6ONE_QA_CONTAINER==="1";
+  const demoRevision = process.env.P6ONE_PUBLIC_RELEASE === "demo" && /^[a-f0-9]{40}$/.test(process.env.SOURCE_COMMIT ?? "")
+    ? process.env.SOURCE_COMMIT : undefined;
   return {
     ...(qaContainer ? { output: "standalone" as const } : {}),
     ...(qaContainer || process.env.VERCEL_ENV === "preview" || process.env.P6ONE_PRIVATE_DEMO_MODE ? {
       async headers() {
-        return [{ source: "/:path*", headers: [{ key: "X-Robots-Tag", value: qaContainer || process.env.P6ONE_PRIVATE_DEMO_MODE ? "noindex, nofollow" : "noindex" }] }];
+        return [{ source: "/:path*", headers: [
+          { key: "X-Robots-Tag", value: qaContainer || process.env.P6ONE_PRIVATE_DEMO_MODE ? "noindex, nofollow" : "noindex" },
+          ...(demoRevision ? [{ key: "X-P6ONE-Release", value: demoRevision }] : []),
+        ] }];
       },
     } : {}),
     // Dedicated local E2E instance: do not share the running product's dev cache.

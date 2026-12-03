@@ -1,4 +1,4 @@
-import { isOvhDemo, ovhDemoOrigin } from './founderDemoReference.ts';
+import { ovhDemoRequestOrigin } from '../../auth/ovhDemoDeployment.ts';
 
 const demoSlugs = new Set(['asteria-industries', 'nexa-conseil', 'orion-freelance']);
 const excludedProjectRefs = new Set([
@@ -36,7 +36,8 @@ export function assertPrivateDemoConfiguration(env: PrivateDemoEnvironment) {
 }
 
 export function privateDemoForHost(env: PrivateDemoEnvironment, host: string | null) {
-  if (isOvhDemo(env, host)) return { mode: 'instance', origin: ovhDemoOrigin, demoOrigin: ovhDemoOrigin } as const;
+  const ovhOrigin = ovhDemoRequestOrigin(env, host);
+  if (ovhOrigin) return { mode: 'instance', origin: ovhOrigin, demoOrigin: ovhOrigin } as const;
   const deployment = privateDemoDeployment(env);
   return deployment && new URL(deployment.origin).host === host ? deployment : null;
 }

@@ -11,10 +11,9 @@ export function isCanonicalFounderDemoTenant(
     && tenant.slug !== null && isBoundDemoTenant({id: tenant.id, slug: tenant.slug});
 }
 
-/** Distinguishes the V4.4 resolver from a denial within the canonical DEMO tenant boundary. */
+/** Platform authority cannot stand in for an active business role in the requested tenant. */
 export function founderDemoTenantResolution(role: unknown, organizationId: string, membership: AdminMembership | null) {
-  if (role === "platform_founder") return "legacy";
-  if (role === null) return "denied";
+  if (role === "platform_founder" || role === null) return "denied";
   if (role !== "tenant_admin" && role !== "tenant_owner") return "unavailable";
   if (membership?.organization_id !== organizationId || !activeAdminMembership(membership)
     || adminRole(membership.role) !== role) return "denied";

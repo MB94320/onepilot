@@ -22,7 +22,7 @@ const demoApi="https://rstazhtzkfftspusooqc.supabase.co";
 const demoCompanyPath="/platform/admin/organizations?org_field=reference&org_query="+demoCompany;
 
 async function verifyPilotLicence(page){
-  const company=page.getByRole("row").filter({hasText:"qa-v1-entreprise-20261203"});
+  const company=page.getByRole("row").filter({hasText:/QA V1.*Entreprise de recette/i});
   await company.waitFor({timeout:20000});
   await page.reload({waitUntil:"domcontentloaded"});
   await company.waitFor({timeout:20000});

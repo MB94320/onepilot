@@ -14,6 +14,12 @@ const member = {organization_id: tenant.id, role: "admin", status: "active"};
 
 test("the canonical Founder tenant path is isolated to exact DEMO identities and deployment", () => {
   assert.equal(isCanonicalFounderDemoTenant(env,host,true,tenant),true);
+  const publicEnv = {...env, NEXT_PUBLIC_P6ONE_DEMO_ORIGIN: 'https://demo.p6one.com'};
+  assert.equal(isCanonicalFounderDemoTenant(publicEnv, 'demo.p6one.com', true, tenant), true);
+  assert.equal(isCanonicalFounderDemoTenant(publicEnv, host, true, tenant), true);
+  assert.equal(isCanonicalFounderDemoTenant(env, 'demo.p6one.com', true, tenant), false);
+  assert.equal(isCanonicalFounderDemoTenant(publicEnv, 'app.p6one.com', true, tenant), false);
+  assert.equal(isCanonicalFounderDemoTenant(publicEnv, 'demo.p6one.com.evil.example', true, tenant), false);
   assert.equal(isCanonicalFounderDemoTenant(env,host,false,tenant),false);
   assert.equal(isCanonicalFounderDemoTenant(env,host,true,{...tenant,id:"unknown"}),false);
   assert.equal(isCanonicalFounderDemoTenant(env,host,true,{...tenant,slug:null}),false);
@@ -22,13 +28,14 @@ test("the canonical Founder tenant path is isolated to exact DEMO identities and
   assert.equal(isCanonicalFounderDemoTenant({...env,NEXT_PUBLIC_SUPABASE_URL:"https://another.supabase.co"},host,true,tenant),false);
 });
 
-test("resolver distinguishes the old SQL state from denied, suspended or inconsistent tenant membership", () => {
-  assert.equal(founderDemoTenantResolution("platform_founder",tenant.id,member),"legacy");
+test("tenant authority requires an active matching business role", () => {
+  assert.equal(founderDemoTenantResolution("platform_founder",tenant.id,member),"denied");
   assert.equal(founderDemoTenantResolution(null,tenant.id,member),"denied");
   assert.equal(founderDemoTenantResolution("tenant_admin",tenant.id,member),"tenant");
   assert.equal(founderDemoTenantResolution("tenant_owner",tenant.id,{...member,role:"owner"}),"tenant");
   assert.equal(founderDemoTenantResolution("tenant_admin",tenant.id,null),"denied");
   assert.equal(founderDemoTenantResolution("tenant_admin",tenant.id,{...member,status:"suspended"}),"denied");
+  assert.equal(founderDemoTenantResolution("tenant_admin",tenant.id,{...member,ends_at:"2020-01-01T00:00:00Z"}),"denied");
   assert.equal(founderDemoTenantResolution("tenant_owner",tenant.id,member),"denied");
   assert.equal(founderDemoTenantResolution("tenant_admin",tenant.id,{...member,organization_id:"other"}),"denied");
   assert.equal(founderDemoTenantResolution(undefined,tenant.id,member),"unavailable");

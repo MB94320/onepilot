@@ -291,8 +291,8 @@ test("Finance tenant grants come from the exact canonical decision and keep loca
     effect:"deny",moduleKey:"finance",submoduleKeys:["finance.margins"],actionKeys:["edit"],accessLevel:"edit",
   }]})(request),"EXPLICIT_DENY",403);
   await expectError(createOrganizationAccessGuard(port)({...request,allowedRoles:["owner"]}),"ROLE_DENIED",403);
-  assert.equal((await createOrganizationAccessGuard({...port,getCanonicalTenantDecision:async()=>null})(
-    {...request,allowPlatformSuperadmin:true})).decisionSource,"platform_superadmin");
+  await expectError(createOrganizationAccessGuard({...port,getCanonicalTenantDecision:async()=>null})(
+    {...request,allowPlatformSuperadmin:true}),"GRANT_DENIED",403);
 });
 
 

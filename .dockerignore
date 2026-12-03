@@ -11,6 +11,9 @@
 !public/**
 !scripts/
 !scripts/p6one-founder-artifact-read.cjs
+!deploy/
+!deploy/qa/
+!deploy/qa/verify-public-release.mjs
 **/.env*
 **/*.pem
 **/*.key

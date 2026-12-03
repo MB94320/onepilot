@@ -2,7 +2,8 @@ import "server-only";
 
 import { cookies, headers } from "next/headers";
 import { canonicalTenantTarget } from "./canonicalTenantTarget";
-import { founderDemoTenantPermission, isCanonicalFounderDemoTenant } from "@/lib/server/auth/effectiveTenantEntitlements";
+import type { AdminMembership } from "@/lib/admin/adminContext";
+import { founderDemoTenantPermission, founderDemoTenantResolution, isCanonicalFounderDemoTenant } from "@/lib/server/auth/effectiveTenantEntitlements";
 import { createClient } from "@/lib/supabase/server";
 import {
   createOrganizationAccessGuard,
@@ -54,6 +55,7 @@ export async function requireOrganizationAccess(request: OrganizationAccessReque
   const cookieStore = await cookies();
   const simulationToken = cookieStore.get(ROLE_SIMULATION_COOKIE)?.value;
   let tenant: {id: string; slug: string | null} | null = null;
+  let membership: AdminMembership | null = null;
   const guard = createOrganizationAccessGuard({
     async getVerifiedUser() {
       const { data, error } = await supabase.auth.getUser();
@@ -72,6 +74,7 @@ export async function requireOrganizationAccess(request: OrganizationAccessReque
       const { data, error } = await supabase.from("organization_members").select("organization_id,user_id,role,status,starts_at,ends_at,suspended_at,revoked_at")
         .eq("organization_id", organizationId).eq("user_id", userId).maybeSingle();
       if (error) throw error;
+      membership = data;
       if (!data) return null;
       const row = data as LooseRow;
       return {
@@ -88,15 +91,16 @@ export async function requireOrganizationAccess(request: OrganizationAccessReque
 
 
     async getCanonicalTenantDecision(organizationId, request) {
-      const role = await supabase.rpc("current_organization_role", {target_organization_id: organizationId});
-      if (role.error) throw role.error;
-      if (role.data === "platform_founder") return null;
-      if ((role.data !== "tenant_admin" && role.data !== "tenant_owner") ||
-        !tenant || tenant.id !== organizationId ||
+      if (!tenant || tenant.id !== organizationId ||
         !isCanonicalFounderDemoTenant(process.env, (await headers()).get("host"), true, tenant) ||
         cookieStore.has(ROLE_SIMULATION_COOKIE)) return false;
       const scope = canonicalTenantTarget(request);
       if (!scope) return false;
+      const role = await supabase.rpc("current_organization_role", {target_organization_id: organizationId});
+      if (role.error) throw role.error;
+      const resolution = founderDemoTenantResolution(role.data, organizationId, membership);
+      if (resolution === "unavailable") throw new Error("CANONICAL_TENANT_ROLE_UNAVAILABLE");
+      if (resolution === "denied") return false;
       const result = await supabase.rpc("p6one_authorization_decision" as never, {
         p_organization_id: organizationId, p_module_key: scope.module, p_permission_key: scope.permission,
         p_scope_key: scope.scope, p_scope_id: scope.objectId,

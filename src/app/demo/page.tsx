@@ -3,7 +3,7 @@ import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import AppShell from '@/components/layout/AppShell';
 import { DemoHome } from '@/components/platform/DemoHome';
-import { founderDemoModuleLinks, isBoundDemoTenant, ovhDemoOrigin } from '@/lib/server/auth/founderDemoReference';
+import { founderDemoModuleLinks, isBoundDemoTenant, isOvhDemo } from '@/lib/server/auth/founderDemoReference';
 import { createClient } from '@/lib/supabase/server';
 import { visibleBusinessNavigation } from '@/lib/business/navigation';
 import { getUiContext } from '@/lib/server/auth/uiContext';
@@ -14,7 +14,8 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 export default async function DemoPage({ searchParams }: {
   searchParams: Promise<{ organization?: string | string[] }>;
 }) {
-  const deployment = privateDemoForHost(process.env, (await headers()).get('host'));
+  const host = (await headers()).get('host');
+  const deployment = privateDemoForHost(process.env, host);
   if (!deployment) notFound();
   const context = await getUiContext();
   if (!context) redirect('/login?next=%2Fdemo');
@@ -24,7 +25,7 @@ export default async function DemoPage({ searchParams }: {
     return <AppShell title="P6ONE SaaS"><DemoHome tenants={[]} externalEntry={`${deployment.demoOrigin}/demo`} /></AppShell>;
   }
 
-  const ovh = deployment.origin === ovhDemoOrigin;
+  const ovh = isOvhDemo(process.env, host);
   const visibleTenants = accessibleDemoTenants(context.tenants);
   const tenants = ovh ? visibleTenants.filter(isBoundDemoTenant) : visibleTenants;
   const { organization } = await searchParams;

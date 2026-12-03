@@ -2,6 +2,7 @@ import {cookies} from "next/headers";
 import {NextResponse} from "next/server";
 import {AdminDenied,requireAdminSection} from "@/lib/admin/adminContext";
 import {organizationContractId,projectOrganizationContract} from "@/lib/admin/adminOrganizationContract";
+import {parsePlatformOrganizationRegistryPage} from "@/lib/admin/platformOrganizationLookup";
 import {getAdminContext} from "@/lib/server/admin/context";
 import {ROLE_SIMULATION_COOKIE} from "@/lib/server/authorization/requireOrganizationAccess";
 import {createClient} from "@/lib/supabase/server";
@@ -26,7 +27,19 @@ export async function GET(request:Request){
 
   const identity=await db.from("organizations").select("id").eq("id",organization).maybeSingle();
   if(identity.error)throw new Error("ORGANIZATION_SOURCE_UNAVAILABLE");
-  if(identity.data?.id!==organization)return NextResponse.json({error:"NOT_FOUND"},{status:404,headers});
+  if(identity.data?.id!==organization){
+   const registry=await db.rpc("p6_admin_platform_organization_registry" as never,{
+    p_offset:0,p_field:"reference",p_query:organization,
+   } as never);
+   if(registry.error){
+    if(registry.error.code==="PGRST202"&&registry.error.message.includes("p6_admin_platform_organization_registry"))
+     return NextResponse.json({error:"NOT_FOUND"},{status:404,headers});
+    throw new Error("ORGANIZATION_SOURCE_UNAVAILABLE");
+   }
+   const exact=parsePlatformOrganizationRegistryPage(registry.data,0,{state:"search",field:"reference",value:organization});
+   if(!exact)throw new Error("ORGANIZATION_SOURCE_UNAVAILABLE");
+   if(exact.rows.length===0)return NextResponse.json({error:"NOT_FOUND"},{status:404,headers});
+  }
   const result=await db.from("platform_subscriptions")
    .select("id,organization_id,status,billing_cycle,starts_at,renews_at,ends_at,cancel_at_period_end,is_current,plan_version_id,platform_plan_versions(id,version,platform_plans(name))")
    .eq("organization_id",organization).eq("is_current",true).limit(2);

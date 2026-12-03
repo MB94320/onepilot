@@ -1,0 +1,63 @@
+name: P6ONE QA image verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/v18-reconciliation]
+    paths:
+      - '.github/workflows/p6one-qa-image.yml'
+      - '.dockerignore'
+      - 'Dockerfile'
+      - 'compose.coolify.yaml'
+      - 'deploy/qa/**'
+      - 'src/**'
+      - 'public/**'
+      - 'scripts/p6one-founder-artifact-read.cjs'
+      - 'package*.json'
+      - 'next.config.ts'
+      - 'tsconfig.json'
+      - 'postcss.config.mjs'
+      - 'tailwind.config.ts'
+concurrency:
+  group: p6one-qa-image-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  standalone:
+    if: github.ref == 'refs/heads/codex/v18-reconciliation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build without connected QA configuration
+        run: |
+          docker build --platform linux/amd64 \
+            --build-arg NEXT_PUBLIC_SUPABASE_URL=https://auth.p6one.invalid \
+            --build-arg NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_local_ci_fixture \
+            --build-arg NEXT_PUBLIC_P6ONE_DEMO_ORIGIN=https://qa.p6one.invalid \
+            --tag p6one-qa-ci:${GITHUB_SHA} .
+      - name: Check the private Compose contract
+        run: node deploy/qa/verify-image.mjs "p6one-qa-ci:${GITHUB_SHA}" --compose-only
+      - name: Verify the packaged image
+        run: |
+          set -o pipefail
+          node deploy/qa/verify-image.mjs "p6one-qa-ci:${GITHUB_SHA}" | tee -a "$GITHUB_STEP_SUMMARY"
+  deploy-demo:
+    if: github.repository == 'MB94320/onepilot' && github.ref == 'refs/heads/codex/v18-reconciliation' && vars.P6ONE_DEMO_CD_ENABLED == '1'
+    needs: standalone
+    environment: p6one-demo
+    runs-on: [self-hosted, linux, x64, p6one-demo]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Deploy exact CI-qualified commit on private Coolify
+        env:
+          P6ONE_DEMO_CD_ENABLED: ${{ vars.P6ONE_DEMO_CD_ENABLED }}
+          P6ONE_COOLIFY_DEMO_UUID: ${{ vars.P6ONE_COOLIFY_DEMO_UUID }}
+          P6ONE_COOLIFY_DEMO_API: ${{ vars.P6ONE_COOLIFY_DEMO_API }}
+          P6ONE_COOLIFY_DEMO_TOKEN: ${{ secrets.P6ONE_COOLIFY_DEMO_TOKEN }}
+        run: node deploy/qa/promote-coolify-demo.mjs "$GITHUB_SHA"

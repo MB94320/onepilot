@@ -3,6 +3,8 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { RECOVERY_ACTIONS, recoveryAction, recoveryMessage, recoverySameOrigin, isRecoveryPath } from '../../src/lib/auth/mfaRecoveryContract.ts';
 
+import { demoSessionRecoveryAllowed, useDemoSessionRecoveryGuard } from '../../src/lib/auth/mfaRecoveryDeployment.ts';
+
 const read = (path: string) => readFileSync(new URL(`../../${path}`,import.meta.url),'utf8');
 test('all public recovery handlers are explicitly enumerated, no internal admin action', () => {
   for (const action of RECOVERY_ACTIONS) assert.equal(recoveryAction(action),action);
@@ -51,4 +53,36 @@ test('no recovery UI persists codes or QR seed to browser storage', () => {
   for (const file of ['src/app/auth/recovery/page.tsx','src/app/auth/recovery/codes/page.tsx','src/app/auth/recovery/approvals/page.tsx']) {
     const source=read(file); assert.ok(!/localStorage|sessionStorage|console\.|otpauth|\.totp\.secret/.test(source));
   }
+});
+
+test('the authenticated recovery gate stays restricted to the approved OVH DEMO deployments', () => {
+  const preview = {
+    P6ONE_DEMO_RECOVERY_GATE: 'backend-guard-v1',
+    NODE_ENV: 'production',
+    NEXT_PUBLIC_SUPABASE_URL: 'https://rstazhtzkfftspusooqc.supabase.co',
+    NEXT_PUBLIC_P6ONE_DEMO_ORIGIN: 'https://p6one-qa.test:8443',
+    P6ONE_MFA_RECOVERY_ENABLED: '0',
+  };
+  assert.equal(useDemoSessionRecoveryGuard({ NODE_ENV: 'production' }), false);
+  assert.equal(useDemoSessionRecoveryGuard(preview), true);
+  assert.equal(useDemoSessionRecoveryGuard({...preview, NEXT_PUBLIC_P6ONE_DEMO_ORIGIN: 'https://demo.p6one.com'}), true);
+  for (const override of [
+    { NEXT_PUBLIC_SUPABASE_URL: 'https://wrong.supabase.co' },
+    { NEXT_PUBLIC_P6ONE_DEMO_ORIGIN: 'https://wrong.test' },
+    { NEXT_PUBLIC_P6ONE_DEMO_ORIGIN: 'https://app.p6one.com' },
+    { NETLIFY: 'true' },
+    { P6ONE_MFA_RECOVERY_ENABLED: '1' },
+    { SUPABASE_SERVICE_ROLE_KEY: 'present' },
+    { VERCEL_ENV: 'production' },
+  ]) assert.throws(() => useDemoSessionRecoveryGuard({ ...preview, ...override }), /RECOVERY_DEPLOYMENT_UNAVAILABLE/);
+});
+
+test('DEMO guard requires an explicit successful void response and fails closed', () => {
+  for (const status of [200, 204]) assert.equal(demoSessionRecoveryAllowed({ status, data: null, error: null }), true);
+  assert.equal(demoSessionRecoveryAllowed({ status: 403, data: null, error: { code: 'PT403', message: 'MFA_RECOVERY_ACCESS_DENIED' } }), false);
+  for (const result of [
+    { status: 404, data: null, error: { code: 'PGRST202' } },
+    { status: 503, data: null, error: null },
+    { status: 200, data: {}, error: null },
+  ]) assert.throws(() => demoSessionRecoveryAllowed(result), /RECOVERY_DEPLOYMENT_UNAVAILABLE/);
 });

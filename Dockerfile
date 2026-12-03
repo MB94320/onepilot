@@ -12,8 +12,11 @@ COPY next.config.ts tsconfig.json postcss.config.mjs tailwind.config.ts ./
 ARG NEXT_PUBLIC_SUPABASE_URL
 ARG NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 ARG NEXT_PUBLIC_P6ONE_DEMO_ORIGIN
+ARG P6ONE_PUBLIC_RELEASE
+ARG SOURCE_COMMIT
 ENV NEXT_TELEMETRY_DISABLED=1 P6ONE_QA_CONTAINER=1 NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}
-RUN --network=none node -e 'const env=process.env; for(const name of ["NEXT_PUBLIC_SUPABASE_URL","NEXT_PUBLIC_P6ONE_DEMO_ORIGIN"]){const url=new URL(env[name]); if(url.protocol!=="https:"||url.origin!==env[name])throw Error(name+" must be an HTTPS origin")} if(!/^sb_publishable_[A-Za-z0-9_-]+$/.test(env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY??""))throw Error("Expected a public Supabase publishable key")' \
+COPY deploy/qa/verify-public-release.mjs ./deploy/qa/verify-public-release.mjs
+RUN --network=none node deploy/qa/verify-public-release.mjs \
  && npm run build
 
 FROM node:24.12.0-bookworm@sha256:929c026d5a4e4a59685b3c1dbc1a8c3eb090aa95373d3a4fd668daa2493c8331 AS runtime

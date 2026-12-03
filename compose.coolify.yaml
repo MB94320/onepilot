@@ -1,0 +1,30 @@
+# Git-backed Coolify application. Base directory /, compose location /compose.coolify.yaml.
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SOURCE_COMMIT: ${SOURCE_COMMIT:-}
+        P6ONE_PUBLIC_RELEASE: ${P6ONE_PUBLIC_RELEASE:?Set demo or app}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Set the environment Supabase origin}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:?Set the environment publishable key}
+        NEXT_PUBLIC_P6ONE_DEMO_ORIGIN: ${P6ONE_PUBLIC_ORIGIN:?Set the environment application origin}
+    restart: unless-stopped
+    init: true
+    cpus: 1.0
+    mem_limit: 768m
+    pids_limit: 192
+    expose: ["3000"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      P6ONE_DOCUMENT_PRIVATE_BUCKET: ${P6ONE_DOCUMENT_PRIVATE_BUCKET:?Set the environment private Storage bucket}
+      P6ONE_DEMO_RECOVERY_GATE: ${P6ONE_DEMO_RECOVERY_GATE:-}
+      P6ONE_MFA_RECOVERY_ENABLED: '0'
+      P6ONE_INVOICE_APPROVAL_ENABLED: '0'
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: '10m'

@@ -35,23 +35,21 @@ export async function getUiContext(reference?: string) {
     const resolution = founderDemoTenantResolution(role.data, active.id, member);
     if (resolution === "unavailable") throw new UiContextUnavailable("tenant-entitlements");
     if (resolution === "denied") return {isFounder, tenants, canAdmin: false, allowedModules: [] as string[]};
-    if (resolution === "tenant") {
-      const decide = async (module: string, permission: "READ" | "ADMIN") => {
-        const response = await db.rpc("p6one_authorization_decision" as never, {
-          p_organization_id: active.id, p_module_key: module, p_permission_key: permission,
-          p_scope_key: "tenant", p_scope_id: null,
-        } as never);
-        if (response.error) throw new UiContextUnavailable("tenant-entitlements");
-        const decision = founderDemoTenantPermission(response.data);
-        if (decision === null) throw new UiContextUnavailable("tenant-entitlements");
-        return decision;
-      };
-      const [permissions, canAdmin] = await Promise.all([
-        Promise.all(modules.map(module => decide(module, "READ"))),
-        decide("admin", "ADMIN"),
-      ]);
-      return {isFounder, tenants, canAdmin, allowedModules: modules.filter((_, index) => permissions[index])};
-    }
+    const decide = async (module: string, permission: "READ" | "ADMIN") => {
+      const response = await db.rpc("p6one_authorization_decision" as never, {
+        p_organization_id: active.id, p_module_key: module, p_permission_key: permission,
+        p_scope_key: "tenant", p_scope_id: null,
+      } as never);
+      if (response.error) throw new UiContextUnavailable("tenant-entitlements");
+      const decision = founderDemoTenantPermission(response.data);
+      if (decision === null) throw new UiContextUnavailable("tenant-entitlements");
+      return decision;
+    };
+    const [permissions, canAdmin] = await Promise.all([
+      Promise.all(modules.map(module => decide(module, "READ"))),
+      decide("admin", "ADMIN"),
+    ]);
+    return {isFounder, tenants, canAdmin, allowedModules: modules.filter((_, index) => permissions[index])};
   }
   // Fixed independent decisions, not per-row requests. Actual routes still enforce server guards.
   const decisions = active ? await Promise.all(modules.map(async module => {

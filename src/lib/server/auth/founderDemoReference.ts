@@ -1,4 +1,4 @@
-export const ovhDemoOrigin = 'https://p6one-qa.test:8443';
+import { ovhDemoRequestOrigin } from '../../auth/ovhDemoDeployment.ts';
 
 const demoOrganizations = {
   'asteria-industries': 'd3600000-0000-4000-8001-000000000000',
@@ -9,11 +9,7 @@ const demoOrganizations = {
 export type FounderDemoSlug = keyof typeof demoOrganizations;
 
 export function isOvhDemo(env: Readonly<Record<string, string | undefined>>, host: string | null) {
-  return host === 'p6one-qa.test:8443'
-    && env.NODE_ENV === 'production'
-    && !env.NETLIFY && !env.VERCEL && !env.VERCEL_ENV
-    && env.NEXT_PUBLIC_P6ONE_DEMO_ORIGIN === ovhDemoOrigin
-    && env.NEXT_PUBLIC_SUPABASE_URL === 'https://rstazhtzkfftspusooqc.supabase.co';
+  return ovhDemoRequestOrigin(env, host) !== null;
 }
 
 export function isBoundDemoTenant(tenant: { id: string; slug: string }): tenant is { id: string; slug: FounderDemoSlug } {
