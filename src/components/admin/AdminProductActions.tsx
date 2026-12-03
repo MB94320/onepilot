@@ -9,6 +9,7 @@ import { P6ReasonField } from "@/components/p6/P6ReasonField";
 import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
 import { validAuditReason as reasonValid } from "@/lib/p6-ui/reason";
 import { adminInvitationCopy, invitationCancellationNeedsReadback, invitationCommandError, invitationValueLabel } from "@/lib/admin/adminInvitationWorkspaceCopy";
+import {canOfferAdminInvitationAction} from '@/lib/admin/adminInvitationCommandReceipt';
 import {adminInvitationCanOfferCancellation} from '@/lib/admin/adminInvitationGovernance';
 import { domainLabel } from "@/lib/p6-ui/domainLabels";
 import { adminCanOfferMembershipRoleChange, type AdminContext } from "@/lib/admin/adminContext";
@@ -145,25 +146,33 @@ export function AdminInvitationCreateAction({context,options}:{context:AdminCont
  const router=useRouter();const firstTenant=context.activeTenantId ?? options.organizations[0]?.id ?? "";
  const language=useP6SelectorLanguage()==='EN'?'EN':'FR';
  const copy=adminInvitationCopy[language];
- const [open,setOpen]=useState(false);const [tenantId,setTenantId]=useState(firstTenant);const [email,setEmail]=useState("");const [firstName,setFirstName]=useState("");const [lastName,setLastName]=useState("");const [role,setRole]=useState("member");const [modules,setModules]=useState<string[]>(["profile"]);const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState<string|null>(null);const [notice,setNotice]=useState(false);
+ const defaultModules=context.scope==="platform"||options.modules.some(module=>module.key==="profile")?["profile"]:[];
+ const [open,setOpen]=useState(false);const [tenantId,setTenantId]=useState(firstTenant);const [email,setEmail]=useState("");const [firstName,setFirstName]=useState("");const [lastName,setLastName]=useState("");const [role,setRole]=useState("member");const [modules,setModules]=useState<string[]>(defaultModules);const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState<string|null>(null);const [notice,setNotice]=useState(false);
+ const preparationPending=useRef(false);
+ const blocked=error!==null&&invitationCancellationNeedsReadback(error);
+ const valid=Boolean(tenantId)&&/^\S+@\S+\.\S+$/.test(email.trim())&&reasonValid(reason)&&
+  (context.scope==="platform"||reason.trim().length>=12)&&!blocked&&modules.length<=20;
  async function submit(){
-  setLoading(true);setError(null);
+  if(!valid||preparationPending.current||!canOfferAdminInvitationAction(context,"create_invitation"))return;
+  preparationPending.current=true;setLoading(true);setError(null);
   try{
    await runCommand(context,{action:"create_invitation",targetId:crypto.randomUUID(),tenantId,reason,payload:{email:email.trim().toLowerCase(),first_name:firstName.trim(),last_name:lastName.trim(),role,module_keys:modules}});
-   setOpen(false);setNotice(true);setEmail("");setFirstName("");setLastName("");setRole("member");setModules(["profile"]);setReason("");
+   setOpen(false);setNotice(true);setEmail("");setFirstName("");setLastName("");setRole("member");setModules(defaultModules);setReason("");
    router.refresh();
-  }catch(cause){setError(cause instanceof AdminCommandError&&typeof cause.code==='string'?cause.code:'UNKNOWN');}
-  finally{setLoading(false);}
+  }catch(cause){
+   const code=cause instanceof AdminCommandError&&typeof cause.code==='string'?cause.code:'UNKNOWN';
+   setError(code);
+   if(invitationCancellationNeedsReadback(code))router.refresh();
+  }finally{preparationPending.current=false;setLoading(false);}
  }
- const valid=Boolean(tenantId)&&/^\S+@\S+\.\S+$/.test(email.trim())&&reasonValid(reason);
  return <div className="flex flex-wrap items-center gap-2"><P6Button variant="primary" onClick={()=>{setOpen(true);setNotice(false);setError(null);}}>{copy.prepare}</P6Button><span className="text-xs text-slate-600 dark:text-slate-300">{copy.deliveryNotice}</span>{notice&&<span role="status" className="text-xs text-emerald-700 dark:text-emerald-300">{copy.prepared}</span>}
-  <P6Modal title={copy.prepare} open={open} onClose={()=>setOpen(false)} loading={loading} onConfirm={valid?submit:undefined}>
+  <P6Modal title={copy.prepare} open={open} onClose={()=>{if(!preparationPending.current)setOpen(false);}} loading={loading} onConfirm={valid?submit:undefined}>
    <label className="block text-sm">{copy.organization}<select className={goldenInputClassName} value={tenantId} disabled={context.scope==="tenant"||loading} onChange={event=>setTenantId(event.target.value)}>{options.organizations.map(org=><option key={org.id} value={org.id}>{org.name}</option>)}</select></label>
    <label className="block text-sm">{copy.email}<input type="email" required autoComplete="off" className={goldenInputClassName} value={email} disabled={loading} onChange={event=>setEmail(event.target.value)}/></label>
    <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm">{copy.firstName}<input className={goldenInputClassName} value={firstName} maxLength={100} disabled={loading} onChange={event=>setFirstName(event.target.value)}/></label><label className="block text-sm">{copy.lastName}<input className={goldenInputClassName} value={lastName} maxLength={100} disabled={loading} onChange={event=>setLastName(event.target.value)}/></label></div>
    <label className="block text-sm">{copy.role}<select className={goldenInputClassName} value={role} disabled={loading} onChange={event=>setRole(event.target.value)}>{(context.authoritySource==='tenant_admin'?['manager','member']:['admin','manager','member']).map(value=><option key={value} value={value}>{invitationValueLabel('roleLabels',value,language)}</option>)}</select></label>
    <fieldset className="space-y-2" disabled={loading}><legend className="text-sm font-semibold">{copy.modules}</legend>{options.modules.map(module=><label key={module.key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={modules.includes(module.key)} onChange={event=>{const checked=event.target.checked;setModules(current=>checked?[...new Set([...current,module.key])]:current.filter(key=>key!==module.key));}}/>{language==='EN'?domainLabel(module.key,'en'):module.label}</label>)}</fieldset>
-   <P6ReasonField value={reason} onChange={setReason} disabled={loading}/>{error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{invitationCommandError(error,language)}</p>}
+   <P6ReasonField value={reason} onChange={setReason} disabled={loading||blocked}/>{context.scope==="tenant"&&<p className="text-xs">{copy.reasonMinimum}</p>}{error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{invitationCommandError(error,language)}</p>}
   </P6Modal>
  </div>;
 }
@@ -174,7 +183,10 @@ export function AdminInvitationRowActions({context,row,onView}:{context:AdminCon
  const pending=useRef(false),verificationRequired=useRef(false);
  const language=useP6SelectorLanguage()==='EN'?'EN':'FR';
  const copy=adminInvitationCopy[language];
- const canCancel=context.permissions.includes('ADMIN')&&adminInvitationCanOfferCancellation(context.authoritySource,row);
+ const canCancel=context.permissions.includes('ADMIN')&&canOfferAdminInvitationAction(context,"cancel_invitation")&&
+  (context.scope==="platform"||(row.organization_id===context.activeTenantId&&["admin","manager","member"].includes(String(row.intended_role))))&&
+  adminInvitationCanOfferCancellation(context.authoritySource,row);
+ const validReason=reasonValid(reason)&&(context.scope==="platform"||reason.trim().length>=12);
  const canRead=context.permissions.includes('READ');
  function readBack(){
   if(!canRead||pending.current)return;
@@ -189,7 +201,7 @@ export function AdminInvitationRowActions({context,row,onView}:{context:AdminCon
   setError(null);
  }
  async function submit(){
-  if(!canCancel||!reasonValid(reason)||pending.current||verificationRequired.current)return;
+  if(!canCancel||!validReason||pending.current||verificationRequired.current)return;
   pending.current=true;
   setLoading(true);setError(null);
   try{
@@ -214,9 +226,10 @@ export function AdminInvitationRowActions({context,row,onView}:{context:AdminCon
   <P6ActionMenu label={copy.menu} onView={needsReadback&&canRead?readBack:onView}
    extraItems={canCancel&&!needsReadback?[{label:copy.cancel,icon:PauseCircle,onSelect:beginCancellation,tone:"rose"}]:[]}/>
   <P6Modal title={copy.cancel} open={open} onClose={()=>{if(!pending.current)setOpen(false);}}
-   destructive={!needsReadback} loading={loading} onConfirm={canCancel&&!needsReadback&&reasonValid(reason)?submit:undefined}>
+   destructive={!needsReadback} loading={loading} onConfirm={canCancel&&!needsReadback&&validReason?submit:undefined}>
    {!needsReadback&&<p className="text-sm">{copy.cancellation}</p>}
    <P6ReasonField value={reason} onChange={setReason} disabled={loading||needsReadback}/>
+   {context.scope==="tenant"&&<p className="text-xs">{copy.reasonMinimum}</p>}
    {error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{invitationCommandError(error,language)}</p>}
    {needsReadback&&<P6CoverageNotice title={copy.cancellationReadbackTitle} tone="warning"
     action={canRead?<P6Button onClick={readBack}>{copy.cancellationReadbackAction}</P6Button>:undefined}>

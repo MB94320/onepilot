@@ -1,3 +1,4 @@
+import type { AdminTenantInvitationAction } from "./adminInvitationCommandReceipt";
 import type { AdminAccessDelegationOption } from "./adminAccessDelegation";
 import type { CanonicalPermission } from "../v18-core/index";
 
@@ -19,6 +20,7 @@ export type AdminContext = Readonly<{
   membershipLifecycleActions?: readonly AdminMembershipLifecycleAction[];
   canManageAuditDelegations?: boolean;
   accessDelegationOptions?: readonly AdminAccessDelegationOption[]|null;
+  invitationActions?: readonly AdminTenantInvitationAction[];
 }>;
 export function adminMembershipLifecycleActions(value: unknown, authority: AdminContext["authoritySource"]): AdminMembershipLifecycleAction[] {
   if (!value || typeof value !== "object" || !("authority" in value) || value.authority !== authority ||

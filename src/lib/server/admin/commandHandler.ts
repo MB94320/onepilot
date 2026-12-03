@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { getAdminContext } from "./context";
 import { AdminDenied, type AdminScope } from "@/lib/admin/adminContext";
 import { parseAdminCommand } from "@/lib/admin/adminCommand";
+import { canOfferAdminInvitationAction,isAdminTenantInvitationAction } from "@/lib/admin/adminInvitationCommandReceipt";
+import { administerTenantInvitation } from "./invitationCommands";
 import { isAdminAccessDelegationAction } from "@/lib/admin/adminAccessDelegation";
 import { manageAdminAccess } from "./accessDelegation";
 import { createClient } from "@/lib/supabase/server";
@@ -79,6 +81,17 @@ export async function handleAdminCommand(request:Request,scope:AdminScope,refere
    const context=await getAdminContext(scope,reference);
    const command=parseAdminCommand(context,JSON.parse(text));
 
+   if(scope==="tenant"&&isAdminTenantInvitationAction(command.action)){
+    if(!canOfferAdminInvitationAction(context,command.action))return failure("ADMIN_CUTOVER_REQUIRED",503);
+    const result=await administerTenantInvitation(await createClient(),command.tenantId,command.action,command.targetId,command.reason,command.payload);
+    if(result.rpcError){
+     if(result.rpcError.code==="PGRST202")return failure("ADMIN_CUTOVER_REQUIRED",503);
+     const code=Object.keys(errors).find(key=>result.rpcError.message.includes(key))??"FORBIDDEN";
+     return failure(code,code==="NOT_FOUND"?404:code==="CONFLICT"?409:["VALIDATION_ERROR","SEAT_LIMIT_EXCEEDED"].includes(code)?400:403);
+    }
+    if(!result.receipt)return failure(result.error,result.error==="MUTATION_VERIFICATION_PENDING"?409:400);
+    return NextResponse.json({ok:true,verified:true,action:command.action,tenantId:command.tenantId,targetId:command.targetId,result:result.receipt},{headers});
+   }
    if(isAdminAccessDelegationAction(command.action)){
     if(!context.accessDelegationOptions)return failure("ADMIN_CUTOVER_REQUIRED",503);
     const db=await createClient();

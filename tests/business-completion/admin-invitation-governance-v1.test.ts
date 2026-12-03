@@ -1,3 +1,4 @@
+import {canOfferAdminInvitationAction} from '../../src/lib/admin/adminInvitationCommandReceipt.ts';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
@@ -35,7 +36,7 @@ test('the authorized invitation detail exposes prepared modules and the governed
  assert.match(workspace,/\['module_keys',invitationCopy\.modules,'text'\]/);
  assert.match(workspace,/adminInvitationExplanation\(context\.authoritySource,\{\s*status:detail\.status,intended_role:detail\.intended_role,revoked_at:detail\.revoked_at,delivery_state:detail\.delivery_state,\s*\},language\)/);
  assert.match(workspace,/key==='module_keys'\?<P6Domains/);
- assert.match(actions,/context\.permissions\.includes\('ADMIN'\)&&adminInvitationCanOfferCancellation\(context\.authoritySource,row\)/);
+ assert.match(actions,/context\.permissions\.includes\('ADMIN'\)&&canOfferAdminInvitationAction\(context,"cancel_invitation"\)[\s\S]*?adminInvitationCanOfferCancellation\(context\.authoritySource,row\)/);
  assert.doesNotMatch(actions,/adminInvitationExplanation\(/);
 });
 
@@ -156,6 +157,7 @@ function mountCancellation(language:'FR'|'EN',request:typeof fetch){
   'next/navigation':{useRouter:()=>({refresh:()=>refreshes.push(register.toString())})},
   '@/lib/admin/adminInvitationWorkspaceCopy':invitationCopy,
   '@/lib/admin/adminInvitationGovernance':{adminInvitationCanOfferCancellation},
+  '@/lib/admin/adminInvitationCommandReceipt':{canOfferAdminInvitationAction},
   '@/lib/p6-ui/reason':{validAuditReason},
   '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
   '@/components/p6/P6Primitives':{
@@ -184,7 +186,7 @@ function mountCancellation(language:'FR'|'EN',request:typeof fetch){
  function render(row=currentInvitation, permissions:readonly string[]=['READ','ADMIN']):{html:string;modal:Modal|undefined}{
   index=0;refIndex=0;buttons.clear();
   const html=renderToStaticMarkup(React.createElement(entries.AdminInvitationRowActions,{
-   context:{scope:'tenant',tenantReference:'asteria-industries',activeTenantId:tenant,permissions,authoritySource:'tenant_admin'},
+   context:{scope:'tenant',tenantReference:'asteria-industries',activeTenantId:tenant,permissions,authoritySource:'tenant_admin',invitationActions:['cancel_invitation']},
    row,onView:()=>{register=new URLSearchParams(mergeWorkspaceQuery(register,adminInvitationsWorkspaceDefaults,{admin_invitation:row.id}));},
   }));
   return {html,modal};

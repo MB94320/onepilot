@@ -106,7 +106,7 @@ test("the user action and tenant route fail closed and keep existing lifecycle g
  const contextSource=readFileSync("src/lib/server/admin/context.ts","utf8");
  const handler=readFileSync("src/lib/server/admin/commandHandler.ts","utf8");
  const view=readFileSync("src/components/admin/AdminProductActions.tsx","utf8");
- assert.match(contextSource,/mayReadDelegationOptions.*ROLE_SIMULATION_COOKIE/);
+ assert.match(contextSource,/mayReadTenantAccessCapabilities.*ROLE_SIMULATION_COOKIE/);
  assert.match(handler,/if\(!context.accessDelegationOptions\)return failure\("ADMIN_CUTOVER_REQUIRED",503\)/);
  assert.match(handler,/context.membershipLifecycleActions.some/);
  assert.match(view,/context.scope==="tenant"[\s\S]*?Array.isArray\(context.accessDelegationOptions\)/);

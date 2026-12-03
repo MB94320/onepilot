@@ -7,6 +7,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
 import {adminDenial,AdminDenied} from '../../src/lib/admin/adminContext.ts';
 import {isAdminAccessDelegationAction} from '../../src/lib/admin/adminAccessDelegation.ts';
+import {canOfferAdminInvitationAction,isAdminTenantInvitationAction} from '../../src/lib/admin/adminInvitationCommandReceipt.ts';
 import {parseAdminCommand} from '../../src/lib/admin/adminCommand.ts';
 import {confirmedAdminPlanChange} from '../../src/lib/admin/currentSubscription.ts';
 import {accountSubscriptionReceipt} from '../../src/lib/subscription/accountSubscriptionConfirmation.ts';
@@ -50,6 +51,7 @@ function mountHandler({before=former,after=fresh,received=receipt,denied=false}=
   './context':{getAdminContext:async()=>{if(denied)throw new AdminDenied('ROLE_DENIED',403);return {scope:'platform'};}},
   '@/lib/admin/adminContext':{AdminDenied,adminDenial},'@/lib/admin/adminCommand':{parseAdminCommand},
   '@/lib/admin/adminAccessDelegation':{isAdminAccessDelegationAction},'./accessDelegation':{},
+  '@/lib/admin/adminInvitationCommandReceipt':{canOfferAdminInvitationAction,isAdminTenantInvitationAction},'./invitationCommands':{},
   '@/lib/supabase/server':{createClient:async()=>({from,rpc:async(name:string,args:Record<string,unknown>)=>{
    assert.equal(name,'p6_admin_command');
    assert.equal(args.p_target,old);
