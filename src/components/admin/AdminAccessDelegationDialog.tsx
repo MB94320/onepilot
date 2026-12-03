@@ -8,7 +8,7 @@ import {domainLabel} from "@/lib/p6-ui/domainLabels";
 import {validAuditReason} from "@/lib/p6-ui/reason";
 import {formatP6DateTime} from "@/lib/p6-ui/formatters";
 import {
- adminAccessDelegationRule,sameDelegationOption,validAdminAccessDelegationPayload,
+ adminAccessDelegationRule,isAdminProjectDelegationOption,sameDelegationOption,validAdminAccessDelegationPayload,
  type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminAccessDelegationRule,
 } from "@/lib/admin/adminAccessDelegation";
 
@@ -17,7 +17,7 @@ type Project={id:string;organization_id:string;name:string};
 
 const fr={
  title:"Gérer les délégations",recipient:"Compte",operation:"Action",create:"Attribuer",extend:"Prolonger",revoke:"Révoquer",
- module:"Module",permission:"Permission",scope:"Périmètre",project:"Projet",rule:"Délégation",start:"Début (facultatif)",end:"Échéance",
+ module:"Module",permission:"Permission",scope:"Périmètre",project:"Projet",planning:"Planification WBS du projet",planningRead:"Lecture des tâches et dépendances du WBS pour ce projet.",rule:"Délégation",start:"Début (facultatif)",end:"Échéance",
  noEnd:"Sans échéance",select:"Sélectionner",current:"Échéance actuelle",unavailable:"Les délégations autorisées ne sont pas disponibles.",
  retry:"Fermez la fenêtre puis réessayez depuis la fiche utilisateur.",localDates:"Les dates saisies utilisent le fuseau horaire de votre navigateur.",
  loading:"Lecture des délégations…",noOptions:"Aucune attribution disponible pour ce compte.",
@@ -28,7 +28,7 @@ const fr={
 };
 const en:typeof fr={
  title:"Manage delegations",recipient:"Account",operation:"Action",create:"Grant",extend:"Extend",revoke:"Revoke",
- module:"Module",permission:"Permission",scope:"Scope",project:"Project",rule:"Delegation",start:"Start (optional)",end:"Expiry",
+ module:"Module",permission:"Permission",scope:"Scope",project:"Project",planning:"Project WBS planning",planningRead:"Read WBS tasks and dependencies for this project.",rule:"Delegation",start:"Start (optional)",end:"Expiry",
  noEnd:"No expiry",select:"Select",current:"Current expiry",unavailable:"Authorized delegations are unavailable.",
  retry:"Close this window and retry from the user record.",localDates:"Entered dates use your browser time zone.",
  loading:"Loading delegations…",noOptions:"No assignment is available for this account.",
@@ -85,11 +85,11 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  },[recipientId,tenantId,tenantReference]);
 
  const eligibleProjects=projects.filter(project=>project.organization_id===tenantId);
- const selectableOptions=canCreate&&eligibleProjects.length?options.filter(option=>option.scope_key==="project"):[];
+ const selectableOptions=canCreate&&eligibleProjects.length?options.filter(isAdminProjectDelegationOption):[];
  const moduleKeys=[...new Set(selectableOptions.map(option=>option.module_key))];
  const moduleOptions=selectableOptions.filter(option=>option.module_key===moduleKey);
  const selected=moduleOptions.find(option=>optionKey(option)===optionSelection);
- const extendable=rows?.filter(rule=>rule.ends_at!==null&&Date.parse(rule.ends_at)>openedAt&&options.some(option=>sameDelegationOption(option,rule)))??[];
+ const extendable=rows?.filter(rule=>isAdminProjectDelegationOption(rule)&&rule.ends_at!==null&&Date.parse(rule.ends_at)>openedAt&&options.some(option=>sameDelegationOption(option,rule)))??[];
  const availableRules=operation==="extend"?extendable:rows??[];
  const selectedRule=availableRules.find(rule=>rule.id===grantId);
  const start=instant(startsAt);
@@ -102,8 +102,9 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
   (operation==="create"?Boolean(selected&&eligibleProjects.some(project=>project.id===projectId)&&(!startsAt||(start&&Date.parse(start)>=openedAt))&&(!endsAt||(end&&Date.parse(end)>openedAt)))
    :Boolean(selectedRule&&(operation==="revoke"||(end&&Date.parse(end)>Date.parse(selectedRule.ends_at??"")))));
  const date=(value:string)=>formatP6DateTime(value,{locale,timeZone:"UTC"});
+ const scopeTitle=(scope:string)=>scope==="projects.planning"?copy.planning:scope==="project"?copy.project:scope;
  const ruleTitle=(rule:AdminAccessDelegationRule)=>[
-  domainLabel(rule.module_key,locale),rule.permission_key,rule.scope_key,
+  domainLabel(rule.module_key,locale),rule.permission_key,scopeTitle(rule.scope_key),
   eligibleProjects.find(project=>project.id===rule.scope_id)?.name??rule.scope_id,
  ].join(" · ");
 
@@ -147,9 +148,10 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
      <select className={goldenInputClassName} value={optionSelection} disabled={!moduleKey||saving}
       onChange={event=>{setOptionSelection(event.target.value);setProjectId("");}}>
       <option value="">{copy.select}</option>
-      {moduleOptions.map(option=><option key={optionKey(option)} value={optionKey(option)}>{option.permission_key} · {copy.project}</option>)}
+      {moduleOptions.map(option=><option key={optionKey(option)} value={optionKey(option)}>{option.permission_key} · {scopeTitle(option.scope_key)}</option>)}
      </select>
     </label>
+    {selected?.scope_key==="projects.planning"&&<p className="text-xs sm:col-span-2">{copy.planningRead}</p>}
     <label className="grid gap-1 text-sm sm:col-span-2">{copy.project}
      <select className={goldenInputClassName} value={projectId} disabled={!selected||saving} onChange={event=>setProjectId(event.target.value)}>
       <option value="">{copy.select}</option>

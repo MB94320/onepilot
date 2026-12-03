@@ -78,6 +78,34 @@ test("create checks live authority options and verifies the exact persisted reci
  assert.deepEqual(testDb.calls[1],{name:"p6_admin_access_delegation_read",args:{p_tenant:tenant,p_grant:grant}});
 });
 
+test("WBS creation requires an exact advertised READ and an individual project",async()=>{
+ const planning={module_key:"projects",permission_key:"READ",scope_key:"projects.planning"};
+ const planningWrite={...planning,permission_key:"WRITE"};
+ const wrongModule={...planning,module_key:"finance"};
+ const optionsFor=(options:typeof planning[])=>contract.adminAccessDelegationOptions({organization_id:tenant,options},tenant)!
+  .filter(contract.isAdminProjectDelegationOption);
+ assert.deepEqual(optionsFor([option]),[option]);
+ assert.deepEqual(optionsFor([option,planning,planningWrite,wrongModule]),[option,planning]);
+
+ const patch={...planning,scope_id:project,starts_at:start,ends_at:end};
+ const input={action:"create_access_delegation",tenantId:tenant,targetId:user,reason,payload:patch};
+ assert.deepEqual(parseAdminCommand(context,input).payload,patch);
+ for(const payload of [{...patch,...planningWrite},{...patch,...wrongModule},{...patch,scope_id:"all"}]){
+  assert.throws(()=>parseAdminCommand(context,{...input,payload}),/VALIDATION_ERROR/);
+ }
+ assert.throws(()=>parseAdminCommand(context,{...input,tenantId:other}),/TENANT_DENIED/);
+
+ const persisted={...record,...planning};
+ const ready=fixture({rpc:persisted,read:{...persisted,effect:"allow"}});
+ assert.deepEqual(await port.manageAdminAccess(ready.db,input.action,tenant,user,reason,patch,[option]),{error:"ROLE_DENIED"});
+ assert.equal(ready.calls.length,0);
+ assert.deepEqual(await port.manageAdminAccess(ready.db,input.action,tenant,user,reason,patch,[planning]),{receipt:persisted});
+ assert.deepEqual(ready.calls[0].args,{
+  p_tenant:tenant,p_action:"create",p_target:user,p_reason:reason,p_module:"projects",
+  p_permission:"READ",p_scope:"projects.planning",p_scope_id:project,p_starts_at:start,p_ends_at:end,
+ });
+ assert.deepEqual(ready.calls[1],{name:"p6_admin_access_delegation_read",args:{p_tenant:tenant,p_grant:grant}});
+});
 test("extend and revoke verify the exact original grant and second read",async()=>{
  const extended={...record,ends_at:"2026-12-05T08:00:00Z"};
  const revoked={...record,revoked_at:"2026-12-03T11:00:00Z"};

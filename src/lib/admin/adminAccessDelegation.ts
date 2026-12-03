@@ -16,6 +16,12 @@ const key=(value:unknown):value is string=>typeof value==="string"&&KEY_PATTERN.
 export const adminAccessDelegationTimestamp=(value:unknown):value is string=>typeof value==="string"&&TIMESTAMP_PATTERN.test(value)&&Number.isFinite(Date.parse(value));
 export const sameDelegationOption=(a:AdminAccessDelegationOption,b:AdminAccessDelegationOption)=>
  a.module_key===b.module_key&&a.permission_key===b.permission_key&&a.scope_key===b.scope_key;
+
+export function isAdminProjectDelegationOption(value:AdminAccessDelegationOption){
+ if(value.permission_key!=="READ")return false;
+ if(value.scope_key==="projects.planning")return value.module_key==="projects";
+ return value.scope_key==="project"&&(value.module_key==="projects"||value.module_key==="finance");
+}
 export function isAdminAccessDelegationAction(action:string):action is AdminAccessDelegationAction {
  return (ADMIN_ACCESS_DELEGATION_ACTIONS as readonly string[]).includes(action);
 }
@@ -58,7 +64,8 @@ export function adminAccessDelegationRule(value:unknown,tenant:string):AdminAcce
 export function validAdminAccessDelegationPayload(action:AdminAccessDelegationAction,patch:Record<string,unknown>){
  if(action==="revoke_access_delegation")return Object.keys(patch).length===0;
  if(action==="extend_access_delegation")return Object.keys(patch).length===1&&adminAccessDelegationTimestamp(patch.ends_at);
- return option(patch)!==null&&uuid(patch.scope_id)&&
+ const selected=option(patch);
+ return selected!==null&&isAdminProjectDelegationOption(selected)&&uuid(patch.scope_id)&&
   (patch.starts_at==null||adminAccessDelegationTimestamp(patch.starts_at))&&
   (patch.ends_at==null||adminAccessDelegationTimestamp(patch.ends_at))&&
   (typeof patch.starts_at!=="string"||typeof patch.ends_at!=="string"||Date.parse(patch.ends_at)>Date.parse(patch.starts_at));

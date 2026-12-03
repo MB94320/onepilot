@@ -1,7 +1,8 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
-import { requireAdminSection, type AdminContext, type AdminSection } from "@/lib/admin/adminContext";
+import { AdminDenied, requireAdminSection, type AdminContext, type AdminSection } from "@/lib/admin/adminContext";
 import { readAdminModel } from "./readModelCore";
+import { membershipHistoryUuid,parseMembershipHistory } from "@/lib/admin/adminMembershipHistory";
 export type { AdminRow } from "./readModelCore";
 
 /** Only a resolved, verified server context selects the read scope. */
@@ -9,4 +10,25 @@ export async function readAdminSection(context: AdminContext, section: AdminSect
   requireAdminSection(context, section);
   const db = await createClient();
   return readAdminModel(db, context, section, page);
+}
+
+/** A bounded projection of the canonical audit log for a single tenant membership. */
+export async function readAdminMembershipHistory(context:AdminContext, userId:string){
+  requireAdminSection(context,"audit");
+  const tenant=context.activeTenantId;
+  if(context.scope!=="tenant"||!tenant||context.authoritySource==="platform_superadmin")throw new AdminDenied("TENANT_DENIED");
+  if(!membershipHistoryUuid.test(userId))throw new AdminDenied("FORBIDDEN",400);
+
+  const db=await createClient();
+  const result=await db.rpc("p6_admin_membership_history" as never,{p_tenant:tenant,p_target:userId} as never);
+  if(result.error){
+    if(result.error.code==="42501")throw new AdminDenied("FORBIDDEN",403);
+    if(result.error.code==="P0002")throw new AdminDenied("TENANT_DENIED",404);
+    throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
+  }
+  const receipt=result.data as {organization_id?:unknown;user_id?:unknown;rows?:unknown}|null;
+  if(receipt?.organization_id!==tenant||receipt.user_id!==userId)throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
+  const history=parseMembershipHistory(receipt.rows,tenant,userId);
+  if(!history)throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
+  return {organization_id:tenant,user_id:userId,...history};
 }

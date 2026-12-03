@@ -1,3 +1,4 @@
+import {AdminMembershipHistory} from "./AdminMembershipHistory";
 import {AdminProjectRoles} from './AdminProjectRoles';
 import {useRef,useState} from 'react';
 import {readAdminAccessRulePage,type AdminAccessRuleCursor} from '@/lib/admin/adminAccessRulePage';
@@ -108,6 +109,8 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
       <div><dt>{copy.status}</dt><dd>{adminUserValue('status',membership.status,language)}</dd></div>
       <div><dt>{copy.modules}</dt><dd><P6Domains domains={membership.module_keys??[]}/></dd></div>
      </dl>
+     {context.scope==='tenant'&&context.authoritySource!=='platform_superadmin'&&context.tenantReference&&membership.organization_id===context.activeTenantId&&
+      <AdminMembershipHistory key={pageKey} tenantId={membership.organization_id} tenantReference={context.tenantReference} userId={row.id} language={language}/>}
     </li>)}
    </ul>}
   </section>
