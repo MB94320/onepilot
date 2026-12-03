@@ -22,6 +22,7 @@ export type PulseChatTurn = {
   reply?: PulseChatReply;
   internalAnswer?: string;
   restored?: boolean;
+  replayStatus?: "refreshed" | "denied" | "unavailable";
   archiveId?: string;
   replay?: PulseReplay;
   replayPageKey?: string;
@@ -43,7 +44,11 @@ const ConversationContext = createContext<{
   turns: readonly PulseChatTurn[];
   add: (turn:PulseChatTurn) => void;
   reset: () => void;
-  restoreAnswer: (turn:PulseChatTurn,answer:string,links:PulseChatTurn["links"])=>void;
+  restoreAnswer: (turn:PulseChatTurn, outcome: {
+    status: NonNullable<PulseChatTurn["replayStatus"]>;
+    answer?: string;
+    links: PulseChatTurn["links"];
+  })=>void;
   archive: ReturnType<typeof usePulsePromptHistory>;
   threadId?: string;
   saving: boolean;
@@ -98,8 +103,9 @@ export function P6PulseConversationSession({actorId,simulationScope,children}:{
       if(saving&&threadId) void archive.write({action:"append",threadId,turnId:archivedTurn.archiveId,text:turn.question,start:!previousId,
         ...(archive.supportsContext&&turn.replay?{replay:turn.replay}:{})});
     },
-    restoreAnswer:(turn,internalAnswer,links)=>setHistory(previous=>previous.scope===scope&&previous.threadId===history.threadId
-      ?{...previous,turns:previous.turns.map(item=>item.archiveId===turn.archiveId?{...item,internalAnswer,links}:item)}
+    restoreAnswer:(turn,outcome)=>setHistory(previous=>previous.scope===scope&&previous.threadId===history.threadId
+      ?{...previous,turns:previous.turns.map(item=>item.restored&&item.archiveId===turn.archiveId
+        ?{...item,internalAnswer:outcome.answer,links:outcome.links,replayStatus:outcome.status}:item)}
       :previous),
     reset: () => setHistory(previous => previous.scope===scope ? {scope,turns:emptyTurns} : previous),
     resume: async threadId=>{

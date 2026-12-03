@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
-import {pulseChatIsFollowUp,pulseChatProjectReference,pulseChatSources} from '../../src/lib/business/pulseChatContext.ts';
+import {pulseChatIsFollowUp,pulseChatProjectReference,pulseChatReplaySelection,pulseChatSources} from '../../src/lib/business/pulseChatContext.ts';
 import {pulseOperationalTopic} from '../../src/lib/business/pulseOperationalTopic.ts';
 import {pulseReplyAnalysisAnchor} from '../../src/lib/business/pulsePromptHistory.ts';
 import {createElement} from 'react';
@@ -119,13 +119,19 @@ test('Pulse only forwards a message when the user selects BYOK and the project r
  const question='What risks affect PRJ-2026-003?';
 
  async function send(provider:string|null,readStatus=200,reportedCode=projectCode,draft=question,
-   priorTurns:Record<string,unknown>[]=[]) {
+   priorTurns:Record<string,unknown>[]=[],replayThread=false) {
   const calls:{url:string;init:RequestInit}[]=[];
   const turns:Record<string,unknown>[]=[];
+  const restored:{turn:unknown;outcome:unknown}[]=[];
   let submit:((event:{preventDefault:()=>void})=>void)|undefined;
+  let refresh:(()=>void)|undefined;
   let stateIndex=0;
   const elements={
    ...jsxRuntime,
+   jsx:(type:unknown,props:{children?:unknown;onClick?:()=>void},key:unknown)=>{
+    if(type==='button'&&props.children==='Refresh this conversation’s answers') refresh=props.onClick;
+    return jsxRuntime.jsx(type,props,key);
+   },
    jsxs:(type:unknown,props:{onSubmit?:typeof submit},key:unknown)=>{
     if(type==='form'&&props.onSubmit)submit=props.onSubmit;
     return jsxRuntime.jsxs(type,props,key);
@@ -146,16 +152,20 @@ test('Pulse only forwards a message when the user selects BYOK and the project r
    '@/lib/business/assistantProjectFacts':{assistantProjectId:(value:string)=>value===projectId?value:null,assistantProjectReference:(value:string)=>value.trim()||null},
    '@/lib/business/pulseOperationalTopic':{pulseOperationalTopic},
    '@/lib/business/pulsePromptHistory':{pulseReplyAnalysisAnchor},
-   '@/lib/business/pulseChatContext':{pulseChatIsFollowUp,pulseChatProjectReference,pulseChatSources},
+   '@/lib/business/pulseChatContext':{pulseChatIsFollowUp,pulseChatProjectReference,pulseChatReplaySelection,pulseChatSources},
    '@/lib/business/assistantTopics':{assistantDomains:[],assistantSourceLabelsEn:{}},
    '@/lib/p6-ui/formatters':{formatP6Number:(value:number)=>String(value)},
    '@/components/branding/P6PulseIcon':{P6PulseIcon:()=>null},
    './P6PulseHistoryControl':{P6PulseHistoryControl:()=>null},
    './P6PulseConversationSession':{usePulseConversation:()=>({scope:org,turns:priorTurns,
-    add:(turn:Record<string,unknown>)=>turns.push(turn),reset:()=>{}})},
+    add:(turn:Record<string,unknown>)=>turns.push(turn),reset:()=>{},
+    restoreAnswer:(turn:unknown,outcome:unknown)=>restored.push({turn,outcome})})},
   };
   const fakeFetch=async(url:string,init:RequestInit)=>{
    calls.push({url,init});
+   if(url.endsWith('/ai/analyze')&&JSON.parse(String(init.body)).question==='Restricted older question') {
+    return Response.json({status:'answered',answer:'must not appear',links:[{label:'Secret',href:'/orion/finance/marges'}]},{status:403});
+   }
    if(url.endsWith('/ai/analyze'))return Response.json({status:'answered',answer:'Recognised revenue: 1,800 euros.',links:[
     {label:'Finance',href:'/orion/finance/marges'},
     {label:'Different tenant',href:'/nexa/finance/marges'},
@@ -168,17 +178,22 @@ test('Pulse only forwards a message when the user selects BYOK and the project r
   new Function('require','exports','fetch',code)((name:string)=>Object.hasOwn(stubs,name)?stubs[name]:require(name),exports,fakeFetch);
   const Chat=exports.P6PulseChat as (props:{orgId:string})=>React.ReactNode;
   Chat({orgId:org});
-  assert.ok(submit);
-  submit({preventDefault(){}});
+  if(replayThread){
+   assert.ok(refresh);
+   refresh();
+  } else {
+   assert.ok(submit);
+   submit({preventDefault(){}});
+  }
   await new Promise<void>(resolve=>setImmediate(resolve));
-  return {calls,turns};
+  return {calls,turns,restored};
  }
 
  const internal=await send(null);
  assert.equal(internal.calls.length,1);
  assert.equal(internal.calls[0].url,'/api/organizations/orion/ai/analyze');
  assert.equal(internal.calls[0].init.method,'POST');
- assert.deepEqual(JSON.parse(String(internal.calls[0].init.body)),{question,language:'EN',context:{project:projectCode}});
+ assert.deepEqual(JSON.parse(String(internal.calls[0].init.body)),{question,language:'EN',context:{project:projectCode,scope:'project'}});
  assert.equal(internal.turns[0].analysisQuestion,question);
  assert.equal(internal.turns[0].reply,undefined);
  const finance=await send(null,200,projectCode,'What is our total margin?');
@@ -208,6 +223,21 @@ test('Pulse only forwards a message when the user selects BYOK and the project r
  const denied=await send('anthropic',403);
  assert.equal(denied.calls.length,1);
  assert.equal(denied.turns[0].projectRead,'denied');
+ const oldQuestion={restored:true,question:'Restricted older question',links:[],replay:{language:'FR',context:{project:projectCode}}};
+ const currentQuestion={restored:true,question,links:[],replay:{language:'EN',context:{period:'2026-11'}}};
+ const noReplay={restored:true,question:'Previous provider request',links:[]};
+ const history=await send('anthropic',200,projectCode,'',[oldQuestion,noReplay,currentQuestion],true);
+ assert.equal(history.calls.length,2);
+ assert.ok(history.calls.every(call=>call.url==='/api/organizations/orion/ai/analyze'&&call.init.cache==='no-store'));
+ assert.deepEqual(history.calls.map(call=>JSON.parse(String(call.init.body))),[
+  {question:oldQuestion.question,...oldQuestion.replay},
+  {question:currentQuestion.question,...currentQuestion.replay},
+ ]);
+ assert.deepEqual(history.restored,[
+  {turn:oldQuestion,outcome:{status:'denied',links:[]}},
+  {turn:currentQuestion,outcome:{status:'refreshed',answer:'Recognised revenue: 1,800 euros.',links:[{label:'Finance',href:'/orion/finance/marges'}]}},
+ ]);
+ assert.deepEqual(history.turns,[]);
  const mismatch=await send('anthropic',200,'PRJ-2026-999');
  assert.equal(mismatch.turns[0].reply,undefined);
  assert.equal(mismatch.turns[0].providerFailure,'unavailable');

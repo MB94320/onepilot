@@ -3,6 +3,7 @@
 import {useState} from "react";
 import {ChevronDown, ClipboardCheck, Scale} from "lucide-react";
 import {FinanceClosureTracking} from "./FinanceClosureTracking";
+import {FinanceClosureReconciliation} from "./FinanceClosureReconciliation";
 import {closureReviewProjects} from "@/lib/finance/closureReviewWorkflow";
 import {FinanceWorkingCapitalPreview, type FinanceWorkingCapitalScope} from "./FinanceWorkingCapitalPreview";
 import OnepilotPdfButton from "@/components/projects/OnepilotPdfButton";
@@ -130,6 +131,8 @@ export function FinanceClosureReview({
           projects={closureReviewProjects(rows)} />
         <FinanceClosureTracking key={`${organizationId}:organization`} scope="organization" language={language} organizationId={organizationId} canExport={canExport}
           defaultMonth={coverage?.entries.find(entry => entry.kind === "month")?.period} />
+        <FinanceClosureReconciliation key={organizationId} language={language} organizationId={organizationId}
+          defaultMonth={coverage?.entries.find(entry => entry.kind === "month")?.period} canCopy={canCopy} canExport={canExport} />
       </>}
       {allReviewRows.length > 0 && <details className="group mt-3" onToggle={event => setReportOpen(event.currentTarget.open)}>
         <summary className="flex cursor-pointer list-none items-center gap-2 rounded py-1 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">

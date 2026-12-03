@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {reconcileClosureReversals} from "./finance-closure-reconciliation.ts";
+import {CLOSURE_JOURNAL_IMPORT_LIMIT, importClosureJournal} from "../../../src/lib/finance/closureReconciliation.ts";
 
 const original = {
   id: "ext-n-a", organizationId: "orion", journalId: "adjustments", postedOn: "2026-12-31",
@@ -76,4 +77,36 @@ test("reports a reversal posted later than opening within N+1", () => {
   const result = reconcileClosureReversals({...snapshot, entries: [original, {...reversal, postedOn: "2027-01-02"}]});
   assert.equal(result.rows[0].status, "matched");
   assert.equal(result.rows[0].postedAfterOpening, true);
+});
+
+const selectedScope = {organizationId: "orion", month: "2026-12-01"};
+function extractEntry({id, postedOn, kind, currency, signedMinorUnits, reconciliationKey, status, reversesEntryId}: typeof original | typeof reversal) {
+  return {id, postedOn, kind, currency, signedMinorUnits, reconciliationKey, status, reversesEntryId};
+}
+const extract = {version: 1, ...selectedScope, journalId: "adjustments", sourceDocument: "journal-n-n1",
+  coverage: snapshot.completeCoverage, entries: [extractEntry(original), extractEntry(reversal)]};
+
+test("imports a scoped extract and reports the exact year-end reversal", () => {
+  const view = importClosureJournal(JSON.stringify(extract), selectedScope);
+  assert.equal(view.sourceDocument, "journal-n-n1");
+  assert.equal(view.coverageComplete, true);
+  assert.deepEqual(view.rows, [{entryId: original.id, status: "matched", reversalIds: [reversal.id],
+    postedAfterOpening: false, kind: "FAE", currency: "EUR"}]);
+  assert.equal(importClosureJournal(JSON.stringify({...extract, coverage: null}), selectedScope).rows[0].status, "incomplete");
+});
+
+test("rejects tenant, month and unknown entry fields at the import boundary", () => {
+  assert.throws(() => importClosureJournal(JSON.stringify(extract), {...selectedScope, organizationId: "nexa"}), /organizationId/);
+  assert.throws(() => importClosureJournal(JSON.stringify(extract), {...selectedScope, month: "2027-01-01"}), /month/);
+  const expanded = {...extract, entries: [{...extract.entries[0], organizationId: "nexa"}]};
+  assert.throws(() => importClosureJournal(JSON.stringify(expanded), selectedScope), /entries\.1/);
+});
+
+test("rejects malformed entries and bounds input size and amount precision", () => {
+  assert.throws(() => importClosureJournal("x".repeat(CLOSURE_JOURNAL_IMPORT_LIMIT + 1), selectedScope), /file\.size/);
+  assert.throws(() => importClosureJournal(JSON.stringify({...extract, entries: Array(501).fill({})}), selectedScope), /entries/);
+  const invalidDate = {...extract, entries: [{...extract.entries[0], postedOn: "2026-12-32"}]};
+  assert.throws(() => importClosureJournal(JSON.stringify(invalidDate), selectedScope), /entries\.1\.postedOn/);
+  const imprecise = {...extract, entries: [{...extract.entries[0], signedMinorUnits: Number.MAX_SAFE_INTEGER + 1}]};
+  assert.throws(() => importClosureJournal(JSON.stringify(imprecise), selectedScope), /entries\.1\.signedMinorUnits/);
 });

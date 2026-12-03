@@ -9,7 +9,7 @@ import * as windows from '../../src/lib/admin/adminUserAccessScope.ts';
 import * as userCopy from '../../src/lib/admin/adminUsersCopy.ts';
 import * as workspace from '../../src/lib/admin/adminUsersWorkspace.ts';
 import {formatP6DateTime} from '../../src/lib/p6-ui/formatters.ts';
-const {adminUserGrantWindowState}=windows;
+const {adminUserAccessModules,adminUserGrantWindowState}=windows;
 const {adminUsersCopy}=userCopy;
 
 const now=Date.parse('2026-11-14T12:00:00.000Z');
@@ -33,7 +33,7 @@ test('tenant User details show only permitted rule dates and restore the validit
  const compiled=ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX},reportDiagnostics:true});
  assert.equal(compiled.diagnostics?.length,0);
  const fallback=createRequire(import.meta.url);
- function render(language:'FR'|'EN',scope:'tenant'|'platform',search=''){
+ function render(language:'FR'|'EN',scope:'tenant'|'platform',search='',access?:windows.AdminUserAccessSources){
   const address=new URL('http://localhost/admin?'+search);
   const dependencies:Record<string,unknown>={
    'next/navigation':{useSearchParams:()=>new URLSearchParams(address.searchParams.toString())},
@@ -45,8 +45,8 @@ test('tenant User details show only permitted rule dates and restore the validit
   };
   const shipped={} as {AdminUserDetails:React.ComponentType<Record<string,unknown>>};
   new Function('require','exports',compiled.outputText)((id:string)=>dependencies[id]??fallback(id),shipped);
-  return renderToStaticMarkup(React.createElement(shipped.AdminUserDetails,{row:{id:user,memberships:[]},context:{scope,activeTenantId:tenant},
-   options:{grants,projects,organizations:[{id:tenant,name:'Asteria'},{id:foreign,name:'Orion'}]},language}));
+  return renderToStaticMarkup(React.createElement(shipped.AdminUserDetails,{row:{id:user,memberships:access?[{organization_id:tenant,organization:'Asteria',role:'member',status:'active'}]:[]},context:{scope,activeTenantId:tenant},
+   options:{grants,projects,modules:[{key:'finance',label:'Finance'}],tenantUserAccess:access,organizations:[{id:tenant,name:'Asteria'},{id:foreign,name:'Orion'}]},language}));
  }
  const restored=render('EN','tenant','admin_user_rule=deny&admin_user_rule_state=expired');
  assert.match(restored,/Project 1/);
@@ -63,6 +63,29 @@ test('tenant User details show only permitted rule dates and restore the validit
  const wrongScope=render('FR','tenant',`admin_user_org=${foreign}`);
  assert.match(wrongScope,/Un filtre de cette fiche n’est plus disponible/);
  assert.doesNotMatch(wrongScope,/Project [12345]/);
+ const delegated:windows.AdminUserExplicitRule={
+  ...grant(),id:'finance-rule',organization_id:tenant,user_id:user,module_key:'finance',scope_key:'finance.billing',
+  scope_id:tenant,permission_key:'READ',effect:'allow',
+ };
+ const access:windows.AdminUserAccessSources={rules:[delegated],rolePermissions:[
+  {role_key:'member',module_key:'finance',permission_key:'WRITE'},
+ ],truncated:false};
+ const tree=render('FR','tenant','',access);
+ assert.match(tree,/Sources des droits d’accès/);
+ assert.match(tree,/<summary[^>]*>Finance<\/summary>/);
+ assert.match(tree,/Rôle principal · actions par défaut/);
+ assert.match(tree,/WRITE/);
+ assert.match(tree,/Règle explicite/);
+ assert.match(tree,/finance\.billing/);
+ assert.match(tree,/Le serveur vérifie les droits effectifs/);
+ assert.doesNotMatch(tree,new RegExp(tenant));
+ const notLoaded=render('EN','tenant','',{...access,rules:null});
+ assert.match(notLoaded,/An access source is unavailable/);
+ assert.doesNotMatch(notLoaded,/No role permission or explicit rule|finance\.billing/);
+ const partial=render('EN','tenant','',{...access,rules:[],truncated:true});
+ assert.match(partial,/Older rules may exist/);
+ assert.doesNotMatch(partial,/No role permission or explicit rule/);
+ assert.doesNotMatch(render('FR','platform','',access),/Sources des droits d’accès|finance\.billing/);
 });
 
 test('Project grant windows mirror canonical start, end and revocation boundaries without granting authority',()=>{
@@ -81,6 +104,9 @@ test('Admin read projection includes the canonical validity fields and keeps ten
  assert.match(source,/canonical_access_grants"\)\.select\("id,organization_id,user_id,scope_id,effect,starts_at,ends_at,revoked_at"\)/);
  assert.match(source,/grantsQuery=grantsQuery\.eq\("organization_id",context\.activeTenantId!\)/);
  assert.match(source,/\.eq\("module_key","projects"\)\.eq\("permission_key","READ"\)\.eq\("scope_key","project"\)/);
+ assert.match(source,/\.eq\("organization_id",tenant\)\.in\("user_id",accountIds\)/);
+ assert.match(source,/visibleRules\.some\(rule=>rule\.organization_id!==tenant \|\| !accounts\.has\(rule\.user_id\)\)/);
+ assert.match(source,/rules:rules\.error\?null:visibleRules\.slice\(0,maxRules\)/);
 });
 
 test('User details expose current, scheduled, expired and revoked scope states without replacing action-time authorization',()=>{
@@ -93,4 +119,19 @@ test('User details expose current, scheduled, expired and revoked scope states w
  assert.match(adminUsersCopy.EN.rulesCoverage,/server still re-evaluates effective permission/);
  assert.equal(adminUsersCopy.FR.grantStates.scheduled,'Planifiée');
  assert.equal(adminUsersCopy.EN.grantStates.revoked,'Revoked');
+});
+
+test('access modules keep role defaults and explicit restrictions distinct for the exact tenant and recipient',()=>{
+ const base:windows.AdminUserExplicitRule={
+  ...grant(),id:'match',organization_id:'selected-tenant',user_id:'selected-user',module_key:'finance',
+  permission_key:'WRITE',scope_key:'finance.billing',scope_id:null,effect:'deny',
+ };
+ const access:windows.AdminUserAccessSources={
+  rules:[base,{...base,id:'foreign',organization_id:'foreign-tenant'},{...base,id:'someone-else',user_id:'other-user'}],
+  rolePermissions:[{role_key:'tenant_admin',module_key:'finance',permission_key:'WRITE'},
+   {role_key:'tenant_owner',module_key:'projects',permission_key:'ADMIN'}],truncated:false,
+ };
+ assert.deepEqual(adminUserAccessModules(access,{organizationId:'selected-tenant',userId:'selected-user',role:'admin'}),[
+  {moduleKey:'finance',rolePermissions:['WRITE'],rules:[base]},
+ ]);
 });

@@ -5,7 +5,7 @@ import {useSearchParams} from 'next/navigation';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import type {AdminContext} from '@/lib/admin/adminContext';
 import {adminUserScopedRows,adminUsersCopy,adminUserValue} from '@/lib/admin/adminUsersCopy';
-import {adminUserGrantWindowState} from '@/lib/admin/adminUserAccessScope';
+import {adminUserAccessModules,adminUserGrantWindowState} from '@/lib/admin/adminUserAccessScope';
 import {adminUserDetailFilters,adminUserDetailFilterSelection,adminUserGrantStates} from '@/lib/admin/adminUsersWorkspace';
 import type {AdminProductOptions,AdminRow} from '@/lib/server/admin/readModelCore';
 import {formatP6DateTime} from '@/lib/p6-ui/formatters';
@@ -33,6 +33,11 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
   &&(!filters.effect||grant.effect===filters.effect)).map(grant=>({grant,windowState:adminUserGrantWindowState(grant)}))
   .filter(({windowState})=>!filters.grantState||windowState===filters.grantState);
  const reset=()=>updateFilters(adminUserDetailFilters);
+ const tenantMembership=context.scope==='tenant'?visibleMemberships[0]:undefined;
+ const accessSources=options?.tenantUserAccess;
+ const accessModules=tenantMembership&&accessSources?adminUserAccessModules(accessSources,{
+  organizationId:tenantMembership.organization_id,userId:row.id,role:tenantMembership.role,
+ }):[];
  return <div className="mt-5 space-y-5">
   {((context.scope==='platform'&&organizations.size>0)||grants.length>0)&&<div className="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3">
    {context.scope==='platform'&&organizations.size>0&&<label className="grid gap-1 text-sm">
@@ -73,6 +78,41 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
     </li>)}
    </ul>}
   </section>
+  {tenantMembership&&accessSources&&<section aria-label={copy.accessSources} className="space-y-2">
+   <h3 className="text-sm font-semibold">{copy.accessSources}</h3>
+   <p className="text-xs text-slate-600 dark:text-slate-300">{copy.accessSourceCoverage}</p>
+   {(accessSources.rules===null||accessSources.rolePermissions===null)&&<P6CoverageNotice title={copy.accessSourceUnavailable} tone="warning">{copy.accessSourceCoverage}</P6CoverageNotice>}
+   {accessSources.truncated&&<p role="status" className="text-xs text-slate-600 dark:text-slate-300">{copy.accessSourceTruncated}</p>}
+   {accessModules.length===0&&accessSources.rules!==null&&accessSources.rolePermissions!==null&&!accessSources.truncated&&<P6EmptyState title={copy.accessSourceEmpty}/>}
+   {accessModules.map(group=><details key={group.moduleKey} className="rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-700">
+    <summary className="cursor-pointer text-sm font-semibold">
+     {language==='FR'?options?.modules.find(module=>module.key===group.moduleKey)?.label??group.moduleKey
+      :<span><P6Domains domains={[group.moduleKey]}/><span className="sr-only">{group.moduleKey}</span></span>}
+    </summary>
+    {group.rolePermissions.length>0&&<dl className="mt-2">
+     <dt className="font-semibold">{copy.accessSourceRole}</dt>
+     <dd>{group.rolePermissions.join(', ')}</dd>
+    </dl>}
+    {group.rules.length>0&&<ul className="mt-2 divide-y divide-slate-200 dark:divide-slate-700">{group.rules.map(rule=>{
+     const state=adminUserGrantWindowState(rule);
+     const subject=options?.projects.find(project=>rule.scope_key==='project'&&project.organization_id===rule.organization_id&&project.id===rule.scope_id);
+     return <li key={rule.id} className="space-y-1 py-2">
+      <div className="flex flex-wrap items-center gap-2">
+       <span className="font-semibold">{copy.accessSourceRule}</span>
+       <P6SemanticBadge label={copy[rule.effect]} semanticValue={rule.effect} tone={rule.effect==='allow'?'success':'danger'}/>
+       <P6SemanticBadge label={copy.grantStates[state]} semanticValue={state} tone={state==='current'?'info':state==='invalid'?'warning':state==='revoked'?'danger':'neutral'}/>
+      </div>
+      <dl className="grid gap-1 break-words sm:grid-cols-2">
+       <div><dt>{copy.accessSourceActions}</dt><dd>{rule.permission_key}</dd></div>
+       <div><dt>{copy.accessSourceScope}</dt><dd>{rule.scope_key}{rule.scope_id&&rule.scope_id!==rule.organization_id?' · '+(subject?.name??rule.scope_id):''}</dd></div>
+       <div><dt>{copy.ruleStarts}</dt><dd>{date(rule.starts_at)}</dd></div>
+       <div><dt>{copy.ruleEnds}</dt><dd>{rule.ends_at===null?copy.ruleNoEnd:date(rule.ends_at)}</dd></div>
+       {rule.revoked_at&&<div><dt>{copy.ruleRevoked}</dt><dd>{date(rule.revoked_at)}</dd></div>}
+      </dl>
+     </li>;
+    })}</ul>}
+   </details>)}
+  </section>}
   <section aria-label={copy.projectRules} className="space-y-2">
    <h3 className="text-sm font-semibold">{copy.projectRules}</h3>
    {!options?<P6CoverageNotice title={copy.noRuleSource} tone="warning">{copy.rulesCoverage}</P6CoverageNotice>:visibleGrants.length===0?<P6EmptyState title={filters.organization||filters.effect||filters.grantState?copy.noFilteredRules:copy.noRules}/>:<>

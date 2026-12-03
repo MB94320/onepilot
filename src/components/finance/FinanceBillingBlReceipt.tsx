@@ -7,6 +7,7 @@ import {goldenInputClassName, goldenSecondaryButtonClassName} from '@/components
 import {P6Button} from '@/components/p6/P6Primitives';
 import {P6DataTable} from '@/components/p6/P6DataTable';
 import {useAuth} from '@/lib/AuthContext';
+import {FinanceBillingBlEvidenceIntake} from './FinanceBillingBlEvidenceIntake';
 import {documentCataloguePath} from '@/lib/business/documentReferences';
 import {billingBlReference, billingBlReferenceMaxLength, readBillingBlAttestation, readBillingBlAvailability, readBillingBlProofs, type BillingBdfAllocation} from '@/lib/finance/billingBlAcceptance';
 import {formatBillingDraftCents} from '@/lib/finance/billingDraftPdf';
@@ -133,7 +134,7 @@ function BlAvailability({organizationId, language, reference, canRecord = false,
   return <section aria-label={labels.title} className="space-y-2">
     {state.state === 'awaiting_acceptance' && <>
       <p role="status" className="text-sm">{labels.pending}</p>
-      {canRecord && <BlAttestation organizationId={organizationId} reference={reference} language={language} availabilityKey={key} userId={userId} />}
+      {canRecord && <><BlAttestation organizationId={organizationId} reference={reference} language={language} availabilityKey={key} userId={userId} /><FinanceBillingBlEvidenceIntake key={JSON.stringify([organizationId, userId, reference])} organizationId={organizationId} reference={reference} language={language} userId={userId} /></>}
     </>}
     {state.state === 'evidence_changed' && <p role="status" className="text-sm">{labels.blocked}</p>}
     {state.state === 'accepted' && <>

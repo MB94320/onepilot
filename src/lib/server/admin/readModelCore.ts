@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { createClient } from "../../supabase/server";
 import type { AdminContext, AdminSection } from "../../admin/adminContext";
+import type { AdminUserAccessSources, AdminUserExplicitRule } from "../../admin/adminUserAccessScope";
 import type { CommercialCatalogue } from "../../subscription/commercial";
 import preparedCatalogue from "../../subscription/prepared-catalogue.json" with {type:"json"};
 
@@ -10,6 +11,7 @@ export type AdminProductOptions = {
  modules:Array<{key:string;label:string}>;
  projects:Array<{id:string;organization_id:string;name:string}>;
  grants:Array<{id:string;organization_id:string;user_id:string;scope_id:string|null;effect:string;starts_at:string|null;ends_at:string|null;revoked_at:string|null}>;
+ tenantUserAccess?: AdminUserAccessSources;
  auditDelegations?: Array<{id:string;user_id:string;ends_at:string|null}>;
  accounts:Array<{id:string;full_name:string;email:string;memberships:Array<{organization_id:string;organization:string;role:string;status:string;module_keys:string[]}>}>;
 };
@@ -95,6 +97,29 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
   const accountRows=payload?.rows ?? [];
   assertTenantProjection(context,accountRows);
 
+  let tenantUserAccess: AdminUserAccessSources | undefined;
+  if(section==="users" && context.scope==="tenant" && accountRows.length>0){
+   const tenant=context.activeTenantId!;
+   const accountIds=accountRows.map(row=>row.id);
+   const maxRules=250;
+   const [rules,rolePermissions]=await Promise.all([
+    db.from("canonical_access_grants")
+     .select("id,organization_id,user_id,module_key,permission_key,scope_key,scope_id,effect,starts_at,ends_at,revoked_at")
+     .eq("organization_id",tenant).in("user_id",accountIds)
+     .order("created_at",{ascending:false}).order("id").limit(maxRules+1),
+    db.from("canonical_role_permissions").select("role_key,module_key,permission_key")
+     .order("role_key").order("module_key").order("permission_key"),
+   ]);
+   type ExplicitRuleRow=Omit<AdminUserExplicitRule,'effect'> & {effect:string};
+   const visibleRules=(rules.data??[]) as ExplicitRuleRow[];
+   const accounts=new Set(accountIds);
+   if(visibleRules.some(rule=>rule.organization_id!==tenant || !accounts.has(rule.user_id)))throw new Error("TENANT_DENIED");
+   tenantUserAccess={
+    rules:rules.error?null:visibleRules.slice(0,maxRules).filter((rule):rule is AdminUserExplicitRule=>rule.effect==="allow"||rule.effect==="deny"),
+    rolePermissions:rolePermissions.error?null:rolePermissions.data??[],
+    truncated:visibleRules.length>maxRules,
+   };
+  }
   let auditDelegations: AdminProductOptions['auditDelegations'];
   if(context.scope==="tenant" && context.canManageAuditDelegations && accountRows.length>0){
 
@@ -111,6 +136,7 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
    projects:(projectsResult.data ?? []) as Array<{id:string;organization_id:string;name:string}>,
    grants:(grantsResult.data ?? []) as AdminProductOptions['grants'],
    auditDelegations,
+   tenantUserAccess,
    accounts:accountRows.map(row=>({id:row.id,full_name:String(row.full_name ?? "Non renseigné"),email:String(row.email ?? "Non renseigné"),memberships:(row.memberships as AdminProductOptions["accounts"][number]["memberships"]|undefined) ?? []})),
   };
  };
