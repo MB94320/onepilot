@@ -5,7 +5,7 @@ if ($LASTEXITCODE) { throw 'Isolated PostgreSQL failed to start' }
 try {
   docker exec $name mkdir -p /fixture
   if ($LASTEXITCODE) { throw 'Fixture directory failed' }
-  foreach ($file in @('founder-v51-canonical-authority.sql','founder-v51-canonical-authority-rollback.sql','founder-v51-canonical-authority.test.pg.sql')) {
+  foreach ($file in @('founder-v51-canonical-authority.sql','founder-v51-canonical-authority-rollback.sql','founder-v51-canonical-authority.test.pg.sql','founder-v52-internal-feature-catalog.sql','founder-v52-internal-feature-catalog-rollback.sql','founder-v52-internal-feature-catalog.test.pg.sql')) {
     docker cp (Join-Path $PSScriptRoot $file) "${name}:/fixture/$file"
     if ($LASTEXITCODE) { throw "Copy failed: $file" }
   }

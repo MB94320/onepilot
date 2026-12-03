@@ -31,7 +31,8 @@ CREATE TABLE public.platform_subscriptions(organization_id uuid,plan_version_id 
 CREATE TABLE public.canonical_plan_entitlements(plan_version_id uuid,entitlement_key text,enabled boolean);
 CREATE TABLE public.canonical_role_permissions(role_key text,module_key text,permission_key text);
 CREATE TABLE public.canonical_module_registry(module_key text primary key, active boolean, fr_label text, navigation_order int);
-CREATE TABLE public.canonical_entitlement_registry(module_key text);
+CREATE TABLE public.canonical_entitlement_registry(module_key text,entitlement_key text);
+CREATE TABLE p6one_commercial.feature_catalog(feature_key text,entitlement_key text,availability text);
 CREATE TABLE public.canonical_permission_registry(permission_key text primary key);
 CREATE TABLE public.canonical_access_grants(organization_id uuid,user_id uuid,module_key text,
  permission_key text,scope_key text,scope_id uuid,effect text,starts_at timestamptz,
@@ -395,6 +396,9 @@ BEGIN
 END
 $proof$;
 
+RESET ROLE;
+\ir founder-v52-internal-feature-catalog.test.pg.sql
+SET ROLE authenticated;
 SET fixture.aal = 'aal1';
 DO $proof$ BEGIN
  IF public.current_organization_role('d3600000-0000-4000-8003-000000000000') IS NOT NULL
