@@ -1,8 +1,8 @@
 import {NextResponse} from "next/server";
 import {getAdminContext} from "@/lib/server/admin/context";
-import {readAdminPilotageDelegationOffers,readAdminProjectDelegationOffers,readAdminPublishedOrderDelegationOffers,readManagedAdminAccess} from "@/lib/server/admin/accessDelegation";
+import {readAdminBusinessObjectDelegationOffers,readAdminPilotageDelegationOffers,readAdminProjectDelegationOffers,readManagedAdminAccess} from "@/lib/server/admin/accessDelegation";
 import {AdminDenied} from "@/lib/admin/adminContext";
-import {adminDelegationObjectId,isAdminProjectDelegationScope,PILOTAGE_ACCESS_SHARING_SCOPE,PUBLISHED_ORDER_DELEGATION_SCOPE} from "@/lib/admin/adminAccessDelegation";
+import {adminDelegationObjectId,isAdminBusinessObjectDelegationScope,isAdminProjectDelegationScope,PILOTAGE_ACCESS_SHARING_SCOPE} from "@/lib/admin/adminAccessDelegation";
 import {createClient} from "@/lib/supabase/server";
 
 const headers={"Cache-Control":"private, no-store"};
@@ -15,8 +15,8 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
  const scopes=query.getAll("scope");
  const scope=scopes[0]??"project";
  const personal=scope===PILOTAGE_ACCESS_SHARING_SCOPE;
- const publishedOrder=scope===PUBLISHED_ORDER_DELEGATION_SCOPE;
- const validScope=publishedOrder ? projects.length===0&&objects.length===1&&adminDelegationObjectId(objects[0])
+ const businessObject=isAdminBusinessObjectDelegationScope(scope);
+ const validScope=businessObject ? projects.length===0&&objects.length===1&&adminDelegationObjectId(objects[0])
   : objects.length===0&&(personal ? projects.length===0
     : isAdminProjectDelegationScope(scope)&&(projects.length===1&&adminDelegationObjectId(projects[0])||projects.length===0&&scopes.length===0));
  if(values.length!==1||!adminDelegationObjectId(values[0])||scopes.length>1||!validScope)
@@ -27,12 +27,12 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
   if(!context.activeTenantId||!context.accessDelegationOptions)return NextResponse.json({error:"ADMIN_CUTOVER_REQUIRED"},{status:503,headers});
   const db=await createClient();
   const recipient=values[0].toLowerCase();
-  if(publishedOrder){
-   const orderId=objects[0].toLowerCase();
-   const result=await readAdminPublishedOrderDelegationOffers(db,context.activeTenantId,recipient,orderId);
+  if(businessObject){
+   const objectId=objects[0].toLowerCase();
+   const result=await readAdminBusinessObjectDelegationOffers(db,context.activeTenantId,recipient,scope,objectId);
    if(!result.ok)return NextResponse.json({error:result.status===403?"FORBIDDEN":"SOURCE_OF_TRUTH_UNAVAILABLE"},{status:result.status,headers});
    return NextResponse.json({organization_id:context.activeTenantId,user_id:recipient,scope_key:scope,
-    scope_id:orderId,checked_at:result.checked_at,options:result.options},{headers});
+    scope_id:objectId,checked_at:result.checked_at,options:result.options},{headers});
   }
   if(personal){
    const result=await readAdminPilotageDelegationOffers(db,context.activeTenantId,recipient);

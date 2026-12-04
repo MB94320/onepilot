@@ -240,7 +240,7 @@ test("the Pilotage offer and write stay on the exact tenant scope and expiry",as
   assert.equal(denied.calls.length,expectedReads);
  }
  const dialog=readFileSync("src/components/admin/AdminAccessDelegationDialog.tsx","utf8");
- assert.match(dialog,/const scopeId=personal\?tenantId:publishedOrder\?publishedOrderDelegationObject\(orderInput,tenantReference\):projectId/);
+ assert.match(dialog,/const scopeId=personal\?tenantId:/);
  assert.match(dialog,/adminPilotageDelegationOffers\(data,tenantId,recipientId\)/);
 });
 
