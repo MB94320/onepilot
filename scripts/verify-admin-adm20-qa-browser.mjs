@@ -18,6 +18,7 @@ const scenarios={
  "contributor-external":{tenant:tenants.asteria,actor:"writer",role:"external",expected:"denied",other:tenants.nexa},
  external:{tenant:tenants.orion,actor:"reader",role:"external",expected:"denied",other:tenants.asteria},
  "staffing-writer":{tenant:tenants.nexa,actor:"writer",role:"member",expected:"visible",other:tenants.orion},
+ "staffing-reader":{tenant:tenants.nexa,actor:"reader",role:"external",expected:"denied",other:tenants.orion},
 };
 
 const actorEmail=({tenant,actor})=>tenant.slug+"."+actor+"@demo360.example.test";
@@ -27,6 +28,7 @@ const verifyInvitationReference=flags.includes("--invitation-reference");
 const verifyPlanning=flags.includes("--planning-representations");
 const verifyStaffing=flags.includes("--staffing-read-only");
 const verifyAdministrativeAudit=flags.includes("--administrative-audit-read-only");
+const staffingPhase=flags.find(flag=>flag.startsWith("--staffing-phase="))?.slice("--staffing-phase=".length);
 const planningProject=flags.find(flag=>flag.startsWith("--planning-project="))?.slice("--planning-project=".length);
 const otherProject=flags.find(flag=>flag.startsWith("--other-project="))?.slice("--other-project=".length);
 const planningTask=flags.find(flag=>flag.startsWith("--planning-task="))?.slice("--planning-task=".length);
@@ -43,6 +45,7 @@ const recipeOptions=["--expect-visible","--expect-denied","--synthetic-vault-std
 const planningOptions=["--planning-project", "--other-project", "--planning-task"];
 const optionNames=flags.map(flag=>flag.split("=",1)[0]);
 assert.ok(optionNames.length===new Set(optionNames).size&&flags.every((flag,index)=>recipeOptions.includes(flag)||
+ (verifyStaffing&&flag.startsWith("--staffing-phase="))||
  (verifyPlanning&&planningOptions.includes(optionNames[index])&&flag.includes("=")))&&
  flags.filter(flag=>flag.startsWith("--expect-")).length<=1,"Unknown recipe option.");
 
@@ -51,9 +54,14 @@ const scenario=scenarios[scenarioKey];
 const expected=expectedOverride?.slice("--expect-".length)??scenario.expected;
 if(verifyAdministrativeAudit)assert.ok(useVault&&["administrator","director","lead"].includes(scenarioKey)&&
  !verifyStaffing&&!verifyPlanning&&!verifyInvitationReference&&!expectedOverride,"Use only the dedicated synthetic administrative audit actors.");
-if(verifyStaffing)assert.ok(useVault&&["staffing-writer","external"].includes(scenarioKey)&&!verifyPlanning&&!verifyInvitationReference&&!expectedOverride,
- "Staffing requires its dedicated synthetic actor and the protected credential input.");
-else assert.notEqual(scenarioKey,"staffing-writer","Use the dedicated Staffing recipe.");
+if(verifyStaffing){
+ assert.ok(!verifyPlanning&&!verifyInvitationReference&&!expectedOverride&&!verifyAdministrativeAudit,"Use a dedicated Staffing recipe.");
+ if(scenarioKey==="staffing-reader"){
+  assert.ok(!useVault&&["baseline","active","revoked"].includes(staffingPhase),
+   "NEXA reader requires manual AAL2 sign-in and an explicit baseline, active, or revoked phase.");
+ }else assert.ok(useVault&&["staffing-writer","external"].includes(scenarioKey)&&staffingPhase===undefined,
+  "Existing Staffing controls require their dedicated synthetic actor and protected credential input.");
+}else assert.ok(!["staffing-writer","staffing-reader"].includes(scenarioKey),"Use the dedicated Staffing recipe.");
 if(verifyPlanning){
  const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
  assert.ok(expectedOverride&&scenarioKey!=="administrator"&&!verifyInvitationReference,"Select an actor and an explicit planning expectation.");
@@ -282,7 +290,9 @@ async function observeScopedPlanning(page,scenario){
 async function observeStaffing(page,scenario){
  const nexaProject="0678dde3-ffd2-4134-b06c-e4d64391151d";
  const standard=scenarioKey==="staffing-writer";
- const project=standard?nexaProject:tenants.orion.project;
+ const nexaReader=scenarioKey==="staffing-reader";
+ const scoped=nexaReader&&staffingPhase==="active";
+ const project=standard||nexaReader?nexaProject:tenants.orion.project;
  const {slug}=scenario.tenant;
  const from="2027-03-01",to="2027-03-05";
  const capacityPath=(organization,id)=>`/api/organizations/${organization}/projects/${id}/staffing?view=capacity-totals&from=${from}&to=${to}`;
@@ -299,12 +309,12 @@ async function observeStaffing(page,scenario){
   ]);
   console.log("ADM_STAFFING_CAPACITY_HTTP",{scenario:scenarioKey,reload,status:observed.status()});
   assert.equal(page.url(),origin+pagePath);
-  const {status,cache,keys,periodStart,periodEnd,netHours,assignedHours,undercoverageHours,error}=await page.evaluate(async path=>{
+  const {status,cache,keys,periodStart,periodEnd,netHours,assignedHours,undercoverageHours,error,scope}=await page.evaluate(async path=>{
    const response=await fetch(path,{cache:"no-store",signal:AbortSignal.timeout(10000)});
    const body=await response.json();
    return {status:response.status,cache:response.headers.get("cache-control"),keys:Object.keys(body).sort(),
     periodStart:body.periodStart,periodEnd:body.periodEnd,netHours:body.netHours,assignedHours:body.assignedHours,
-    undercoverageHours:body.undercoverageHours,error:body.error};
+    undercoverageHours:body.undercoverageHours,error:body.error,scope:body.scope};
   },capacityPath(slug,project));
   assert.equal(observed.status(),status);
   assert.match(cache??"",/private.*no-store/);
@@ -322,13 +332,28 @@ async function observeStaffing(page,scenario){
      .locator("dd").filter({hasText:new RegExp(`^${hours}\\s*h$`)}).first().waitFor({timeout:15000});
    }
    captures.push({status,netHours,assignedHours,undercoverageHours});
+  }else if(scoped){
+   assert.equal(status,200);
+   assert.deepEqual(keys,["assignedHours","periodEnd","periodStart","scope","status","undercoverageHours"]);
+   assert.deepEqual([scope,periodStart,periodEnd,assignedHours,undercoverageHours],["project_staffing",from,to,8,8]);
+   for(const label of [/^(Charge affectée|Assigned workload)$/,/^(Besoin non couvert|Unfilled demand)$/]){
+    await page.getByText(label,{exact:true}).first().waitFor({timeout:15000});
+   }
+   assert.equal(await page.getByText(/^(Capacité nette|Net capacity|Compétences requises|Required skills)$/, {exact:true}).count(),0);
+   assert.equal(await page.evaluate(async reference=>{
+    const r=await fetch("/api/ui-context?reference="+encodeURIComponent(reference),{cache:"no-store"});
+    if(!r.ok)return null;
+    const body=await r.json();
+    return Array.isArray(body.allowedModules)?body.allowedModules.includes("resources"):null;
+   },slug),false,"The limited view cannot depend on the tenant HR module.");
+   captures.push({status,scope,assignedHours,undercoverageHours});
   }else{
    assert.deepEqual([status,error,keys],[403,"RESOURCE_READ_DENIED",["error"]]);
    await page.getByText(/^(Accès restreint|Access restricted)$/).first().waitFor({timeout:15000});
    captures.push({status,metrics:false});
   }
  }
- const foreign=standard?capacityPath(tenants.orion.slug,tenants.orion.project):capacityPath(tenants.nexa.slug,nexaProject);
+ const foreign=standard||nexaReader?capacityPath(tenants.orion.slug,tenants.orion.project):capacityPath(tenants.nexa.slug,nexaProject);
  const outside=await page.evaluate(async path=>{
   const response=await fetch(path,{cache:"no-store",signal:AbortSignal.timeout(10000)});
   const body=await response.json();
@@ -344,7 +369,7 @@ async function observeStaffing(page,scenario){
  if(governance)assert.ok(governance.status===200&&governance.people===0||
   [403,404].includes(governance.status)&&governance.people===null,"The external governance path must not expose named people.");
  await assertQaBuild(page,build);
- console.log("ADM_STAFFING_READ_ONLY",{build,scenario:scenarioKey,project,from,to,initial:captures[0],afterF5:captures[1],outside:outside.status,governance});
+ console.log("ADM_STAFFING_READ_ONLY",{build,scenario:scenarioKey,phase:staffingPhase,project,from,to,initial:captures[0],afterF5:captures[1],outside:outside.status,governance});
 }
 
 async function observeAdministrativeAudit(page,scenario,target){
