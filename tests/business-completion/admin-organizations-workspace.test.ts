@@ -29,7 +29,7 @@ test('the platform register accepts the protected administrative projection with
   assert.deepEqual(calls, []);
   const model = await readAdminModel(db, platform, requireAdminSection(platform, 'organizations'), 1);
   assert.equal(model.unavailable, null);
-  assert.deepEqual(calls, [['p6_admin_platform_organization_registry',{p_offset:50,p_field:null,p_query:null}]]);
+  assert.deepEqual(calls, [['p6_admin_platform_organization_registry',{p_offset:50,p_field:"registry",p_query:null}]]);
   assert.equal(model.total, 51);
   assert.equal(model.limited, true);
   assert.deepEqual(model.rows, [{...organization, organization: organization.name}]);

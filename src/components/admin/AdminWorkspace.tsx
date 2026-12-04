@@ -300,6 +300,10 @@ export function AdminWorkspace({context,section,model,organizationLookup,organiz
   ]).map(k=><P6KpiCard key={k.label} {...k} value={k.value==null?metricsLabels.unavailable:formatP6Number(k.value,{locale})} description={metricsLabels.source}/>)}</P6KpiGrid>;
  const content = <>
   {isOrganizations&&organizationLookup&&<AdminPlatformOrganizationLookup lookup={organizationLookup} total={model.unavailable?null:model.total} language={language}/>}
+  {isOrganizations&&"organizationRegistryPartial" in model&&model.organizationRegistryPartial&&
+   <P6CoverageNotice title={language==="EN"?"Partial company registry":"Registre des entreprises partiel"} tone="warning">
+    {language==="EN"?"The current source returns only the legacy authorized scope.":"La source actuelle restitue uniquement le périmètre historique autorisé."}
+   </P6CoverageNotice>}
   {platform&&section==="plans"&&<AdminPlatformFeatureCatalogue features={model.platformFeatures} language={language}/>}
   {"metrics" in model && model.metrics && section !== "overview" && <P6CoverageNotice title={metricsLabels.coverageTitle} tone="info">{metricsLabels.coverageDescription}</P6CoverageNotice>}
   {model.unavailable ? <P6EmptyState title={isInvitation?invitationCopy.sourceUnavailable:isAudit?auditCopy.sourceUnavailable:isUsers?userCopy.sourceUnavailable:isSessions?sessionCopy.sourceUnavailable:isPrivacy?privacyCopy.sourceUnavailable:isOrganizations?organizationCopy.sourceUnavailable:isSecurity?securityCopy.sourceUnavailable:isIdentity?identityCopy.sourceUnavailable:isAlert?alertsCopy.sourceUnavailable:"Source non disponible"} description={isInvitation?invitationCopy.sourceError:isAudit?auditCopy.sourceDetail:isUsers?userCopy.sourceDescription:isSessions?sessionCopy.sourceDetail:isPrivacy?privacyCopy.sourceDetail:isOrganizations?organizationCopy.sourceDetail:isSecurity?securityCopy.sourceDetail:isIdentity?identityCopy.sourceError:isAlert?alertsCopy.sourceDetail:model.unavailable}/> : columns.length ? <>

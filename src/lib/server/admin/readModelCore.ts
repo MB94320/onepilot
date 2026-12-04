@@ -64,15 +64,18 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
   const unavailable={...base,rows:[] as AdminRow[],unavailable:"La lecture du registre des entreprises est indisponible."};
   if(!Number.isSafeInteger(offset)||offset<0||offset>100000)return unavailable;
   const filter=lookup.state==="search"?lookup:null;
-  const receipt=await db.rpc("p6_admin_platform_organization_registry" as never,{
-   p_offset:offset,p_field:filter?.field??null,p_query:filter?.value??null,
+  const loadRegistry=(field:string|null)=>db.rpc("p6_admin_platform_organization_registry" as never,{
+   p_offset:offset,p_field:field,p_query:filter?.value??null,
   } as never);
-  // Only the administrative RPC can include governed organizations without a business membership.
+  let receipt=await loadRegistry(filter?`registry_${filter.field}`:"registry");
+  // The older function rejects registry selectors after its authorization checks.
+  const organizationRegistryPartial=receipt.error?.code==="22023"&&receipt.error.message==="VALIDATION_ERROR";
+  if(organizationRegistryPartial)receipt=await loadRegistry(filter?.field??null);
   if(receipt.error)return unavailable;
   const projection=parsePlatformOrganizationRegistryPage(receipt.data,offset,lookup);
   if(!projection)return unavailable;
   const rows:AdminRow[]=projection.rows;
-  return {...base,rows,total:projection.total,limited:projection.total>pageSize};
+  return {...base,rows,total:projection.total,limited:projection.total>pageSize,organizationRegistryPartial};
  }
  const commercial=async()=>{
   const result=await db.rpc("p6_subscription_foundation" as never,{p_scope:context.scope,p_tenant:context.activeTenantId} as never);

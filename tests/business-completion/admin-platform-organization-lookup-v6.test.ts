@@ -18,7 +18,7 @@ const tenant=resolveAdminContext({scope:"tenant",actorId:"fixture-founder",found
  tenant:{id:record.id,name:record.name,reference:record.slug},membership:null,entitled:true,entitlements:[]});
 const recordPath="/platform/admin/organizations";
 
-function fixture(response:unknown={scope:"platform",offset:50,limit:50,total:51,rows:[record]},status=200){
+function fixture(response:unknown={scope:"platform",offset:50,limit:50,total:51,rows:[record]},status=200,legacy=false){
  const requests:Array<{url:URL;body:unknown;method:string|undefined}>=[];
  const database=createClient("https://platform-fixture.example.invalid","public-fixture-key",{
   auth:{autoRefreshToken:false,persistSession:false,detectSessionInUrl:false},
@@ -28,6 +28,8 @@ function fixture(response:unknown={scope:"platform",offset:50,limit:50,total:51,
    requests.push({url,body,method:init?.method});
    if(!url.pathname.endsWith("/rpc/p6_admin_platform_organization_registry"))
     throw new Error("Company registries must never fall back to membership RLS");
+   if(legacy&&String(body?.p_field).startsWith("registry"))
+    return Response.json({code:"22023",message:"VALIDATION_ERROR"},{status:400});
    return Response.json(response,{status});
   }},
  }) as unknown as Parameters<typeof readAdminModel>[0];
@@ -52,7 +54,7 @@ test("the actual SDK sends a literal filter to the administrative RPC before cou
  assert.equal(requests.length,1);
  assert.equal(requests[0].url.pathname,"/rest/v1/rpc/p6_admin_platform_organization_registry");
  assert.equal(requests[0].method,"POST");
- assert.deepEqual(requests[0].body,{p_offset:50,p_field:"name",p_query:record.name});
+ assert.deepEqual(requests[0].body,{p_offset:50,p_field:"registry_name",p_query:record.name});
  assert.deepEqual(read.rows,[{...record,organization:record.name}]);
  assert.equal(read.total,51);
  assert.equal(read.limited,true);
@@ -68,9 +70,24 @@ test("exact UUID and slug use distinct filters, and tenant or invalid criteria n
  assert.equal(requests.length,0);
  const exactResult=await readAdminModel(database,platform,"organizations",0,exact);
  assert.equal(exactResult.total,1);
- assert.deepEqual(requests[0].body,{p_offset:0,p_field:"reference",p_query:record.id});
+ assert.deepEqual(requests[0].body,{p_offset:0,p_field:"registry_reference",p_query:record.id});
  await readAdminModel(database,platform,"organizations",0,parsePlatformOrganizationLookup("nexa-","slug"));
- assert.deepEqual(requests[1].body,{p_offset:0,p_field:"slug",p_query:"nexa-"});
+ assert.deepEqual(requests[1].body,{p_offset:0,p_field:"registry_slug",p_query:"nexa-"});
+});
+
+test("the legacy fallback preserves the page and reports partial coverage, never retries a denial",async()=>{
+ const {database,requests}=fixture(undefined,200,true);
+ const read=await readAdminModel(database,platform,"organizations",1);
+ assert.deepEqual(requests.map(request=>request.body),[
+  {p_offset:50,p_field:"registry",p_query:null},{p_offset:50,p_field:null,p_query:null},
+ ]);
+ assert.equal("organizationRegistryPartial" in read&&read.organizationRegistryPartial,true);
+ assert.equal(read.total,51);
+ const denied=fixture({code:"42501",message:"MFA_REQUIRED"},403);
+ const blocked=await readAdminModel(denied.database,platform,"organizations",0);
+ assert.ok(blocked.unavailable);
+ assert.equal(denied.requests.length,1);
+ assert.match(readFileSync('src/app/api/platform/admin/organization-contract/route.ts','utf8'),/p_offset:0,p_field:"reference",p_query:organization/);
 });
 
 test("a missing administrative RPC is unavailable for both the list and exact lookup",async()=>{
@@ -128,7 +145,7 @@ test("the administrative registry uses only its administrative RPC, transmitting
  const result=await readAdminModel(database,platform,"organizations",0,exact);
  assert.deepEqual(result.rows,[{...record,organization:record.name}]);
  assert.deepEqual(calls,[{name:"p6_admin_platform_organization_registry",args:{
-  p_offset:0,p_field:"reference",p_query:record.id,
+  p_offset:0,p_field:"registry_reference",p_query:record.id,
  }}]);
 });
 
