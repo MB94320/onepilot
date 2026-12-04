@@ -222,7 +222,18 @@ async function observeScopedPlanning(page,scenario){
     if(view==="gantt")await page.getByRole("button",{name:chartTask}).first().waitFor({timeout:20000});
     else if(view==="critical"){
      await page.getByRole("button",{name:/^(Afficher le chemin critique|Show critical path)$/}).click();
-     await page.locator("[data-p6-pert]").getByRole("button",{name:chartTask}).first().waitFor({timeout:20000});
+     const board=page.locator("[data-p6-pert]");
+     try{
+      await board.getByRole("button",{name:chartTask}).first().waitFor({timeout:5000});
+     }catch(error){
+      console.error("ADM20_CRITICAL_DIAGNOSTIC",{
+       board:await board.count(),
+       alerts:await page.getByRole("alert").allTextContents(),
+       summary:(await board.allTextContents()).map(text=>text.slice(0,800)),
+       taskButtons:await board.getByRole("button").allTextContents(),
+      });
+      throw error;
+     }
     }else{
      await page.getByRole("heading",{name:/^(Alertes de planification|Planning alerts)$/}).waitFor({timeout:20000});
      const summary=page.getByText(/^(Points nécessitant une action|Items requiring action)$/,{exact:true});
