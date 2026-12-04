@@ -6,7 +6,7 @@ import {useRouter} from "next/navigation";
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import {P6Button,P6CoverageNotice} from "@/components/p6/P6Primitives";
 import {P6ReasonField} from "@/components/p6/P6ReasonField";
-import {invitationClaimRecord,invitationClaimToken,normalizeInvitationClaimId,parseInvitationClaimStatus,type InvitationClaimState} from "@/lib/admin/adminInvitationClaim";
+import {invitationClaimRecord,invitationClaimToken,normalizeInvitationClaimId,parseInvitationClaimStatus} from "@/lib/admin/adminInvitationClaim";
 import {validAuditReason} from "@/lib/p6-ui/reason";
 import {domainLabel} from "@/lib/p6-ui/domainLabels";
 
@@ -19,10 +19,13 @@ const copy={
   selectedModules:"Modules sélectionnés",
   requiredModules:"Modules du profil membre sous le plan actuel",
   missingModules:"Modules requis absents de la sélection",
+  excludedModules:"Modules exclus du rattachement",
+  limitedProfile:"Le rattachement sera limité aux modules sélectionnés.",
   outsideModules:"Modules sélectionnés hors du profil actuel",
   licenceUnavailable:"Aucune licence active vérifiable pour ce rattachement.",
   roleProfileUnavailable:"Le catalogue actuel ne permet pas de confirmer le profil membre.",
   planChanged:"Le plan a changé depuis la préparation du rattachement. Cette invitation peut être annulée.",
+  selectionChanged:"Les modules ont changé depuis la préparation du rattachement. Cette invitation peut être annulée.",
   noModules:"Aucun",
   prepare:"Préparer le rattachement",
   activate:"Activer le rattachement",
@@ -55,10 +58,13 @@ const copy={
   selectedModules:"Selected modules",
   requiredModules:"Member profile modules under the current plan",
   missingModules:"Required modules missing from the selection",
+  excludedModules:"Modules excluded from the attachment",
+  limitedProfile:"The attachment will be limited to the selected modules.",
   outsideModules:"Selected modules outside the current profile",
   licenceUnavailable:"An active licence could not be verified for this attachment.",
   roleProfileUnavailable:"The current catalogue cannot confirm the member profile.",
   planChanged:"The plan changed after the attachment was prepared. This invitation can be cancelled.",
+  selectionChanged:"The modules changed after the attachment was prepared. This invitation can be cancelled.",
   noModules:"None",
   prepare:"Prepare attachment",
   activate:"Activate attachment",
@@ -122,10 +128,12 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
  },[invitationId,organizationId,refresh,url]);
 
  const profile=loaded&&"profile" in loaded?loaded.profile:null;
+ const limitedProfile=profile?.compatibility==="partial_ceiling";
  const outsideModules=profile ? profile.outside_modules??profile.selected_modules.filter(module=>!profile.required_modules.includes(module)) : [];
  const profileMessage=profile?.compatibility==="licence_unavailable"?labels.licenceUnavailable:
   profile?.compatibility==="role_profile_unavailable"?labels.roleProfileUnavailable:
-  profile?.compatibility==="plan_changed"?labels.planChanged:labels.partialProfile;
+  profile?.compatibility==="plan_changed"?labels.planChanged:
+  profile?.compatibility==="selection_changed"?labels.selectionChanged:labels.partialProfile;
  const displayModules=(modules:string[])=>modules.map(key=>domainLabel(key,language==="EN"?"en":"fr")).join(", ")||labels.noModules;
  const action=problem==="partialProfile"?null:loaded?.state==="unprepared"?"prepare":loaded?.state==="verified"?"activate":null;
  const valid=validAuditReason(reason)&&(action!=="prepare"||Boolean(normalizeInvitationClaimId(user)));
@@ -179,13 +187,14 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
   <div role="status" className="space-y-2 text-sm">
    {loaded?.state==="unavailable"
     ? <P6CoverageNotice title={labels.title} tone="warning">{loaded.error==="MFA_REQUIRED"?labels.mfa:labels.unavailable}</P6CoverageNotice>
-    : loaded&&problem!=="partialProfile"?<p>{profile?.complete===false?profileMessage:labels.state[loaded.state as InvitationClaimState]}</p>:!problem?<p>{labels.loading}</p>:null}
+    : loaded&&problem!=="partialProfile"?<p>{profile?.complete===false&&!limitedProfile?profileMessage:labels.state[loaded.state]}</p>:!problem?<p>{labels.loading}</p>:null}
   </div>
+  {limitedProfile&&<p className="text-[13px]">{labels.limitedProfile}</p>}
   {profile&&<dl className="space-y-2 text-[13px]">
    <div><dt className="font-semibold">{labels.selectedModules}</dt><dd>{displayModules(profile.selected_modules)}</dd></div>
    {profile.compatibility!=="licence_unavailable"&&<>
     <div><dt className="font-semibold">{labels.requiredModules}</dt><dd>{displayModules(profile.required_modules)}</dd></div>
-    {profile.missing_modules.length>0&&<div><dt className="font-semibold">{labels.missingModules}</dt><dd>{displayModules(profile.missing_modules)}</dd></div>}
+    {profile.missing_modules.length>0&&<div><dt className="font-semibold">{limitedProfile?labels.excludedModules:labels.missingModules}</dt><dd>{displayModules(profile.missing_modules)}</dd></div>}
     {outsideModules.length>0&&<div><dt className="font-semibold">{labels.outsideModules}</dt><dd>{displayModules(outsideModules)}</dd></div>}
    </>}
   </dl>}

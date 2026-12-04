@@ -15,7 +15,7 @@ function invitationModules(value:unknown):string[]|null {
   new Set(value).size===value.length?value:null;
 }
 
-const invitationProfileCompatibilities=["complete","selection_mismatch","role_profile_unavailable","licence_unavailable","plan_changed"] as const;
+const invitationProfileCompatibilities=["complete","partial_ceiling","selection_mismatch","selection_changed","role_profile_unavailable","licence_unavailable","plan_changed"] as const;
 type InvitationProfileCompatibility=(typeof invitationProfileCompatibilities)[number];
 
 type InvitationClaimProfile={
@@ -52,9 +52,10 @@ export function parseInvitationClaimStatus(value:unknown,tenant:string,invitatio
  if(!profile||typeof profile.complete!=="boolean"||!required||!selected||!missing)return null;
  const expectedMissing=required.filter(module=>!selected.includes(module));
  const expectedOutside=selected.filter(module=>!required.includes(module));
+ const actionable=profile.complete||profile.compatibility==="partial_ceiling";
  if(!matchesModuleSet(missing,expectedMissing)||
     (profile.complete&&(!required.length||missing.length>0||expectedOutside.length>0))||
-    (profile.complete?!["unprepared","awaiting_verification","verified"].includes(status.state):status.state!=="unsupported"))
+    (actionable?!["unprepared","awaiting_verification","verified"].includes(status.state):status.state!=="unsupported"))
   return null;
  const projection={required_modules:required,selected_modules:selected,missing_modules:missing,complete:profile.complete};
  if(profile.compatibility===undefined&&profile.outside_modules===undefined)return {...status,profile:projection};
@@ -63,6 +64,7 @@ export function parseInvitationClaimStatus(value:unknown,tenant:string,invitatio
  const compatibility=invitationProfileCompatibilities.find(value=>value===profile.compatibility);
  if(!outside||!matchesModuleSet(outside,expectedOutside)||!compatibility||
     profile.complete!==(compatibility==="complete")||
+    (compatibility==="partial_ceiling"&&(!selected.length||selected.length>20||!missing.length||outside.length>0))||
     (compatibility==="selection_mismatch"&&(!required.length||(!missing.length&&!outside.length)))||
     (compatibility==="licence_unavailable"&&required.length>0))
   return null;

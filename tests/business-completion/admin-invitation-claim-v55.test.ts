@@ -54,6 +54,21 @@ test("preflight validates the exact selected/required difference and remains non
  const changed={...profile,selected_modules:["finance","projects"],missing_modules:[],outside_modules:[],compatibility:"plan_changed"};
  assert.equal(parseInvitationClaimStatus({...input,profile:changed},tenant,invitation)?.state,"unsupported");
  assert.equal(parseInvitationClaimStatus({...input,state:"verified",profile:changed},tenant,invitation),null);
+ const selectionChanged={...changed,compatibility:"selection_changed"};
+ assert.equal(parseInvitationClaimStatus({...input,profile:selectionChanged},tenant,invitation)?.state,"unsupported");
+});
+
+test("only the explicit server ceiling makes a valid proper subset actionable",()=>{
+ const profile={required_modules:["finance","projects"],selected_modules:["projects"],
+  missing_modules:["finance"],outside_modules:[],complete:false,compatibility:"partial_ceiling"};
+ const input={organization_id:tenant,invitation_id:invitation,state:"verified",expires_at:null,profile};
+ assert.deepEqual(parseInvitationClaimStatus(input,tenant,invitation)?.profile,profile);
+ assert.equal(parseInvitationClaimStatus({...input,state:"unsupported"},tenant,invitation),null);
+ assert.equal(parseInvitationClaimStatus({...input,profile:{...profile,compatibility:"selection_mismatch"}},tenant,invitation),null);
+ assert.equal(parseInvitationClaimStatus({...input,profile:{...profile,selected_modules:["obsolete"],outside_modules:["obsolete"],
+  missing_modules:["finance","projects"]}},tenant,invitation),null);
+ assert.equal(parseInvitationClaimStatus({...input,profile:{...profile,selected_modules:[],missing_modules:["finance","projects"]}},tenant,invitation),null);
+ assert.equal(parseInvitationClaimStatus({...input,profile:{...profile,selected_modules:["finance","projects"],missing_modules:[]}},tenant,invitation),null);
 });
 
 test("unsupported partial invitations show the exact refusal without offering another activation",()=>{
