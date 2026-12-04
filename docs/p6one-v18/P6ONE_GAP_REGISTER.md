@@ -871,7 +871,7 @@ Bilan V10.2 — 5 PASS, 18 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23. Fina
 
 Bilan V10.4 — 14 PASS, 9 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23. Le chantier Finance reste en attente de la clôture Administration.
 
-- **ADM-02 / ADM-07 / ADM-10 / ADM-14 · PARTIAL** — Audit des nominations, prolongation atomique Chef de projet et lecture exacte Client/Fournisseur installés sur DEMO. Migrations 20261204212908, 20261204213500 et 20261204213657. PostgreSQL isolé confirme le renouvellement et son rollback, le contrôle intertenant, les refus hors objet et le maintien de la protection Annuaire/Contacts. Recettes hébergées à consigner séparément. Preuve P6ONE_FOUNDER_V104_AUDIT_ROLE_TIERS_ACTIVE.
+- **ADM-02 / ADM-07 / ADM-10 / ADM-14 · PARTIAL** — Audit des nominations, prolongation atomique Chef de projet et lecture exacte Client/Fournisseur installés sur DEMO. Migrations 20261204212908, 20261204213500 et 20261204213657. PostgreSQL isolé confirme le renouvellement et son rollback, le contrôle intertenant, les refus hors objet et le maintien de la protection Annuaire/Contacts. Build DEMO 4eff8fd vérifié en HTTPS après promotion Coolify dy6oasneh8qvrskd4eunvzkr. Recettes positives du lot à compléter. Le compte NEXA reader est en AAL2 et le refus Staffing sans délégation est confirmé avant et après rechargement. Preuve P6ONE_FOUNDER_V104_AUDIT_ROLE_TIERS_ACTIVE.
 
 ### V10.2 — Cumul des responsabilités Projet sur DEMO
 
