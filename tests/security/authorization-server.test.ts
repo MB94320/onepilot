@@ -59,11 +59,13 @@ const noCall = () => { throw new Error("Unexpected backend call"); };
 
 function mountSession(actor: (typeof actors)[number], {
   aal = "aal2", role = "reader", personalAccess, projectRead = true, parentPilotage = !personalAccess,
-  registryRule, invitationExcluded = false,
+  registryRule, invitationExcluded = false, canonicalRegistry = "allow", canonicalDenyScope = "pilotage.access_sharing",
 }: {
   aal?: "aal1" | "aal2"; role?: "reader" | "manager" | "external";
-  personalAccess?: "active" | "missing" | "revoked"; projectRead?: boolean; parentPilotage?: boolean;
+  personalAccess?: "active" | "missing" | "revoked" | "denied"; projectRead?: boolean; parentPilotage?: boolean;
   registryRule?: "absent" | "deny"; invitationExcluded?: boolean;
+  canonicalRegistry?: "allow" | "deny" | "scope" | "role" | "unavailable";
+  canonicalDenyScope?: "tenant" | "accès & partage" | "pilotage.access_sharing";
 } = {}) {
   const audits: authorization.AuthorizationAuditEvent[] = [];
   const reads: { table: string; filters: Record<string, string | null>; kind: string }[] = [];
@@ -108,6 +110,19 @@ function mountSession(actor: (typeof actors)[number], {
         const moduleKey = (args as { p_module_key?: string })?.p_module_key;
         assert.ok(moduleKey === "projects" || moduleKey === "pilotage");
         if (moduleKey === "pilotage") rpcChecks.push({ name, args });
+        const { p_scope_key: scopeKey, p_scope_id: scopeId } = args as { p_scope_key: string; p_scope_id: string | null };
+        if (scopeId !== null) {
+          assert.ok(["tenant", "accès & partage", "pilotage.access_sharing"].includes(scopeKey));
+          assert.deepEqual(args, { p_organization_id: actor.tenant.id, p_module_key: "pilotage",
+            p_permission_key: "READ", p_scope_key: scopeKey, p_scope_id: actor.tenant.id });
+          if (invitationExcluded) return { data: { allowed: false, code: "GRANT_DENIED", source: "invitation_module_ceiling" }, error: null };
+          if (canonicalRegistry === "unavailable") return { data: null, error: { code: "PGRST202" } };
+          if (canonicalRegistry === "deny" && scopeKey === canonicalDenyScope)
+            return { data: { allowed: false, code: "GRANT_DENIED", source: "explicit_deny" }, error: null };
+          if (canonicalRegistry === "role") return { data: { allowed: false, code: "ROLE_DENIED", source: "role" }, error: null };
+          if (canonicalRegistry === "scope") return { data: { allowed: false, code: "GRANT_DENIED", source: "scope" }, error: null };
+          return { data: { allowed: true, code: "ALLOW", source: "grant" }, error: null };
+        }
         assert.deepEqual(args, { p_organization_id: actor.tenant.id, p_module_key: moduleKey,
           p_permission_key: "READ", p_scope_key: "tenant", p_scope_id: null });
         return { data: invitationExcluded
@@ -120,7 +135,8 @@ function mountSession(actor: (typeof actors)[number], {
         rpcChecks.push({ name, args });
         assert.deepEqual(args, { p_tenant: actor.tenant.id, p_limit: limit });
         if (personalAccess === "missing") return { data: null, error: { code: "PGRST202" }, status: 404 };
-        if (personalAccess === "revoked" && limit > 0) return { data: null, error: { code: "42501" }, status: 403 };
+        if (personalAccess === "denied" || (personalAccess === "revoked" && limit > 0))
+          return { data: null, error: { code: "42501", message: "ACCESS_REGISTRY_DENIED" }, status: 403 };
         const metadata = { id: actor.id + "-personal", status: "active", effect: "allow", starts_at: "2026-01-01T00:00:00Z", ends_at: null, archived_at: null };
         return { data: { organization_id: actor.tenant.id, scope: "own_pilotage_access", rules: limit ? [metadata] : [], complete: limit > 0 }, error: null, status: 200 };
       }
@@ -225,19 +241,51 @@ test("the Pilotage GET rechecks personal scope in the RPC and keeps tenant and M
     assert.equal(page.rows[0].external_email, null);
     assert.deepEqual(page.identities, {});
     assert.equal(await session.read(tenants[1 - index].slug).then(result => result.status), 403);
-    assert.equal(session.rpcChecks.length, 2);
+    assert.equal(session.rpcChecks.length, 3);
     assert.deepEqual(session.reads, []);
   }
   for (const [options, status, rpcCount] of [
     [{ aal: "aal1", personalAccess: "active" }, 403, 0],
-    [{ personalAccess: "revoked" }, 403, 2],
-    [{ personalAccess: "missing" }, 503, 1],
+    [{ personalAccess: "revoked" }, 403, 3],
+    [{ personalAccess: "missing" }, 503, 2],
   ] as const) {
     const session = mountSession(actors[0], options);
     assert.equal(await session.read().then(response => response.status), status);
     assert.equal(session.rpcChecks.length, rpcCount);
     assert.deepEqual(session.reads, []);
   }
+});
+
+test("a canonical refusal of the exact registry scope blocks both the standard and personal routes", async () => {
+  for (const options of [{}, { personalAccess: "active", parentPilotage: false },
+    { personalAccess: "active", parentPilotage: true, role: "manager", registryRule: "absent" }] as const) {
+    const confirmed = mountSession(actors[0], { ...options, canonicalRegistry: "deny" });
+    assert.equal((await confirmed.read()).status, 403);
+    assert.equal(confirmed.reads.some(read => read.kind === "registry"), false);
+    assert.equal(confirmed.rpcChecks.some(check => (check as { name?: string }).name === "p6_pilotage_access_registry_self_service"), false);
+  }
+  for (const canonicalDenyScope of ["tenant", "accès & partage"] as const) {
+    const denied = mountSession(actors[0], { canonicalRegistry: "deny", canonicalDenyScope });
+    assert.equal((await denied.read()).status, 403);
+    assert.equal(denied.reads.some(read => read.kind === "registry"), false);
+    assert.equal(denied.rpcChecks.some(check => (check as { name?: string }).name === "p6_pilotage_access_registry_self_service"), false);
+  }
+  const noCanonicalGrant = mountSession(actors[0], { canonicalRegistry: "scope" });
+  assert.equal((await noCanonicalGrant.read()).status, 200);
+  assert.equal(noCanonicalGrant.reads.some(read => read.kind === "registry"), true);
+
+  const roleBeforeRules = mountSession(actors[0], { personalAccess: "active", parentPilotage: true, canonicalRegistry: "role" });
+  const personal = await roleBeforeRules.read();
+  assert.equal(personal.status, 200);
+  assert.equal((await personal.json() as { scope: string }).scope, "own_pilotage_access");
+  assert.equal(roleBeforeRules.reads.some(read => read.kind === "registry"), false);
+  const hiddenDenial = mountSession(actors[0], { personalAccess: "denied", parentPilotage: true, canonicalRegistry: "role" });
+  assert.equal((await hiddenDenial.read()).status, 403);
+  assert.equal(hiddenDenial.reads.some(read => read.kind === "registry"), false);
+
+  const unavailable = mountSession(actors[0], { canonicalRegistry: "unavailable" });
+  assert.equal((await unavailable.read()).status, 503);
+  assert.equal(unavailable.reads.some(read => read.kind === "registry"), false);
 });
 
 test("the Pilotage GET gives an internal manager only their personal rows unless explicitly denied", async () => {

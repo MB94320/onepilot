@@ -23,26 +23,46 @@ export async function pilotageRegistryAccess({
     const assurance = await db.auth.mfa.getAuthenticatorAssuranceLevel();
     if (assurance.error || !assurance.data) return "unavailable";
     if (assurance.data.currentLevel !== "aal2") return "assurance";
+    if ((await cookies()).has(ROLE_SIMULATION_COOKIE)) return "role-preview";
 
+    let standard = false;
     if (hasPilotageRead) {
       try {
         await requireOrganizationAccess({ orgId: organizationId, ...PILOT_ROUTE_POLICIES.accessRegistry });
-        return "standard";
+        standard = true;
       } catch (error) {
         if (!(error instanceof OrganizationAuthorizationError) ||
             (error.code !== "ROLE_DENIED" && error.code !== "GRANT_DENIED")) throw error;
-        if ((await cookies()).has(ROLE_SIMULATION_COOKIE)) return "role-preview";
-        const { data, error: decisionError } = await db.rpc("p6one_authorization_decision" as never, {
-          p_organization_id: organizationId, p_module_key: "pilotage", p_permission_key: "READ",
-          p_scope_key: "tenant", p_scope_id: null,
-        } as never);
-        const veto = canonicalInvitationModuleVeto(data);
-        if (decisionError || veto === null) return "unavailable";
-        if (veto) return "missing-right";
       }
     }
 
-    if ((await cookies()).has(ROLE_SIMULATION_COOKIE)) return "role-preview";
+    // The tenant lookup needs this ID as well to include both unbound and
+    // organization-bound denials. The personal RPC checks all three itself.
+    const scopes = standard ? ["tenant", PILOT_ROUTE_POLICIES.accessRegistry.submodule, "pilotage.access_sharing"]
+      : ["pilotage.access_sharing"];
+    const results = await Promise.all(scopes.map(scope => db.rpc("p6one_authorization_decision" as never, {
+      p_organization_id: organizationId, p_module_key: "pilotage", p_permission_key: "READ",
+      p_scope_key: scope, p_scope_id: organizationId,
+    } as never)));
+    let standardCovered = true;
+    for (const { data, error: decisionError } of results) {
+      const veto = canonicalInvitationModuleVeto(data);
+      if (decisionError || veto === null) return "unavailable";
+      if (veto) return "missing-right";
+      const decision = data as { allowed: boolean; code: string; source: string };
+      if (decision.source === "explicit_deny") {
+        return !decision.allowed && decision.code === "GRANT_DENIED" ? "missing-right" : "unavailable";
+      }
+      if (!(decision.allowed || (decision.code === "GRANT_DENIED" && decision.source === "scope"))) {
+        standardCovered = false;
+      }
+    }
+    // The ordinary resolver checks rules before reporting a missing grant.
+    // The standard Founder guard already checks denials through the registered
+    // route alias. An early ROLE_DENIED cannot establish either of these facts.
+    // The self-service guard checks denials independently of the role.
+    if (standard && standardCovered) return "standard";
+
     // The deployed self-service RPC uses zero to check authority without reading rows.
     const delegated = await db.rpc("p6_pilotage_access_registry_self_service" as never, {
       p_tenant: organizationId, p_limit: 0,

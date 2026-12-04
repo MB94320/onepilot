@@ -44,7 +44,7 @@ try{
  input=JSON.parse(Buffer.concat(stdin).toString("utf8").replace(/^\uFEFF/,""));
  const expectedActors=[["owner",ownerEmail]];
  if(execute||partialPhase)expectedActors.push(["recipient",partialPhase?partialRecipientEmail:inviteEmail]);
- if(datedMode)expectedActors.push(["recipient",datedRecipientEmail]);
+ if(datedMode)expectedActors.push(["recipient",datedMode.scope==="partial"?partialRecipientEmail:datedRecipientEmail]);
  if(input.ref!==ref||!expectedActors.every(([key,email])=>{
   const actor=input[key];
   return actor?.email===email&&uuid.test(actor.userId)&&typeof actor.password==="string"&&actor.password.length>=16&&
@@ -327,7 +327,7 @@ try{
  const ownerMembership=await getProfile(ownerPage,ownerEmail);
  assert.ok(ownerMembership.some(row=>row.id===orion&&row.role==="owner"&&row.status==="active"),"Le propriétaire ORION n’est pas confirmé.");
  if(datedMode){
-  await runDatedRecipe({browser,ownerPage,ownerMembership,recipient:input.recipient,getProfile,go,observePost,mode:datedMode});
+  await runDatedRecipe({browser,ownerPage,ownerMembership,recipient:input.recipient,getProfile,getProbe,go,observePost,mode:datedMode});
  }else if(partialPhase){
   await observePartialRecipe(browser,ownerPage);
  }else if(execute){
