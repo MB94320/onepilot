@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {createRequire} from "node:module";
 import {isAbsolute} from "node:path";
 import {assertQaBuild,browserArgs,origin,signInSynthetic} from "./admin-qa-synthetic-browser.mjs";
+import {partialRecipientEmail,verifyPartialInvitationAccess} from "./admin-adm04-partial-recipe.mjs";
 
 const ref="rstazhtzkfftspusooqc";
 const orion="d3600000-0000-4000-8003-000000000000";
@@ -19,9 +20,14 @@ const wantedModules=Object.keys(moduleLabels);
 const build=process.argv[2];
 const mode=process.argv[3];
 assert.match(build??"",/^[A-Za-z0-9_-]+$/,"Build QA exact requis.");
-assert.ok((mode===undefined || mode==="--execute")&&process.argv.length<5,"Mode inconnu.");
 const execute=mode==="--execute";
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const partialPhase=mode?.match(/^--verify-partial-(before|active|revoked)$/)?.[1];
+const partialInvitation=process.argv[4];
+if(partialPhase){
+ assert.ok(process.argv.length<6&&(partialPhase==="before"?partialInvitation===undefined:uuid.test(partialInvitation??"")),
+  "Les preuves après activation ou révocation exigent la référence exacte de l’invitation.");
+}else assert.ok((mode===undefined||execute)&&process.argv.length<5,"Mode inconnu.");
 
 const stdin=[];
 let size=0;
@@ -34,7 +40,8 @@ for await(const chunk of process.stdin){
 let input;
 try{
  input=JSON.parse(Buffer.concat(stdin).toString("utf8").replace(/^\uFEFF/,""));
- const expectedActors=execute?[["owner",ownerEmail],["recipient",inviteEmail]]:[["owner",ownerEmail]];
+ const expectedActors=[["owner",ownerEmail]];
+ if(execute||partialPhase)expectedActors.push(["recipient",partialPhase?partialRecipientEmail:inviteEmail]);
  if(input.ref!==ref||!expectedActors.every(([key,email])=>{
   const actor=input[key];
   return actor?.email===email&&uuid.test(actor.userId)&&typeof actor.password==="string"&&actor.password.length>=16&&
@@ -66,6 +73,46 @@ async function go(page,path) {
 }
 async function confirmBuild(page) {
  await assertQaBuild(page,build);
+}
+
+const getProbe=page=>async path=>{
+ const response=await page.request.get(origin+path,{maxRedirects:0,timeout:10000});
+ return {status:response.status(),data:response.ok()&&path.startsWith("/api/ui-context?")?await response.json():null};
+};
+
+async function observePartialRecipe(browser,ownerPage) {
+ const recipientPage=await browser.newPage({viewport:{width:1440,height:940}});
+ await signInSynthetic(recipientPage,partialRecipientEmail,input.recipient);
+ const identity=await recipientPage.request.get(origin+"/api/auth/invitation-claim",{maxRedirects:0,timeout:10000});
+ assert.equal(identity.status(),200,"La référence Auth AAL2 du destinataire est indisponible.");
+ assert.equal((await identity.json()).userId,input.recipient.userId,"La référence Auth ne correspond pas au destinataire de recette.");
+ if(partialInvitation){
+  const id=partialInvitation.toLowerCase();
+  assert.equal(await transcriptState(ownerPage,id),"activated","Le rattachement demandé n’est pas confirmé.");
+  await go(ownerPage,invitationPath+"?admin_invitation="+id);
+  const drawer=ownerPage.getByRole("dialog");
+  await drawer.getByText(partialRecipientEmail,{exact:true}).waitFor({timeout:15000});
+  const preparedModules=drawer.locator("dl > div").filter({has:ownerPage.getByText(/^(Modules préparés|Prepared modules)$/)}).locator("dd");
+  assert.match((await preparedModules.innerText()).trim(),/^(Projets|Projects)$/,"Le détail de l’invitation ne confirme pas Projets seul.");
+  if(partialPhase==="revoked"){
+   const history=await ownerPage.request.get(origin+"/api/organizations/orion-freelance/admin/membership-history?user="+encodeURIComponent(input.recipient.userId),
+    {maxRedirects:0,timeout:10000});
+   assert.equal(history.status(),200,"L’historique de révocation ORION est indisponible.");
+   const receipt=await history.json();
+   assert.ok(receipt.organization_id===orion&&receipt.user_id===input.recipient.userId&&receipt.rows?.[0]?.action==="admin.revoke_membership",
+    "La dernière opération d’adhésion n’atteste pas cette révocation.");
+  }
+ }
+ await verifyPartialInvitationAccess({
+  phase:partialPhase,ownerGet:getProbe(ownerPage),recipientGet:getProbe(recipientPage),
+  getRecipientMemberships:()=>getProfile(recipientPage,partialRecipientEmail),
+  reloadRecipient:async()=>{
+   await recipientPage.reload({waitUntil:"domcontentloaded"});
+   assert.equal(recipientPage.url(),origin+"/profile","Le profil n’est pas resté accessible après rechargement.");
+  },
+ });
+ await confirmBuild(recipientPage);
+ console.log("ADM04_QA_PARTIAL_ACCESS_OBSERVED",partialPhase,build);
 }
 
 async function ownerPreflight(ownerPage) {
@@ -276,8 +323,10 @@ try{
  await signInSynthetic(ownerPage,ownerEmail,input.owner);
  const ownerMembership=await getProfile(ownerPage,ownerEmail);
  assert.ok(ownerMembership.some(row=>row.id===orion&&row.role==="owner"&&row.status==="active"),"Le propriétaire ORION n’est pas confirmé.");
- const dialog=await ownerPreflight(ownerPage);
- if(execute){
+ if(partialPhase){
+  await observePartialRecipe(browser,ownerPage);
+ }else if(execute){
+  const dialog=await ownerPreflight(ownerPage);
   const recipientPage=await browser.newPage({viewport:{width:1440,height:940}});
   await signInSynthetic(recipientPage,inviteEmail,input.recipient);
   const recipientMembership=await getProfile(recipientPage,inviteEmail);
@@ -285,6 +334,7 @@ try{
   assert.ok(!recipientMembership.some(row=>row.id===orion),"Une affiliation ORION existe déjà dans le profil cible.");
   await runInvitationCycle(ownerPage,recipientPage,dialog,input.recipient);
  }else{
+  const dialog=await ownerPreflight(ownerPage);
   assert.ok(dialog,"Le formulaire n’affiche pas toutes les options d’invitation attendues.");
   console.log("ADM04_QA_INVITATION_OPTIONS_OWNER_AAL2_PASS",build);
  }
