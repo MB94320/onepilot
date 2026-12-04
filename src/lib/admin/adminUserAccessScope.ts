@@ -36,6 +36,7 @@ export type AdminUserExplicitRule = AdminUserGrantWindow & {
 };
 
 type AdminUserRuleScope=Pick<AdminUserExplicitRule,'organization_id'|'module_key'|'scope_key'|'scope_id'>;
+const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 export function adminUserRuleScope(rule:AdminUserRuleScope){
  const submodule=rule.scope_key.startsWith(rule.module_key+'.')?rule.scope_key:null;
@@ -51,13 +52,23 @@ export function adminUserOwnProjectRead(
  rule:Pick<AdminUserExplicitRule,'organization_id'|'user_id'|'module_key'|'scope_key'|'scope_id'|'permission_key'>,
  identity:{actorId:string;userId:string;tenantId:string|null},
 ){
- const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
  if(!identity.actorId||identity.actorId!==identity.userId||rule.user_id!==identity.actorId||
     rule.organization_id!==identity.tenantId||!uuid.test(rule.organization_id)||
     rule.module_key!=='projects'||rule.permission_key!=='READ'||rule.scope_key!=='project'||
     !rule.scope_id||!uuid.test(rule.scope_id)||rule.scope_id===rule.organization_id)return null;
  return {p_organization_id:rule.organization_id,p_module_key:'projects',p_permission_key:'READ',
   p_scope_key:'project',p_scope_id:rule.scope_id} as const;
+}
+
+/** A link to the protected consumer, with no assertion about effective READ. */
+export function adminUserPublishedOrderTarget(rule:AdminUserExplicitRule,
+ identity:{actorId:string;userId:string;tenantId:string|null},now=Date.now()){
+ if(rule.organization_id!==identity.tenantId||rule.user_id!==identity.userId||!uuid.test(rule.organization_id)
+  ||rule.module_key!=='commerce'||rule.permission_key!=='READ'||rule.scope_key!=='contract'||rule.effect!=='allow'
+  ||!rule.scope_id||!uuid.test(rule.scope_id)||rule.scope_id===rule.organization_id
+  ||!rule.ends_at||adminUserGrantWindowState(rule,now)!=='current')return null;
+ return {href:`/${rule.organization_id}/commandes-consultation/${rule.scope_id.toLowerCase()}`,
+  ownSession:identity.actorId===identity.userId} as const;
 }
 
 const projectDecisionSources=['role','grant','exact_delegation','consumer_guard','explicit_deny','scope','plan','tenant_boundary','identity','founder_demo_tenant'] as const;

@@ -3,15 +3,16 @@ import {AdminMembershipArchive} from "./AdminMembershipArchive";
 import {AdminProjectRoles} from './AdminProjectRoles';
 import {AdminMembershipRevocationAction} from './AdminProductActions';
 import {useRef,useState} from 'react';
+import Link from 'next/link';
 import {readAdminAccessRulePage,type AdminAccessRuleCursor} from '@/lib/admin/adminAccessRulePage';
 import {P6Domains} from '@/components/p6/P6Domains';
 import {P6Button,P6CoverageNotice,P6EmptyState,P6SemanticBadge} from '@/components/p6/P6Primitives';
-import {goldenInputClassName} from '@/components/golden/GoldenPage';
+import {goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {useSearchParams} from 'next/navigation';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {activeAdminMembership,adminMembershipDisplayStatus,type AdminContext,type AdminMembership} from '@/lib/admin/adminContext';
 import {adminUserScopedRows,adminUsersCopy,adminUserValue} from '@/lib/admin/adminUsersCopy';
-import {adminUserAccessModules,adminUserGrantWindowState,adminUserOwnProjectRead,adminUserProjectDecision,adminUserRulePresentation,adminUserRuleScope,type AdminUserDecisionSource} from '@/lib/admin/adminUserAccessScope';
+import {adminUserAccessModules,adminUserGrantWindowState,adminUserOwnProjectRead,adminUserProjectDecision,adminUserPublishedOrderTarget,adminUserRulePresentation,adminUserRuleScope,type AdminUserDecisionSource} from '@/lib/admin/adminUserAccessScope';
 import {adminUserDetailFilters,adminUserDetailFilterSelection,adminUserGrantStates} from '@/lib/admin/adminUsersWorkspace';
 import type {AdminProductOptions,AdminRow} from '@/lib/server/admin/readModelCore';
 import {formatP6DateTime} from '@/lib/p6-ui/formatters';
@@ -47,6 +48,7 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
  const [pageError,setPageError]=useState(false);
  const [selectedProject,setSelectedProject]=useState('');
  const [ownDecision,setOwnDecision]=useState<{key:string;state:'pending'|'allowed'|'denied'|'unavailable';source:AdminUserDecisionSource|null}|null>(null);
+ const [orderCopy,setOrderCopy]=useState<{key:string;success:boolean}|null>(null);
  const activeRequest=useRef(false);
  const tenantId=tenantMembership?.organization_id;
  const ruleIdentity={actorId:context.actorId,userId:row.id,tenantId:context.activeTenantId};
@@ -59,6 +61,13 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
  },ruleIdentity):null;
  const pageKey=JSON.stringify([tenantId,row.id]);
  const rulePage=paginated?.key===pageKey?paginated:null;
+ async function copyRecipientOrder(ruleId:string,href:string){
+  const key=JSON.stringify([pageKey,ruleId]);
+  try{
+   await navigator.clipboard.writeText(new URL(href,window.location.origin).href);
+   setOrderCopy({key,success:true});
+  }catch{setOrderCopy({key,success:false});}
+ }
  async function checkOwnProjectRead(check:NonNullable<ReturnType<typeof adminUserOwnProjectRead>>){
   const key=JSON.stringify([row.id,check]);
   setOwnDecision({key,state:'pending',source:null});
@@ -201,6 +210,8 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
      const scope=adminUserRuleScope(rule);
      const subject=scope.kind==='project'?options?.projects.find(project=>project.organization_id===rule.organization_id&&project.id===scope.objectId):null;
      const check=adminUserOwnProjectRead(rule,ruleIdentity);
+     const order=activeAdminMembership(tenantMembership)?adminUserPublishedOrderTarget(rule,ruleIdentity):null;
+     const orderCopyOutcome=orderCopy?.key===JSON.stringify([pageKey,rule.id])?orderCopy:null;
      return <li key={rule.id} className="space-y-1 py-2">
       <div className="flex flex-wrap items-center gap-2">
        <span className="font-semibold">{copy.accessSourceRule}</span>
@@ -219,6 +230,12 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
        {rule.revoked_at&&<div><dt>{copy.ruleRevoked}</dt><dd>{date(rule.revoked_at)}</dd></div>}
       </dl>
       {check&&!ownProjectOptions.some(project=>project.id===check.p_scope_id)&&renderOwnProjectCheck(check)}
+      {order&&(order.ownSession
+       ?<Link prefetch={false} href={order.href} className={goldenSecondaryButtonClassName}>{copy.ownOrderCheck}</Link>
+       :<div className="flex flex-wrap items-center gap-2">
+        <P6Button type="button" onClick={()=>void copyRecipientOrder(rule.id,order.href)}>{copy.recipientOrderLink}</P6Button>
+        {orderCopyOutcome&&<span role="status">{orderCopyOutcome.success?copy.recipientOrderCopied:copy.recipientOrderCopyFailed}</span>}
+       </div>)}
      </li>;
     })}</ul>}
    </details>)}

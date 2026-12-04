@@ -43,6 +43,7 @@ test('tenant User details show only permitted rule dates and restore the validit
    './AdminMembershipArchive':{AdminMembershipArchive:()=>null},
    './AdminProductActions':{AdminMembershipRevocationAction:()=>null},
    'next/navigation':{useSearchParams:()=>new URLSearchParams(address.searchParams.toString())},
+   'next/link':{default:({href,children}:React.PropsWithChildren<{href:string}>)=>React.createElement('a',{href},children)},
    '@/components/p6/useWorkspaceQuery':{useWorkspaceQuery:()=>[{},()=>{}]},
    '@/components/p6/P6Domains':{P6Domains:()=>null},'@/components/golden/GoldenPage':{},
    '@/components/p6/P6Primitives':{P6Button:'button',P6SemanticBadge:({label,tone}:{label:string;tone:string})=>React.createElement('span',{'data-tone':tone},label),
@@ -95,6 +96,16 @@ test('tenant User details show only permitted rule dates and restore the validit
   /Check Project read access with my session/);
  assert.doesNotMatch(render('EN','tenant','',{...access,rules:[projectRule]}),
   /Check Project read access with my session/);
+ const orderRule:windows.AdminUserExplicitRule={...delegated,module_key:'commerce',scope_key:'contract',
+  ends_at:'2099-01-01T10:00:00Z',scope_id:'55555555-5555-4555-8555-555555555555'};
+ const orderAccess={...access,rules:[orderRule]};
+ const self=render('EN','tenant','',orderAccess,undefined,user);
+ assert.match(self,new RegExp(`href="/${tenant}/commandes-consultation/${orderRule.scope_id}">Open the order with my session`));
+ const otherSession=render('FR','tenant','',orderAccess);
+ assert.match(otherSession,/Copier le lien pour le bénéficiaire/);
+ assert.doesNotMatch(otherSession,/href="[^"]*commandes-consultation|Ouvrir la commande avec ma session/);
+ assert.doesNotMatch(render('EN','tenant','',orderAccess,'2001-01-01T17:00:00Z',user),
+  /Open the order with my session|Copy link for the recipient/);
  const restricted={...access,rules:[delegated,{...delegated,id:'finance-denial',effect:'deny' as const}]};
  const restrictedTree=render('FR','tenant','',restricted);
  assert.match(restrictedTree,/Un refus en cours est enregistré pour cette action et ce périmètre/);
@@ -109,6 +120,28 @@ test('tenant User details show only permitted rule dates and restore the validit
  assert.match(partial,/Older rules may exist/);
  assert.doesNotMatch(partial,/No role permission or explicit rule/);
  assert.doesNotMatch(render('FR','platform','',access),/Sources des droits d’accès|finance\.billing/);
+});
+
+test('only a current exact Commerce READ allow for the beneficiary can route to the canonical consumer',()=>{
+ const org='11111111-1111-4111-8111-111111111111';
+ const user='33333333-3333-4333-8333-333333333333',other='44444444-4444-4444-8444-444444444444';
+ const order='55555555-5555-4555-8555-555555555555';
+ const candidate:windows.AdminUserExplicitRule={...grant({ends_at:'2026-11-15T12:00:00Z'}),
+  id:'order-rule',organization_id:org,user_id:user,module_key:'commerce',scope_key:'contract',scope_id:order,
+  permission_key:'READ',effect:'allow'};
+ const identity={tenantId:org,actorId:user,userId:user};
+ const href=`/${org}/commandes-consultation/${order}`;
+ assert.deepEqual(windows.adminUserPublishedOrderTarget(candidate,identity,now),{href,ownSession:true});
+ assert.deepEqual(windows.adminUserPublishedOrderTarget(candidate,{...identity,actorId:other},now),{href,ownSession:false});
+ for(const rule of [{...candidate,organization_id:other},{...candidate,user_id:other},{...candidate,effect:'deny' as const},
+  {...candidate,scope_id:org},{...candidate,scope_id:'//hostile.test'},{...candidate,scope_key:'tenant'},
+  {...candidate,permission_key:'WRITE'},{...candidate,ends_at:null},{...candidate,starts_at:'2026-11-15T01:00:00Z'},
+  {...candidate,ends_at:'2026-11-14T12:00:00Z'},{...candidate,revoked_at:'2026-11-12T12:00:00Z'}]){
+  assert.equal(windows.adminUserPublishedOrderTarget(rule,identity,now),null);
+ }
+ const component=readFileSync('src/components/admin/AdminUserDetails.tsx','utf8');
+ assert.match(component,/<Link prefetch=\{false\} href=\{order.href\}/);
+ assert.match(component,/navigator\.clipboard\.writeText\(new URL\(href,window\.location\.origin\)\.href\)/);
 });
 
 test('the live self-check uses only the canonical Project READ tuple in the active tenant',()=>{

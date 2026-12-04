@@ -11,6 +11,7 @@ const [build]=process.argv.slice(2);
 assert.equal(process.argv.length,3,"Le build exact est le seul argument attendu.");
 assert.match(build??"",/^[A-Za-z0-9_-]+$/,"Le build exact doit être renseigné.");
 const path=invitationReferencePath(partialTargetTenant,historicalInvitation);
+const checkContinuity=process.env.P6ONE_QA_ADM04_CONTINUITY==="1";
 
 let raw="";
 if(process.stdin.isTTY)throw new Error("Le coffre synthétique doit être transmis par entrée standard.");
@@ -60,6 +61,24 @@ try{
  assert.equal(identity.account?.email,partialRecipientEmail);
  assert.equal(identity.account?.founder,false);
  assert.equal(identity.security?.aal,"aal2");
+ if(checkContinuity){
+  // The authentication challenge above establishes AAL2. From here on the
+  // invitation and embedded MFA controls are exercised in read-only mode.
+  await page.route(/\/auth\/v1\/factors(?:\/|\?|$)/,route=>{
+   if(["GET","HEAD","OPTIONS"].includes(route.request().method()))return route.continue();
+   mutationAttempts++;
+   return route.abort();
+  });
+  await page.locator("summary").filter({hasText:/^(Configurer le double facteur|Set up two-factor authentication)$/}).click();
+  await page.getByText(/(?:Niveau courant|Current level) · (?:AAL2 vérifié|AAL2 verified)/).waitFor({timeout:15000});
+  const reference=page.waitForResponse(response=>new URL(response.url()).pathname==="/api/auth/invitation-claim"&&response.request().method()==="GET");
+  await page.getByRole("button",{name:/^(Afficher ma référence|Show my reference)$/}).click();
+  const response=await reference;
+  assert.equal(response.status(),200);
+  assert.deepEqual(await response.json(),{userId:recipient.userId},"La référence doit provenir exclusivement du compte confirmé.");
+  await page.getByText(recipient.userId,{exact:true}).waitFor({timeout:15000});
+ }
+
 
  for(let attempt=1;attempt<=2;attempt++){
   const url=new URL(page.url());
@@ -87,6 +106,7 @@ try{
  console.log("ADM04_QA_MANUAL_LINK_PASS",JSON.stringify({
   build,tenant:partialTargetTenant,invitation:historicalInvitation,aal:"aal2",member:"ASTERIA writer",
   anonymousRedirect:true,returnAfterMfa:true,prefillAfterF5:true,codeRequired:true,codeInUrl:false,invitationMutations:0,
+  ...(checkContinuity?{inlineMfaAal2Read:true,confirmedAccountReferenceRead:true}:{}),
  }));
 }catch(error){
  console.error("ADM04_QA_MANUAL_LINK_FAILED",error instanceof Error?error.message.split("\n")[0]:"Échec inattendu");
