@@ -15,7 +15,30 @@ function invitationModules(value:unknown):string[]|null {
   new Set(value).size===value.length?value:null;
 }
 
-export function parseInvitationClaimStatus(value:unknown,tenant:string,invitation:string){
+const invitationProfileCompatibilities=["complete","selection_mismatch","role_profile_unavailable","licence_unavailable","plan_changed"] as const;
+type InvitationProfileCompatibility=(typeof invitationProfileCompatibilities)[number];
+
+type InvitationClaimProfile={
+ required_modules:string[];
+ selected_modules:string[];
+ missing_modules:string[];
+ complete:boolean;
+ outside_modules?:string[];
+ compatibility?:InvitationProfileCompatibility;
+};
+type InvitationClaimStatus={
+ organization_id:string;
+ invitation_id:string;
+ state:InvitationClaimState;
+ expires_at:string|null;
+ profile?:InvitationClaimProfile;
+};
+
+function matchesModuleSet(actual:string[],expected:string[]){
+ return actual.length===expected.length&&actual.every(module=>expected.includes(module));
+}
+
+export function parseInvitationClaimStatus(value:unknown,tenant:string,invitation:string):InvitationClaimStatus|null{
  const row=invitationClaimRecord(value);
  if(!row||row.organization_id!==tenant||row.invitation_id!==invitation||
   !invitationClaimStates.includes(row.state as InvitationClaimState)||
@@ -28,9 +51,20 @@ export function parseInvitationClaimStatus(value:unknown,tenant:string,invitatio
  const missing=invitationModules(profile?.missing_modules);
  if(!profile||typeof profile.complete!=="boolean"||!required||!selected||!missing)return null;
  const expectedMissing=required.filter(module=>!selected.includes(module));
- if(missing.length!==expectedMissing.length||!missing.every(module=>expectedMissing.includes(module))||
-    (profile.complete&&(!required.length||missing.length>0||required.length!==selected.length))||
+ const expectedOutside=selected.filter(module=>!required.includes(module));
+ if(!matchesModuleSet(missing,expectedMissing)||
+    (profile.complete&&(!required.length||missing.length>0||expectedOutside.length>0))||
     (profile.complete?!["unprepared","awaiting_verification","verified"].includes(status.state):status.state!=="unsupported"))
   return null;
- return {...status,profile:{required_modules:required,selected_modules:selected,missing_modules:missing,complete:profile.complete}};
+ const projection={required_modules:required,selected_modules:selected,missing_modules:missing,complete:profile.complete};
+ if(profile.compatibility===undefined&&profile.outside_modules===undefined)return {...status,profile:projection};
+
+ const outside=invitationModules(profile.outside_modules);
+ const compatibility=invitationProfileCompatibilities.find(value=>value===profile.compatibility);
+ if(!outside||!matchesModuleSet(outside,expectedOutside)||!compatibility||
+    profile.complete!==(compatibility==="complete")||
+    (compatibility==="selection_mismatch"&&(!required.length||(!missing.length&&!outside.length)))||
+    (compatibility==="licence_unavailable"&&required.length>0))
+  return null;
+ return {...status,profile:{...projection,outside_modules:outside,compatibility}};
 }

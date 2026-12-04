@@ -41,6 +41,21 @@ test("partial claim status projects the selected and missing modules before offe
  assert.deepEqual(parseInvitationClaimStatus({...input,state:"unprepared",profile:complete},tenant,invitation)?.state,"unprepared");
 });
 
+test("preflight validates the exact selected/required difference and remains non-actionable on licence or plan drift",()=>{
+ const profile={required_modules:["finance","projects"],selected_modules:["projects","quality"],
+  missing_modules:["finance"],outside_modules:["quality"],complete:false,compatibility:"selection_mismatch"};
+ const input={organization_id:tenant,invitation_id:invitation,state:"unsupported",expires_at:null,profile};
+ assert.deepEqual(parseInvitationClaimStatus(input,tenant,invitation)?.profile,profile);
+ assert.equal(parseInvitationClaimStatus(input,invitation,tenant),null);
+ assert.equal(parseInvitationClaimStatus({...input,profile:{...profile,outside_modules:[]}},tenant,invitation),null);
+ assert.equal(parseInvitationClaimStatus({...input,profile:{...profile,compatibility:"complete"}},tenant,invitation),null);
+ assert.equal(parseInvitationClaimStatus({...input,profile:{...profile,compatibility:"licence_unavailable"}},tenant,invitation),null);
+ assert.equal(parseInvitationClaimStatus({...input,profile:{...profile,compatibility:"unexpected"}},tenant,invitation),null);
+ const changed={...profile,selected_modules:["finance","projects"],missing_modules:[],outside_modules:[],compatibility:"plan_changed"};
+ assert.equal(parseInvitationClaimStatus({...input,profile:changed},tenant,invitation)?.state,"unsupported");
+ assert.equal(parseInvitationClaimStatus({...input,state:"verified",profile:changed},tenant,invitation),null);
+});
+
 test("unsupported partial invitations show the exact refusal without offering another activation",()=>{
  const workspace=readFileSync("src/components/admin/AdminInvitationClaimPanel.tsx","utf8");
  assert.match(workspace,/partialProfile:"Le profil partiel de cette invitation ne peut pas être activé/);
