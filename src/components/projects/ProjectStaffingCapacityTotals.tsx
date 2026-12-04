@@ -11,8 +11,9 @@ import {P6Button,P6CoverageNotice,P6KpiGrid,P6SectionCard} from '@/components/p6
 import {formatP6Date,formatP6Number} from '@/lib/p6-ui/formatters';
 import {readProjectStaffingWorkload,readStaffingCapacityTotals,staffingCapacityPeriod} from '@/lib/projects/staffingCapacityTotals';
 
-export function ProjectStaffingCapacityTotals({organizationId,projectId,initialStart,initialEnd,english,showPeriodChart=false,absenceOnly=false,showStaffingKpis=false,onPeriodChange}:{
+export function ProjectStaffingCapacityTotals({organizationId,projectId,initialStart,initialEnd,english,showPeriodChart=false,absenceOnly=false,showStaffingKpis=false,projectWorkloadOnly=false,onPeriodChange}:{
  organizationId:string;projectId:string;initialStart:string;initialEnd:string;english:boolean;showPeriodChart?:boolean;absenceOnly?:boolean;showStaffingKpis?:boolean ;onPeriodChange?:(start:string,end:string)=>void;
+ projectWorkloadOnly?:boolean;
 }){
  const text=(fr:string,en:string)=>english?en:fr;
  const [draft,setDraft]=useState({start:initialStart,end:initialEnd});
@@ -22,14 +23,14 @@ export function ProjectStaffingCapacityTotals({organizationId,projectId,initialS
  const locale=english?'en':'fr';
  const dateId=useId();
  const query=useQuery({
-  queryKey:['project-staffing-capacity-totals',organizationId,projectId,period.start,period.end,absenceOnly],
+  queryKey:['project-staffing-capacity-totals',organizationId,projectId,period.start,period.end,absenceOnly,projectWorkloadOnly],
   enabled:periodValid,retry:false,
   queryFn:async({signal})=>{
    const search=new URLSearchParams({view:'capacity-totals',from:period.start,to:period.end});
    const response=await fetch('/api/organizations/'+encodeURIComponent(organizationId)+'/projects/'+encodeURIComponent(projectId)+'/staffing?'+search,{cache:'no-store',signal});
    if(!response.ok)throw Error(response.status===403?'denied':'unavailable');
    const data:unknown=await response.json();
-   const totals=readStaffingCapacityTotals(data,period.start,period.end);
+   const totals=projectWorkloadOnly?null:readStaffingCapacityTotals(data,period.start,period.end);
    if(totals)return {kind:'full' as const,totals};
    const scoped=!absenceOnly?readProjectStaffingWorkload(data,period.start,period.end):null;
    if(scoped)return {kind:'scoped' as const,totals:scoped};

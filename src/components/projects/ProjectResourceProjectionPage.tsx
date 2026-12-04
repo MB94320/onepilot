@@ -41,9 +41,7 @@ export function ProjectResourceProjectionPage({organizationId,projectId}:{organi
  const view=context.resource_projection==='skills'?'skills':'capacity';
  const from=search.get('capacity_from')??'',to=search.get('capacity_to')??'';
  const periodFromUrl=search.getAll('capacity_from').length===1&&search.getAll('capacity_to').length===1&&staffingCapacityPeriod(from,to);
- const summaries=search.getAll('resource_summary');
- const scopedCapacity=canReadProject&&!canReadResources&&periodFromUrl&&view==='capacity'
-  &&summaries.length===1&&summaries[0]==='staffing';
+ const scopedCapacity=canReadProject&&!canReadResources;
  const query=useQuery<Result>({
   retry:false,enabled:canReadProject&&!scopedCapacity,queryKey:['project-resource-projection',organizationId,projectId,active?.id],
   queryFn:async({signal})=>readProjectStaffingResponse(
@@ -52,7 +50,7 @@ export function ProjectResourceProjectionPage({organizationId,projectId}:{organi
   ),
  });
  const readCopy=projectStaffingReadCopy(query.error,english);
- const data=canReadProject&&query.isSuccess?query.data:undefined;
+ const data=canReadProject&&!scopedCapacity&&query.isSuccess?query.data:undefined;
  const skills=canReadResources?data?.skills:null;
  const selected=search.getAll('resource_skill');
  const skillId=selected.length===1?staffingRecordId(context.resource_skill):null;
@@ -70,18 +68,20 @@ export function ProjectResourceProjectionPage({organizationId,projectId}:{organi
  <P6PageShell composition={{
   header:<P6PageHeader
    actions={returnHref&&<Link className={goldenSecondaryButtonClassName} href={returnHref} prefetch={false}>{text('Revenir au projet','Return to project')}</Link>}
-   title={text('Ressources du projet','Project resources')}
-   description={data?.project.code?text('Projection canonique RH','Canonical HR projection')+' · '+data.project.code:text('Capacité, charges et exigences de compétences du projet.','Project capacity, workload, and skill requirements.')}
+   title={scopedCapacity?text('Staffing du projet','Project staffing'):text('Ressources du projet','Project resources')}
+   description={scopedCapacity?text('Charge affectée et besoin non couvert du projet.','Assigned workload and unfilled demand for this project.')
+    :data?.project.code?text('Projection canonique RH','Canonical HR projection')+' · '+data.project.code:text('Capacité, charges et exigences de compétences du projet.','Project capacity, workload, and skill requirements.')}
    helpAction={<P6HeaderHelp title={text('Lire les ressources du projet','Reading project resources')}>
-    <p>{text('Capacité Staffing affiche les totaux de la période choisie. Le graphique détaillé suit le projet par mois lorsque ses sources sont accessibles. Comparez les évaluations aux niveaux attendus dans Compétences requises.','Staffing capacity shows totals for the selected period. The detailed chart tracks the project by month when its sources are accessible. Use Required skills to compare assessments with required levels.')}</p>
+    <p>{scopedCapacity?text('Sélectionnez une période pour consulter les deux mesures autorisées de ce projet.','Select a period to view the two authorized measures for this project.')
+     :text('Capacité Staffing affiche les totaux de la période choisie. Le graphique détaillé suit le projet par mois lorsque ses sources sont accessibles. Comparez les évaluations aux niveaux attendus dans Compétences requises.','Staffing capacity shows totals for the selected period. The detailed chart tracks the project by month when its sources are accessible. Use Required skills to compare assessments with required levels.')}</p>
    </P6HeaderHelp>}/>,
-  selector:<><BusinessWorkflowNav/><P6WorkflowSelector label={text('Projection Ressources du projet','Project resource view')} presentation="segmented" value={view}
+  selector:<><BusinessWorkflowNav/>{canReadResources&&<P6WorkflowSelector label={text('Projection Ressources du projet','Project resource view')} presentation="segmented" value={view}
    onChange={resource_projection=>setContext({resource_projection,...(resource_projection==='capacity'?{resource_skill:''}:{})})}
-   items={[{key:'capacity',label:text('Capacité et charges','Capacity and workload')},{key:'skills',label:text('Compétences requises','Required skills')}]}/></>,
+   items={[{key:'capacity',label:text('Capacité et charges','Capacity and workload')},{key:'skills',label:text('Compétences requises','Required skills')}]}/>}</>,
  }}>
   {loading||switching?<P6Loading/>:!canReadProject?<P6EmptyState title={text('Accès Projet non confirmé','Project access not confirmed')}/>
-   :scopedCapacity?<ProjectStaffingCapacityTotals key={[organizationId,projectId,from,to].join(':')}
-    organizationId={organizationId} projectId={projectId} initialStart={from} initialEnd={to} english={english}
+   :scopedCapacity?<ProjectStaffingCapacityTotals key={[organizationId,projectId,defaultFrom,defaultTo].join(':')}
+    organizationId={organizationId} projectId={projectId} initialStart={defaultFrom} initialEnd={defaultTo} english={english} projectWorkloadOnly
     onPeriodChange={(capacity_from,capacity_to)=>setCapacityPeriod({capacity_from,capacity_to})}/>
    :query.isPending?<P6Loading/>
    :query.error?<P6EmptyState title={readCopy.title} description={readCopy.description} action={<P6Button onClick={()=>void query.refetch()}>{readCopy.retry}</P6Button>}/>

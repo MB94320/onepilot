@@ -10,7 +10,7 @@ import {projectSkillStaffingNeeds,staffingProjectResourceReturnHref} from '../..
 import {staffingRecordId} from '../../src/lib/hr/staffingRecordNavigation.ts';
 import {projectStaffingReadCopy,readProjectStaffingResponse} from '../../src/lib/projects/projectStaffingRead.ts';
 import {nexaFounderScope,nexaStaffingProject} from '../../src/lib/hr/nexaFounderRecords.ts';
-import {staffingCapacityPeriod} from '../../src/lib/projects/staffingCapacityTotals.ts';
+import * as capacity from '../../src/lib/projects/staffingCapacityTotals.ts';
 import {test} from 'node:test';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
@@ -83,12 +83,14 @@ test('the Project comparison opens only the active skill and verified staffing n
   },
   '@/components/p6/P6ExportPolicy':{P6ExportPolicyProvider:block},
   '@/lib/projects/projectResourceExport':{requestProjectResourceExportAuthority:()=>Promise.resolve()},
-  '@/components/p6/P6LocalSectionSelect':{P6WorkflowSelector:()=>null},
+  '@/components/p6/P6LocalSectionSelect':{P6WorkflowSelector:()=>React.createElement('span',null,'Resource view selector')},
   '@/components/p6/useWorkspaceQuery':{useWorkspaceQuery:()=>[Object.fromEntries(search),()=>{}]},
-  '@/lib/projects/staffingCapacityTotals':{staffingCapacityPeriod},
+  '@/lib/projects/staffingCapacityTotals':capacity,
   '@/lib/hr/nexaFounderRecords':{nexaFounderScope,nexaStaffingProject},
-  './ProjectStaffingCapacityTotals':{ProjectStaffingCapacityTotals:({showPeriodChart}: {showPeriodChart:boolean})=>
-   React.createElement('section',null,showPeriodChart?'Scoped totals with period chart':'Scoped totals')},
+  './ProjectStaffingCapacityTotals':{ProjectStaffingCapacityTotals:({showPeriodChart,projectWorkloadOnly,initialStart,initialEnd}:{
+   showPeriodChart:boolean;projectWorkloadOnly:boolean;initialStart:string;initialEnd:string;
+  })=>React.createElement('section',null,projectWorkloadOnly?`Project workload only ${initialStart||'unset'} ${initialEnd||'unset'}`
+   :showPeriodChart?'Scoped totals with period chart':'Scoped totals')},
   './ProjectResourceWorkloadChart':{ProjectResourceWorkloadChart:({source,projection,canExport}:{
    source:ReturnType<typeof projectResourceSourceState>;projection?:object;canExport:boolean;
   })=>React.createElement('section',null,source.title,source.description,projection?'Canonical workload detail':null,canExport?'Authorized export':null)},
@@ -127,10 +129,9 @@ test('the Project comparison opens only the active skill and verified staffing n
  assert.equal(projectSkillStaffingNeeds('asteria',projectId,skillId,[{...need,staffing_status:'closed'}],[link]),null);
  assert.equal(projectSkillStaffingNeeds('asteria',projectId,skillId,[need],[{...link,required_level:null}])?.requiredLevel,null);
  tenant={...goodTenant,allowedModules:['projects']};
- assert.match(render(),/Skills unavailable/);
- assert.match(render(),/Your current permissions do not allow access/);
- assert.doesNotMatch(render(),/Retry protected read/);
- assert.doesNotMatch(render(),/Canonical skill|View staffing needs/);
+ assert.match(render(),/Project workload only unset unset/);
+ assert.equal(enabled,false);
+ assert.doesNotMatch(render(),/Retry protected read|Canonical skill|View staffing needs|Resource view selector/);
  tenant={...goodTenant,active:{id:'other-tenant',slug:'nexa'}};
  assert.doesNotMatch(render(),/Controls engineering|View staffing needs/);
  assert.equal(enabled,false);
@@ -168,12 +169,68 @@ test('the Project comparison opens only the active skill and verified staffing n
 
  tenant={...goodTenant,allowedModules:['projects']};
  const restricted=render();
- assert.match(restricted,/Your current permissions do not allow access to resource measures/);
- assert.doesNotMatch(restricted,/Scoped totals|Canonical workload detail|Authorized export/);
+ assert.match(restricted,/Project workload only 2026-11-01 2026-11-05/);
+ assert.equal(enabled,false);
+ assert.doesNotMatch(restricted,/AST-042|Scoped totals|Canonical workload detail|Authorized export/);
  search.set('resource_summary','staffing');
  const scoped=render();
- assert.match(scoped,/Scoped totals/);
+ assert.match(scoped,/Project workload only 2026-11-01 2026-11-05/);
  assert.doesNotMatch(scoped,/Canonical workload detail|Authorized export/);
+ search.append('capacity_from','2026-11-02');
+ assert.match(render(),/Project workload only unset unset/);
+ assert.equal(enabled,false);
+});
+
+test('the scoped staffing component uses the exact aggregate endpoint and rejects the full resource projection',async()=>{
+ const org='asteria',projectId='55555555-5555-4555-8555-555555555555';
+ const periodStart='2026-11-01',periodEnd='2026-11-05';
+ const scoped={scope:'project_staffing',periodStart,periodEnd,status:'complete',assignedHours:8,undercoverageHours:4};
+ const full={periodStart,periodEnd,status:'complete',contractualHours:30,absenceHours:6,netHours:24,
+  assignedHours:8,availableHours:16,undercoverageHours:4};
+ type Query={queryKey:readonly unknown[];enabled:boolean;queryFn:(input:{signal:AbortSignal})=>Promise<unknown>};
+ const queries:Query[]=[];
+ let returned:unknown=scoped;
+ let status=200;
+ const calls:string[]=[];
+ const mountFetch=async(input:string)=>{
+  calls.push(input);
+  return Response.json(returned,{status});
+ };
+ const empty=()=>null;
+ const body=({children}:React.PropsWithChildren)=>React.createElement(React.Fragment,null,children);
+ const components:Record<string,unknown>={
+  '@tanstack/react-query':{useQuery:(form:Query)=>{queries.push(form);return {};}},
+  'recharts':{},
+  '@/components/hr/ResourceKpiCard':{ResourceKpiCard:empty},
+  '@/components/golden/GoldenPage':{GoldenFilterPanel:body},
+  '@/components/p6/P6ChartCard':{P6ChartCard:empty},
+  '@/components/p6/P6DateInput':{P6DateInput:empty},
+  '@/components/p6/P6Primitives':{P6Button:empty,P6CoverageNotice:empty,P6KpiGrid:empty,P6SectionCard:body},
+  '@/lib/p6-ui/formatters':{formatP6Date:empty,formatP6Number:empty},
+  '@/lib/projects/staffingCapacityTotals':capacity,
+ };
+ const transpiled=ts.transpileModule(readFileSync('src/components/projects/ProjectStaffingCapacityTotals.tsx','utf8'),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022},
+ }).outputText;
+ const exported={} as typeof import('../../src/components/projects/ProjectStaffingCapacityTotals');
+ const fallback=createRequire(import.meta.url);
+ new Function('require','exports','fetch',transpiled)((id:string)=>components[id]??fallback(id),exported,mountFetch);
+ const component=exported.ProjectStaffingCapacityTotals;
+ const props={organizationId:org,projectId,english:true,initialStart:periodStart,initialEnd:periodEnd};
+ const noPeriod=renderToStaticMarkup(React.createElement(component,{...props,projectWorkloadOnly:true,initialStart:'',initialEnd:''}));
+ renderToStaticMarkup(React.createElement(component,{...props,projectWorkloadOnly:true}));
+ renderToStaticMarkup(React.createElement(component,props));
+ assert.equal(queries[0].enabled,false);
+ assert.match(noPeriod,/Enter a valid period of at most 93 days/);
+ assert.notDeepEqual(queries[1].queryKey,queries[2].queryKey);
+ const request={signal:new AbortController().signal};
+ assert.deepEqual(await queries[1].queryFn(request),{kind:'scoped',totals:scoped});
+ assert.deepEqual(calls,[`/api/organizations/${org}/projects/${projectId}/staffing?view=capacity-totals&from=${periodStart}&to=${periodEnd}`]);
+ returned=full;
+ await assert.rejects(queries[1].queryFn(request),/unavailable/);
+ assert.deepEqual(await queries[2].queryFn(request),{kind:'full',totals:full});
+ status=403;
+ await assert.rejects(queries[1].queryFn(request),/denied/);
 });
 
 test('Project skill return keeps the canonical project and skill and validates the current visible requirement',()=>{
