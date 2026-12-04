@@ -4,7 +4,7 @@ export const ADMIN_ACCESS_DELEGATION_ACTIONS = [
 export type AdminAccessDelegationAction = (typeof ADMIN_ACCESS_DELEGATION_ACTIONS)[number];
 export type AdminAccessDelegationOption = {module_key:string;permission_key:string;scope_key:string};
 export type AdminProjectDelegationOffer = AdminAccessDelegationOption & {max_ends_at:string|null};
-export type AdminProjectDelegationScope = "project" | "projects.planning";
+export type AdminProjectDelegationScope = "project" | "projects.planning" | "projects.governance";
 export const PILOTAGE_ACCESS_SHARING_SCOPE = "pilotage.access_sharing";
 export type AdminAccessDelegationRule = AdminAccessDelegationOption & {
  id:string; organization_id:string; user_id:string; scope_id:string;
@@ -21,11 +21,13 @@ export const sameDelegationOption=(a:AdminAccessDelegationOption,b:AdminAccessDe
  a.module_key===b.module_key&&a.permission_key===b.permission_key&&a.scope_key===b.scope_key;
 
 export function isAdminProjectDelegationScope(value:unknown):value is AdminProjectDelegationScope{
- return value==="project"||value==="projects.planning";
+ return value==="project"||value==="projects.planning"||value==="projects.governance";
 }
 
 export function isAdminProjectDelegationOption(value:AdminAccessDelegationOption){
  if(value.scope_key==="projects.planning")return value.module_key==="projects"&&value.permission_key==="READ";
+ if(value.scope_key==="projects.governance")return value.module_key==="projects"&&
+  (value.permission_key==="WRITE"||value.permission_key==="APPROVE");
  if(value.scope_key!=="project")return false;
  return value.permission_key==="READ"&&(value.module_key==="projects"||value.module_key==="finance")||
    value.permission_key==="APPROVE"&&value.module_key==="projects";

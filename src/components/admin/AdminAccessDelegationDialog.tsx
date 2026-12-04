@@ -28,6 +28,8 @@ const fr={
  introduction:"Les choix proviennent du catalogue délégable. Les droits effectifs sont vérifiés par le serveur pour chaque action.",
  error:"La délégation n’a pas pu être confirmée. Actualisez le registre avant toute nouvelle tentative.",
  projectApproval:"Approbations prévues par les workflows sur ce projet. Le droit de lecture du bénéficiaire et sa session renforcée restent requis.",
+ governance:"Comptes rendus du projet",governanceWrite:"Créer, modifier et réviser les comptes rendus du projet.",
+ governanceApprove:"Valider les comptes rendus du projet. Le droit de lecture du bénéficiaire et sa session renforcée restent requis.",
  pilotageScope:"Accès et partage",pilotageRead:"Lecture des seules règles du bénéficiaire dans cette organisation.",checkingPilotage:"Vérification du périmètre et de l’échéance…",
  pilotageUnavailable:"Impossible de vérifier l’offre pour ce compte.",pilotageDenied:"Cette consultation ne peut pas être attribuée à ce compte.",
  checkingProject:"Vérification des droits sur ce projet…",projectUnavailable:"Le catalogue de ce projet est indisponible.",
@@ -45,6 +47,8 @@ const en:typeof fr={
  introduction:"Choices come from the delegable catalogue. The server verifies effective permissions on every action.",
  error:"The delegation could not be verified. Refresh the register before trying again.",
  projectApproval:"Approvals supported by this project's workflows. The recipient still needs read access and a verified MFA session.",
+ governance:"Project records",governanceWrite:"Create, edit and revise reports for this project.",
+ governanceApprove:"Validate the project records. The recipient still needs project read access and a verified MFA session.",
  pilotageScope:"Access and sharing",pilotageRead:"Read only this recipient’s rules within this organization.",checkingPilotage:"Checking scope and expiry…",
  pilotageUnavailable:"The offer for this account could not be verified.",pilotageDenied:"This read-only access cannot be granted to this account.",
  checkingProject:"Checking access to this project…",projectUnavailable:"The catalogue for this project is unavailable.",
@@ -159,7 +163,9 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
   (operation==="create"?Boolean(projectAllowsCreation&&selected&&(personal||eligibleProjects.some(project=>project.id===projectId))&&(!startsAt||(start&&Date.parse(start)>=openedAt)))
    :Boolean(selectedRule&&(operation==="revoke"||validExpiry)));
  const date=(value:string)=>formatP6DateTime(value,{locale,timeZone:"UTC"});
- const scopeTitle=(scope:string)=>scope===PILOTAGE_ACCESS_SHARING_SCOPE?copy.pilotageScope:scope==="projects.planning"?copy.planning:scope==="project"?copy.project:scope;
+ const scopeTitle=(scope:string)=>({
+  [PILOTAGE_ACCESS_SHARING_SCOPE]:copy.pilotageScope,"projects.planning":copy.planning,"projects.governance":copy.governance,project:copy.project,
+ } as Record<string,string>)[scope]??scope;
  const ruleTitle=(rule:AdminAccessDelegationRule)=>[
   domainLabel(rule.module_key,locale),rule.permission_key,scopeTitle(rule.scope_key),
   isAdminPilotageDelegationOption(rule)?tenantReference:eligibleProjects.find(project=>project.id===rule.scope_id)?.name??rule.scope_id,
@@ -217,7 +223,10 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
      </select>
     </label>
     {selected?.scope_key==="projects.planning"&&<p className="text-xs sm:col-span-2">{copy.planningRead}</p>}
-    {selected?.permission_key==="APPROVE"&&<p className="text-xs sm:col-span-2">{copy.projectApproval}</p>}
+    {selected?.scope_key==="projects.governance"&&<p className="text-xs sm:col-span-2">
+     {selected.permission_key==="APPROVE"?copy.governanceApprove:copy.governanceWrite}
+    </p>}
+    {selected?.scope_key==="project"&&selected.permission_key==="APPROVE"&&<p className="text-xs sm:col-span-2">{copy.projectApproval}</p>}
     {personal?<p className="text-xs sm:col-span-2">{copy.pilotageRead}</p>:<label className="grid gap-1 text-sm sm:col-span-2">{copy.project}
      <select className={goldenInputClassName} value={projectId} disabled={!selected||saving} onChange={event=>setProjectId(event.target.value)}>
       <option value="">{copy.select}</option>

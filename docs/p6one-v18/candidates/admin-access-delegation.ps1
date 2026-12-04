@@ -1,4 +1,4 @@
-param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService,[switch]$ProjectResponsibilityProfiles,[switch]$NarrowerWindow,[switch]$LicencePermanentOffer)
+param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService,[switch]$ProjectResponsibilityProfiles,[switch]$NarrowerWindow,[switch]$LicencePermanentOffer,[switch]$ProjectGovernanceDelegation)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -6,6 +6,7 @@ $stage=Join-Path ([IO.Path]::GetTempPath()) ('p6-admin-delegation-'+[guid]::NewG
 $container='p6one-admin-delegation-'+[guid]::NewGuid().ToString('N')
 $utf=[System.Text.UTF8Encoding]::new($false)
 $started=$false
+$NarrowerWindow=$NarrowerWindow -or $ProjectGovernanceDelegation
 $PilotageSelfService=$PilotageSelfService -or $NarrowerWindow
 $ProjectApproval=$ProjectApproval -or $PlanningObjectOffers -or $PilotageSelfService
 $AdditionalRoles=$AdditionalRoles -or $ProjectResponsibilityProfiles
@@ -137,6 +138,10 @@ try {
     $sqlFiles+=@('admin-access-delegation-narrower-window.sql','admin-access-delegation-narrower-window-rollback.sql',
       'admin-access-delegation-narrower-window.test.pg.sql')
   }
+  if($ProjectGovernanceDelegation){
+    $sqlFiles+=@('admin-access-delegation-project-governance.sql','admin-access-delegation-project-governance-rollback.sql',
+      'admin-access-delegation-project-governance.test.pg.sql','project-governance-people-scope.sql')
+  }
   foreach($file in $sqlFiles){
     if($file -in @('project-wbs-before-delete.fixture.sql','quality-commercial-feature-guard.fixture.sql')){continue}
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
@@ -183,6 +188,30 @@ try {
     $anchor='\ir admin-access-delegation-pilotage-self-service-rollback.sql'
     if(!$source.Contains($anchor)){throw 'Missing active delegation authority fixture'}
     [IO.File]::WriteAllText($path,$source.Replace($anchor,('\ir admin-access-delegation-narrower-window.test.pg.sql'+[char]10+$anchor)),$utf)
+  }
+  if($ProjectGovernanceDelegation){
+    $path=Join-Path $stage 'admin-access-delegation-narrower-window.test.pg.sql'
+    $source=[IO.File]::ReadAllText($path)
+    $anchor='\ir admin-access-delegation-narrower-window-rollback.sql'
+    if(!$source.Contains($anchor)){throw 'Missing the live-equivalent delegation baseline'}
+    [IO.File]::WriteAllText($path,$source.Replace($anchor,('\ir admin-access-delegation-project-governance.test.pg.sql'+[char]10+$anchor)),$utf)
+    $repo=[IO.Path]::GetFullPath((Join-Path $root '../../..'))
+    $fixtures=[ordered]@{
+      'project-governance-foundation.fixture.sql'='20261012152918_p6one_project_governance_records.sql'
+      'project-governance-closeout.fixture.sql'='20261013210602_p6one_project_closeout_status_projection.sql'
+    }
+    foreach($entry in $fixtures.GetEnumerator()){
+      Copy-Item -LiteralPath (Join-Path $repo ('supabase/migrations/'+$entry.Value)) -Destination (Join-Path $stage $entry.Key)
+      $sqlFiles+=$entry.Key
+    }
+    $delivery=[IO.File]::ReadAllText((Join-Path $root 'P6ONE_V18_LOT6B_CANDIDATE.sql')).Replace("`r`n","`n")
+    $guards=[regex]::Matches($delivery,'(?s)CREATE FUNCTION p6one_delivery\.(?:guard|target_guard|lock_target)\(.*?\$\$;')
+    $invite=[IO.File]::ReadAllText((Join-Path $root 'admin-tenant-invitation-module-ceiling.sql')).Replace("`r`n","`n")
+    $ceiling=[regex]::Match($invite,'(?s)CREATE FUNCTION p6one_admin_invite_claim\.module_excluded\(.*?\$fn\$;')
+    if($guards.Count -ne 3 -or !$ceiling.Success){throw 'Missing reviewed project or invitation guard'}
+    $deps='project-governance-delegation-deps.fixture.sql'
+    [IO.File]::WriteAllText((Join-Path $stage $deps),(($guards.Value -join "`n")+"`n"+$ceiling.Value),$utf)
+    $sqlFiles+=$deps
   }
   if($LicenceWindow){
     $roleFixture=Join-Path $stage 'admin-additional-project-role-assignments.test.pg.sql'

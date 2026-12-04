@@ -98,6 +98,23 @@ test("the same offer route checks the exact Planning scope and never reuses a pa
  assert.match(route,/scopes.length>1.*!isAdminProjectDelegationScope\(scope\)/);
 });
 
+test("project records inherit the exact Governance offer for writing or approval only",async()=>{
+ const scope="projects.governance" as const;
+ const write={module_key:"projects",permission_key:"WRITE",scope_key:scope};
+ const approve={...write,permission_key:"APPROVE"};
+ const offers={...projectOptions,scope_key:scope,options:[{...write,max_ends_at:end},{...approve,max_ends_at:end}]};
+ const client=fixture({offers});
+ assert.deepEqual(await port.readAdminProjectDelegationOffers(client.db,tenant,user,project,scope),
+  {ok:true,options:offers.options,checked_at:start});
+ assert.deepEqual(client.calls[0].args,{p_tenant:tenant,p_recipient:user,p_scope:scope,p_scope_id:project});
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([write,approve],"external"),[]);
+ for(const tuple of [{...write,scope_key:"project"},{...write,module_key:"finance"},{...write,permission_key:"ADMIN"}]){
+  assert.ok(!contract.validAdminAccessDelegationPayload("create_access_delegation",{...tuple,scope_id:project,ends_at:end}));
+ }
+ assert.equal(contract.adminProjectDelegationOffers(offers,tenant,user,project,"project"),null);
+ assert.ok(contract.validAdminAccessDelegationPayload("create_access_delegation",{...write,scope_id:project,ends_at:end}));
+});
+
 test("the Pilotage offer and write stay on the exact tenant scope and expiry",async()=>{
  const personal={module_key:"pilotage",permission_key:"READ",scope_key:"pilotage.access_sharing"};
  const expires="2026-12-03T08:20:00Z";
