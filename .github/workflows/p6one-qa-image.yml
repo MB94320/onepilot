@@ -89,5 +89,6 @@ jobs:
           P6ONE_DEMO_CD_ENABLED: ${{ vars.P6ONE_DEMO_CD_ENABLED }}
           P6ONE_COOLIFY_DEMO_UUID: ${{ vars.P6ONE_COOLIFY_DEMO_UUID }}
           P6ONE_COOLIFY_DEMO_API: ${{ vars.P6ONE_COOLIFY_DEMO_API }}
-          P6ONE_COOLIFY_DEMO_PROMOTION_TOKEN: ${{ secrets.P6ONE_COOLIFY_DEMO_PROMOTION_TOKEN }}
+          P6ONE_COOLIFY_DEMO_DEPLOY_TOKEN: ${{ secrets.P6ONE_COOLIFY_DEMO_DEPLOY_TOKEN }}
+          P6ONE_GITHUB_READ_TOKEN: ${{ github.token }}
         run: node deploy/qa/promote-coolify-demo.mjs "$GITHUB_SHA"

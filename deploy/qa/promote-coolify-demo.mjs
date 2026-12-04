@@ -3,11 +3,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const repo = 'MB94320/onepilot';
 const branch = 'codex/v18-reconciliation';
+const releaseBranch = 'codex/p6one-demo-release';
+const shaPattern = /^[a-f0-9]{40}$/;
 const [commit, mode, ...extra] = process.argv.slice(2);
 assert.ok((mode === undefined || mode === '--check-only') && extra.length === 0,
   'Usage: node deploy/qa/promote-coolify-demo.mjs <commit> [--check-only]');
 const checkOnly = mode === '--check-only';
-assert.match(commit ?? '', /^[a-f0-9]{40}$/);
+assert.match(commit ?? '', shaPattern);
 assert.equal(process.env.GITHUB_REPOSITORY, repo);
 assert.equal(process.env.GITHUB_REF, `refs/heads/${branch}`);
 assert.equal(process.env.GITHUB_SHA, commit);
@@ -15,19 +17,26 @@ if (!checkOnly) assert.equal(process.env.P6ONE_DEMO_CD_ENABLED, '1');
 
 const uuid = process.env.P6ONE_COOLIFY_DEMO_UUID ?? '';
 assert.match(uuid, /^[a-z0-9-]{16,50}$/);
-const {P6ONE_COOLIFY_DEMO_READ_TOKEN: readToken, P6ONE_COOLIFY_DEMO_PROMOTION_TOKEN: promotionToken} = process.env;
-assert.ok(!process.env.P6ONE_COOLIFY_DEMO_TOKEN, 'The legacy shared Coolify credential is unsupported');
+const {
+  P6ONE_COOLIFY_DEMO_READ_TOKEN: readToken,
+  P6ONE_COOLIFY_DEMO_DEPLOY_TOKEN: deployToken,
+  P6ONE_GITHUB_READ_TOKEN: githubToken,
+} = process.env;
+assert.ok(!process.env.P6ONE_COOLIFY_DEMO_TOKEN && !process.env.P6ONE_COOLIFY_DEMO_PROMOTION_TOKEN,
+  'The legacy Coolify credentials are unsupported');
 if (checkOnly) {
-  assert.ok(readToken && !promotionToken, 'The check requires only the Coolify read credential');
+  assert.ok(readToken && !deployToken && !githubToken, 'The check requires only the Coolify read credential');
 } else {
-  assert.ok(promotionToken && !readToken, 'Promotion requires only the Coolify deployment credential');
+  assert.ok(deployToken && githubToken && !readToken && deployToken !== githubToken,
+    'Promotion requires distinct Coolify deployment and GitHub read credentials');
 }
-const token = checkOnly ? readToken : promotionToken;
+const token = checkOnly ? readToken : deployToken;
 const target = new URL(process.env.P6ONE_COOLIFY_DEMO_API ?? '');
 assert.ok(target.href === 'http://127.0.0.1:8000/', 'The Coolify API must stay on the private runner');
 
 async function api(method, path, body) {
-  if (checkOnly) assert.equal(method, 'GET', 'The Coolify check may only read');
+  assert.ok(method === 'GET' || (!checkOnly && method === 'POST' && path === '/deploy'),
+    'Only Coolify reads and queuing the DEMO deployment are supported');
   const response = await fetch(new URL(`/api/v1${path}`, target), {
     method, redirect: 'error', signal: AbortSignal.timeout(10_000),
     headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'content-type': 'application/json' },
@@ -37,6 +46,23 @@ async function api(method, path, body) {
   return response.json();
 }
 
+async function githubRead(path) {
+  assert.ok(!checkOnly, 'The Coolify check must not use a GitHub credential');
+  const response = await fetch(`https://api.github.com/repos/${repo}${path}`, {
+    redirect: 'error', signal: AbortSignal.timeout(10_000), cache: 'no-store',
+    headers: { authorization: `Bearer ${githubToken}`, accept: 'application/vnd.github+json' },
+  });
+  assert.ok(response.ok, `GitHub release verification failed with HTTP ${response.status}`);
+  return response.json();
+}
+
+async function verifyPreparedRef() {
+  const ref = await githubRead(`/git/ref/heads/${releaseBranch}`);
+  assert.equal(ref.ref, `refs/heads/${releaseBranch}`);
+  assert.equal(ref.object?.type, 'commit');
+  assert.equal(ref.object.sha, commit, 'The prepared release branch does not match the CI-qualified commit');
+}
+
 async function verifyPublicRelease(expectedCommit) {
   const redirect = await fetch('http://demo.p6one.com/login', { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
   assert.ok([301, 308].includes(redirect.status), 'The public ingress must redirect HTTP to HTTPS');
@@ -44,18 +70,21 @@ async function verifyPublicRelease(expectedCommit) {
   const request = path => fetch('https://demo.p6one.com' + path, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
   const login = await request('/login');
   assert.equal(login.status, 200);
-  assert.equal(login.headers.get('x-p6one-release'), expectedCommit, 'The public origin is serving a different commit');
+  const servedCommit = login.headers.get('x-p6one-release');
+  assert.match(servedCommit ?? '', shaPattern, 'The public release header does not identify a commit');
+  if (expectedCommit) assert.equal(servedCommit, expectedCommit, 'The public origin is serving a different commit');
   assert.equal(login.headers.get('x-robots-tag'), 'noindex, nofollow');
   const asset = (await login.text()).match(/\/_next\/static\/[^"\\<>\s]+\.js/);
   assert.ok(asset, 'The deployed login must have a JavaScript asset');
   assert.equal((await request(asset[0])).status, 200);
   assert.equal((await request('/api/ui-context')).status, 401);
+  return servedCommit;
 }
 
 const appPath = `/applications/${uuid}`;
 const app = await api('GET', appPath);
 assert.equal(app.uuid, uuid);
-assert.equal(app.git_branch, branch);
+assert.equal(app.git_branch, checkOnly ? branch : releaseBranch);
 assert.ok([repo, `https://github.com/${repo}`, `https://github.com/${repo}.git`, `git@github.com:${repo}.git`]
   .some(reference => reference.toLowerCase() === String(app.git_repository).toLowerCase()), 'Unexpected Git source');
 assert.equal(app.build_pack, 'dockercompose');
@@ -69,18 +98,39 @@ assert.deepEqual(Object.keys(domains ?? {}), ['app'], 'Unexpected exposed Coolif
 assert.ok(domains.app.domain === 'https://demo.p6one.com:3000' || domains.app.domain === 'https://demo.p6one.com:3000/',
   'The configured Coolify domain must route only to DEMO');
 assert.equal(app.settings?.is_auto_deploy_enabled, false, 'Disable the early push trigger before enabling delivery after CI');
-assert.match(app.git_commit_sha ?? '', /^[a-f0-9]{40}$/, 'A pinned initial rollback commit is required');
-await verifyPublicRelease(app.git_commit_sha);
 if (checkOnly) {
+  assert.match(app.git_commit_sha ?? '', shaPattern, 'A pinned initial rollback commit is required');
+  await verifyPublicRelease(app.git_commit_sha);
   console.log(`DEMO_RUNNER_PREFLIGHT_PASS=${app.git_commit_sha}`);
   process.exit(0);
 }
-console.log(`DEMO_PREVIOUS_COMMIT=${app.git_commit_sha}`);
-if (app.git_commit_sha !== commit) {
-  const updated = await api('PATCH', appPath, { git_commit_sha: commit });
-  assert.equal(updated.uuid, uuid);
+
+assert.equal(app.git_commit_sha, 'HEAD', 'Coolify must track the dedicated release branch');
+const rules = await githubRead(`/rules/branches/${encodeURIComponent(releaseBranch)}`);
+assert.ok(Array.isArray(rules) && ['update', 'non_fast_forward', 'deletion'].every(type => rules.some(rule => rule.type === type)),
+  'The dedicated release branch must restrict updates, non-fast-forward changes and deletion');
+const previousCommit = await verifyPublicRelease();
+await verifyPreparedRef();
+if (previousCommit === commit) {
+  console.log(`DEMO_ALREADY_SERVING_COMMIT=${commit}`);
+  process.exit(0);
 }
-assert.equal((await api('GET', appPath)).git_commit_sha, commit);
+const ancestry = await githubRead(`/compare/${previousCommit}...${commit}`);
+assert.equal(ancestry.status, 'ahead', 'The qualified release must advance the currently served commit');
+assert.equal(ancestry.merge_base_commit?.sha, previousCommit, 'The qualified release must preserve the served history');
+
+const rollback = await api('GET', `${appPath}/rollback-images`);
+assert.ok(Array.isArray(rollback.images) && rollback.images.some(image => image.tag === previousCommit && image.source === 'local'),
+  'The previously served commit must have a local Coolify rollback image');
+console.log(`DEMO_PREVIOUS_COMMIT=${previousCommit}`);
+
+assert.match(String(app.id ?? ''), /^[0-9]+$/, 'The DEMO application ID is required to inspect its queue');
+const active = await api('GET', '/deployments');
+assert.ok(active && typeof active === 'object' && Object.values(active).every(row => row?.application_id != null),
+  'Coolify did not return recognizable deployment queue entries');
+assert.ok(!Object.values(active).some(row => String(row.application_id) === String(app.id)),
+  'DEMO already has a queued or running deployment');
+await verifyPreparedRef();
 const queued = await api('POST', '/deploy', { uuid });
 assert.equal(queued.deployments?.length, 1);
 assert.equal(queued.deployments[0].resource_uuid, uuid);
@@ -100,5 +150,6 @@ for (;;) {
   await delay(10_000);
 }
 
+await verifyPreparedRef();
 await verifyPublicRelease(commit);
 console.log(`DEMO_DEPLOYED_COMMIT=${commit}`);
