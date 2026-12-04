@@ -268,6 +268,44 @@ test("les droits Pilotage réels et les refus explicites restent indépendants d
   await expectError(unrelated(request), "GRANT_DENIED", 403);
 });
 
+test("Accès & partage applique le refus du sous-module au droit de lecture hérité", async () => {
+  const request = { orgId: "tenant-a", ...PILOT_ROUTE_POLICIES.accessRegistry } as const;
+  const moduleRead = { ...baseGrant, moduleKey: request.module, submoduleKeys: [] };
+  const restrictRegistry = { ...moduleRead, effect: "deny", submoduleKeys: [request.submodule] } satisfies PlatformAccessGrant;
+  let grants: PlatformAccessGrant[] = [moduleRead];
+  const { port, audits } = makePort({
+    getMembership: async (id) => id === "org-a" ? { role: "reader", status: "active" } : null,
+    getGrants: async () => grants,
+  });
+  const authorize = createOrganizationAccessGuard(port);
+
+  assert.equal((await authorize(request)).decisionSource, "grant");
+  grants.push(restrictRegistry);
+  await expectError(authorize(request), "EXPLICIT_DENY", 403);
+  assert.deepEqual(audits.map(({ submodule, decision, reason }) => ({ submodule, decision, reason })), [
+    { submodule: request.submodule, decision: "allow", reason: "ALLOWED" },
+    { submodule: request.submodule, decision: "deny", reason: "EXPLICIT_DENY" },
+  ]);
+
+  grants = [{ ...moduleRead, submoduleKeys: [request.submodule] }];
+  assert.equal((await authorize(request)).decisionSource, "grant");
+  await expectError(authorize({ ...request, submodule: "objectifs" }), "GRANT_DENIED", 403);
+  await expectError(authorize({ ...request, ...PILOT_ROUTE_POLICIES.accessSharing }), "GRANT_DENIED", 403);
+  await expectError(authorize({ ...request, orgId: "tenant-b" }), "NO_MEMBERSHIP", 403);
+});
+
+test("le droit d’export documentaire du module conserve le refus explicite sur un périmètre confidentiel", async () => {
+  const exportRequest = { orgId: "tenant-a", module: "documents", submodule: "catalogue", action: "export", authorizeMembershipRoles: false } as const;
+  const exportGrant = { ...baseGrant, moduleKey: exportRequest.module, submoduleKeys: [], actionKeys: ["export"], canExport: true };
+  const confidentialExport = { ...exportGrant, effect: "deny", submoduleKeys: ["confidentiel"] } satisfies PlatformAccessGrant;
+  const { port, audits } = makePort({ getGrants: async () => [exportGrant, confidentialExport] });
+  const authorize = createOrganizationAccessGuard(port);
+
+  assert.equal((await authorize(exportRequest)).decisionSource, "grant");
+  await expectError(authorize({ ...exportRequest, submodule: "confidentiel" }), "EXPLICIT_DENY", 403);
+  assert.equal(audits.at(-1)?.submodule, "confidentiel");
+});
+
 test("Finance tenant grants come from the exact canonical decision and keep local vetoes", async () => {
   const request = {orgId:"tenant-a", module:"finance", submodule:"finance.margins", action:"edit",
     requireMembership:true, allowPlatformSuperadmin:false} as const;
