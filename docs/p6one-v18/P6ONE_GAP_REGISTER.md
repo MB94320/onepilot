@@ -516,7 +516,7 @@ Les identifiants A-01 à A-09 du Lot A désignent déjà les exigences IA. Les e
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | ADM-01 | Founder complet sur tenants autorisés (A1) | P0 | Résolveur canonique actif | 20261203042519 active | QA, écritures BL ASTERIA et lecture registres trois tenants | PARTIAL | Preuves V5.2. Qualifier les autres actions et domaines, avec isolation X-01. |
 | ADM-02 | Super Admin, organisations, comptes, statuts et rattachements (A2) | P0 | Entreprise, licence ciblée et gestion du rôle Administrateur. | DEMO 91182e4 / 20261204141323 | Nomination après rattachement daté, relecture AAL2, retour Membre et révocation audités. | PARTIAL | Qualification du mandat support et gestion commerciale cible. |
-| ADM-03 | Configuration, catalogue, audits et intégrations plateforme (A2) | P1 | Cycles audités d’offres et de conservation en brouillon. | DEMO 91182e4 | Conservation 12 → 18 mois, archivage et audit avant/après relus après F5. | PARTIAL | Qualification hébergée de la vérification des intégrations. |
+| ADM-03 | Configuration, catalogue, audits et intégrations plateforme (A2) | P1 | Catalogue d’offres, paramètres de conservation, audit et diagnostic de disponibilité intégrés. | DEMO d89cf22 | Deux cycles d’administration relus après F5. Diagnostic AAL2, Abonnements et Catalogue accessible, refus hors rôle. | PASS | Critères V1 démontrés. |
 | ADM-04 | Création, invitation et rattachement tenant (A3) | P0 | Rattachement existant sans envoi et échéance serveur, parcourus de bout en bout. | DEMO 91182e4 / 20261204142758 | Date persistée après F5, adhésion révoquée, audits 813 à 831. | PARTIAL | Recetter l’admission partielle. Création Auth automatique non autorisée par la revue technique. Envoi contrôlé à couvrir. |
 | ADM-05 | Suspension, réactivation, prolongation, révocation, archivage tenant (A3) | P0 | Cycle canonique de l’adhésion et archive | DEMO 5e0a9a0 | Échéance, prolongation, F5, expiration serveur et isolation qualifiés. Audits 747, 750, 756. Preuves conservées pour suspension, réactivation et archive. | PASS | Critères essentiels démontrés sur adhésions synthétiques AAL2. |
 | ADM-06 | Rôle principal, navigation et audit (A4) | P0 | Transition canonique réversible | 20261203114405 active | Même acteur AAL2, Projet lisible comme Membre et refusé comme Externe après F5 ; Membre restauré ; audit 635 et 638 | PASS | Critères essentiels démontrés sur le scénario ASTERIA writer. |
@@ -536,7 +536,7 @@ Les identifiants A-01 à A-09 du Lot A désignent déjà les exigences IA. Les e
 | ADM-20 | Recette multirôle projets, contributeur, externe (A15 cas 5–8) | P0 | Harnais Playwright AAL2 avec contrôle exact de la référence Projet | Wxz9QraXllsPdA1eL92ky | Contributeur : projet et référence exacte visibles après F5. Managers ASTERIA et NEXA : référence non visible (404). Isolation 403. | PARTIAL | Qualification positive des profils avec une délégation canonique sur le projet exact. |
 | ADM-21 | Recette délégations, expiration, sécurité et licences (A15 cas 9–12) | P0 | Recettes intégrées représentatives et qualification PostgreSQL de la commande canonique | DEMO d2ef16c | Lectures autorisées et refus, confidentialité, anti-autoélévation, expiration avant révocation, périmètres et licences | PASS | P6ONE_FOUNDER_V102_ADM21_HOSTED_SCOPED_SECURITY |
 | ADM-22 | Golden, aides, FR/EN, thèmes et responsive (A16) | P1 | Composants communs préservés et libellés Administration complétés | DEMO 6d54b07 | Recette représentative des tableaux, filtres, aides, formulaires, copie et CSV, en FR/EN, clair desktop et sombre mobile | PASS | P6ONE_FOUNDER_V102_ADM22_GOLDEN_CLOSURE |
-| X-04 | Livraison A, migrations, rollback et preuves (A17–A20) | P0 | Infrastructure PASS et promotion autonome DEMO | DEMO 91182e4 / gwi1blppjtensbslakdyikgt | Run 47354317309, SHA servi exact et recette Paramètres. | PARTIAL | Clôturer les exigences obligatoires restantes du jalon produit Administration. |
+| X-04 | Livraison A, migrations, rollback et preuves (A17–A20) | P0 | Infrastructure PASS et promotion autonome DEMO | DEMO d89cf22 / 3v6lvgdqrrcoi5ocxvzpccxs | Run 47358070854, SHA servi exact et clôture ADM-03. | PARTIAL | Clôturer les exigences obligatoires restantes du jalon produit Administration. |
 
 - **X-04, bascule V5.3** — Commit 451f5087f9513658ba5aa1af41e3ed491256e87c, build actif H43pgP8ILNBFundHwANGM, manifeste HTTPS 200 et rollback 0bDGGW8O5Qt9l2HdVxApS. Registre de livraison vérifié sur l’hôte. Aucun nouveau DDL exécuté. Recette des commandes A ouverte.
 
@@ -869,7 +869,7 @@ Bilan V10.2 — 5 PASS, 18 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23. Fina
 - **ADM-07 / ADM-20 · PARTIAL** — Catalogue des responsabilités Directeur et Chef de projet installé par 20261204132444. Aucun droit implicite ni aucune affectation créés. Interface 10422ab, recette métier ouverte.
 - **X-04 · PARTIAL** — Livraison 47341152310, build d2ef16cafe411bbeef1587e35456ea33acf5269d, retour 65b72d1a8e511282dad476b1ae3a0b8e75e501ee.
 
-Bilan V10.2 — 7 PASS, 16 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23. Le chantier Finance reste en attente de la clôture Administration.
+Bilan V10.2 — 8 PASS, 15 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23. Le chantier Finance reste en attente de la clôture Administration.
 
 ### V10.2 — Cumul des responsabilités Projet sur DEMO
 
@@ -902,3 +902,8 @@ Bilan V10.2 — 7 PASS, 16 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23. Le c
 
 - **ADM-02 / ADM-04 · PARTIAL** — Sur 7c6d9571-76da-45e1-a5e4-0ec651404afd, invitation 35934ab1-31d1-4c0c-ab18-81b963572c32 et compte synthétique 206336aa-ad97-4f15-ba3e-0de7cd64ab13. Préparation, vérification, activation sans envoi jusqu’au 2026-12-04T15:02:00Z, nomination Administrateur en plateforme, retour Membre puis révocation. Droits AAL2 administrateur disponibles puis refusés après F5. Rôle historique Externe actif sur ORION, pilote inchangé. Audits 813, 816, 817, 819, 824, 827, 831.
 - **ADM-18 / ADM-03 / ADM-02** — Build d89cf22aea28d225a90ba9d98bfb6ee680c82df5 publié pour promotion groupée. La licence permanente, le contrôle Intégrations et le mandat support attendent leur recette hébergée.
+
+### V10.2 — Clôture ADM-03
+
+- **ADM-03 · PASS** — Catalogue et conservation configurés : création, modification et archivage de brouillons avec audit avant/après, sous Founder, persistance après F5. Sous Founder AAL2, le diagnostic Intégrations confirme Supabase Auth, Registre Abonnements et Catalogue accessibles. État horodaté UTC relu après F5. La même route refuse le propriétaire ORION AAL2 et masque le diagnostic.
+- **X-04 · PARTIAL** — Run 47358070854, build d89cf22aea28d225a90ba9d98bfb6ee680c82df5, déploiement 3v6lvgdqrrcoi5ocxvzpccxs, retour 91182e4e9ca3e63ffc441fbce3cc8494a2fe061a.
