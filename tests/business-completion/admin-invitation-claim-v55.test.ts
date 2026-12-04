@@ -5,9 +5,10 @@ import {createRequire} from "node:module";
 import ts from "typescript";
 import {createElement,type ComponentType} from "react";
 import {renderToStaticMarkup} from "react-dom/server";
-import {invitationClaimToken,normalizeInvitationClaimId,parseInvitationClaimStatus} from "../../src/lib/admin/adminInvitationClaim.ts";
+import * as claimContract from "../../src/lib/admin/adminInvitationClaim.ts";
 import {decideProxyAccess} from "../../src/lib/server/proxy/accessPolicy.ts";
 
+const {invitationClaimToken,normalizeInvitationClaimId,parseInvitationClaimStatus,invitationReferencePath,readInvitationReference}=claimContract;
 const tenant="12345678-0000-4000-8000-123456789abc";
 const invitation="abcdef00-0000-4000-8000-123456789abc";
 const token="f".repeat(64);
@@ -87,11 +88,58 @@ test("recipient page and verification endpoint require a genuine proxied session
  assert.deepEqual(decideProxyAccess({pathname:"/invitation-rattachement",search:"",authenticated:true}),{kind:"next"});
  const ui=readFileSync("src/app/invitation-rattachement/page.tsx","utf8");
  assert.match(ui,/fetch\("\/api\/auth\/invitation-claim",\{method:"POST"/);
- assert.doesNotMatch(ui,/searchParams|localStorage|sessionStorage/);
+ assert.match(ui,/readInvitationReference\(useSearchParams\(\)\)/);
+ assert.doesNotMatch(ui,/localStorage|sessionStorage|\.get\("token"\)/);
  const route=readFileSync("src/lib/server/admin/invitationClaimRoutes.ts","utf8");
  assert.match(route,/db\.auth\.getUser\(\)/);
  assert.match(route,/receipt\.user_id!==auth\.data\.user\.id/);
  assert.match(route,/"Cache-Control":"private, no-store"/);
+});
+
+test("the handoff link survives sign-in and carries only two unique non-secret references",()=>{
+ const path=invitationReferencePath(tenant.toUpperCase(),invitation);
+ assert.ok(path);
+ const url=new URL(path,"https://p6one.test");
+ assert.deepEqual([...url.searchParams.entries()],[["organization",tenant],["invitation",invitation]]);
+ assert.deepEqual(readInvitationReference(url.searchParams),{organizationId:tenant,invitationId:invitation});
+ assert.equal(invitationReferencePath(tenant,token),null);
+ assert.deepEqual(decideProxyAccess({pathname:url.pathname,search:url.search,authenticated:false}),{
+  kind:"redirect_login",nextPath:path
+ });
+ for(const search of [url.search+"&token="+token,url.search+"&invitation="+tenant,
+  "?organization="+tenant,"?organization="+tenant+"&invitation=invalid"]){
+  assert.equal(readInvitationReference(new URLSearchParams(search)),null);
+ }
+});
+
+test("the mounted recipient form prefills the references and requires the separate code",()=>{
+ const path=invitationReferencePath(tenant,invitation);
+ assert.ok(path);
+ const search=new URL(path,"https://p6one.test").searchParams;
+ const load=createRequire(import.meta.url);
+ const contract=load("../../src/lib/admin/adminInvitationClaim.ts");
+ const {outputText}=ts.transpileModule(readFileSync("src/app/invitation-rattachement/page.tsx","utf8"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX},
+ });
+ const mock:Record<string,unknown>={
+  "next/link":{default:({children}:{children:string})=>createElement("span",null,children)},
+  "next/navigation":{useSearchParams:()=>search},
+  "@/components/auth/AuthBrandFrame":{default:({children}:{children:React.ReactNode})=>createElement("main",null,children)},
+  "@/components/admin/InvitationSelfAccountReference":{default:()=>null},
+  "@/components/golden/GoldenPage":{goldenInputClassName:""},
+  "@/components/p6/P6Primitives":{P6Button:({children,disabled}:{children:string;disabled:boolean})=>createElement("button",{disabled},children)},
+  "@/components/p6/p6SelectorLanguage":{useP6SelectorLanguage:()=>"FR"},
+  "@/lib/admin/adminInvitationClaim":contract,
+ };
+ const exports={} as {default:ComponentType};
+ new Function("require","exports","fetch",outputText)(
+  (id:string)=>Object.hasOwn(mock,id)?mock[id]:load(id),exports,()=>assert.fail("Unexpected invitation request"),
+ );
+ const markup=renderToStaticMarkup(createElement(exports.default));
+ assert.match(markup,new RegExp('value="'+tenant+'"'));
+ assert.match(markup,new RegExp('value="'+invitation+'"'));
+ assert.match(markup,/type="password"[^>]+value=""/);
+ assert.match(markup,/<button disabled="">Vérifier<\/button>/);
 });
 
 function mountRecipientReference({

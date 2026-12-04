@@ -9,6 +9,24 @@ export function invitationClaimRecord(value:unknown){
 export function normalizeInvitationClaimId(value:unknown){
  return typeof value==="string"&&invitationClaimId.test(value)?value.toLowerCase():null;
 }
+
+export function invitationReferencePath(organization:unknown,invitation:unknown):string|null {
+ const organizationId=normalizeInvitationClaimId(organization);
+ const invitationId=normalizeInvitationClaimId(invitation);
+ if(!organizationId||!invitationId)return null;
+ const query=new URLSearchParams({organization:organizationId,invitation:invitationId});
+ return "/invitation-rattachement?"+query;
+}
+
+export function readInvitationReference(query:Pick<URLSearchParams,"keys"|"getAll">|null){
+ if(!query||[...query.keys()].some(key=>key!=="organization"&&key!=="invitation"))return null;
+ const organization=query.getAll("organization");
+ const invitation=query.getAll("invitation");
+ if(organization.length!==1||invitation.length!==1)return null;
+ const organizationId=normalizeInvitationClaimId(organization[0]);
+ const invitationId=normalizeInvitationClaimId(invitation[0]);
+ return organizationId&&invitationId?{organizationId,invitationId}:null;
+}
 const moduleKey=/^[a-z][a-z0-9_]{0,63}$/;
 function invitationModules(value:unknown):string[]|null {
  return Array.isArray(value)&&value.length<=100&&value.every(key=>typeof key==="string"&&moduleKey.test(key))&&

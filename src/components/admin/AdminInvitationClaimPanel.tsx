@@ -6,7 +6,7 @@ import {useRouter} from "next/navigation";
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import {P6Button,P6CoverageNotice} from "@/components/p6/P6Primitives";
 import {P6ReasonField} from "@/components/p6/P6ReasonField";
-import {invitationClaimRecord,invitationClaimToken,normalizeInvitationClaimId,parseInvitationClaimStatus} from "@/lib/admin/adminInvitationClaim";
+import {invitationClaimRecord,invitationClaimToken,invitationReferencePath,normalizeInvitationClaimId,parseInvitationClaimStatus} from "@/lib/admin/adminInvitationClaim";
 import {validAuditReason} from "@/lib/p6-ui/reason";
 import {domainLabel} from "@/lib/p6-ui/domainLabels";
 
@@ -31,8 +31,11 @@ const copy={
   activate:"Activer le rattachement",
   existingAccount:"Identifiant du compte Auth existant",
   secret:"Code à usage unique",
-  instructions:"Remettez le code au destinataire par le canal de recette autorisé. Il apparaît une seule fois.",
+  instructions:"Transmettez le lien et le code séparément par les canaux autorisés. Le code apparaît une seule fois.",
   recipient:"Ouvrir la page de vérification",
+  copyLink:"Copier le lien de rattachement",
+  linkCopied:"Lien copié.",
+  linkCopyFailed:"La copie automatique est indisponible. Copiez l’adresse du lien depuis son menu.",
   org:"Identifiant de l’organisation",
   invite:"Identifiant de l’invitation",
   expires:"Expiration du code",
@@ -70,8 +73,11 @@ const copy={
   activate:"Activate attachment",
   existingAccount:"Existing Auth account ID",
   secret:"One-time code",
-  instructions:"Give the code to the recipient through the authorized test channel. It is shown only once.",
+  instructions:"Share the link and code separately through authorized channels. The code is shown only once.",
   recipient:"Open the verification page",
+  copyLink:"Copy attachment link",
+  linkCopied:"Link copied.",
+  linkCopyFailed:"Automatic copy is unavailable. Copy the link address from its menu.",
   org:"Organization ID",
   invite:"Invitation ID",
   expires:"Code expiry",
@@ -102,12 +108,24 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
  const [loaded,setLoaded]=useState<LoadedClaim>(null);
  const [refresh,setRefresh]=useState(0);
  const [token,setToken]=useState("");
+ const [copyStatus,setCopyStatus]=useState<"linkCopied"|"linkCopyFailed"|null>(null);
  const [reason,setReason]=useState("");
  const [user,setUser]=useState("");
  const [problem,setProblem]=useState<"mfa"|"failed"|"pending"|"partialProfile"|null>(null);
  const [busy,setBusy]=useState(false);
  const submitting=useRef(false);
  const url="/api/organizations/"+encodeURIComponent(tenantReference)+"/admin/invitation-claim";
+ const referencePath=invitationReferencePath(organizationId,invitationId);
+
+ async function copyReferenceLink(){
+  if(!referencePath)return;
+  try{
+   await navigator.clipboard.writeText(new URL(referencePath,window.location.origin).href);
+   setCopyStatus("linkCopied");
+  }catch{
+   setCopyStatus("linkCopyFailed");
+  }
+ }
 
  useEffect(()=>{
   const controller=new AbortController();
@@ -144,6 +162,7 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
   submitting.current=true;
   setBusy(true);
   setProblem(null);
+  setCopyStatus(null);
   try{
    const response=await fetch(url,{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({action,invitationId,reason,...(action==="prepare"?{userId:user.trim()}:{})})});
@@ -207,7 +226,11 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
     {loaded&&"expires_at" in loaded&&loaded.expires_at&&<div><dt className="font-semibold">{labels.expires}</dt>
      <dd><time dateTime={loaded.expires_at}>{new Date(loaded.expires_at).toLocaleString(language==="FR"?"fr-FR":"en-GB")}</time></dd></div>}
    </dl>
-   <Link href="/invitation-rattachement" className="font-semibold underline">{labels.recipient}</Link>
+   {referencePath&&<div className="flex flex-wrap items-center gap-2">
+    <Link href={referencePath} className="font-semibold underline">{labels.recipient}</Link>
+    <P6Button type="button" onClick={copyReferenceLink}>{labels.copyLink}</P6Button>
+   </div>}
+   {copyStatus&&<p role="status">{labels[copyStatus]}</p>}
   </div>}
   {problem&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{labels[problem]}</p>}
   {action&&<form className="space-y-3" onSubmit={submit}>

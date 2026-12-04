@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import {useRef,useState,type FormEvent} from "react";
+import {Suspense,useRef,useState,type FormEvent} from "react";
+import {useSearchParams} from "next/navigation";
 import AuthBrandFrame from "@/components/auth/AuthBrandFrame";
 import InvitationSelfAccountReference from "@/components/admin/InvitationSelfAccountReference";
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import {P6Button} from "@/components/p6/P6Primitives";
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
-import {invitationClaimRecord,invitationClaimToken,normalizeInvitationClaimId} from "@/lib/admin/adminInvitationClaim";
+import {invitationClaimRecord,invitationClaimToken,normalizeInvitationClaimId,readInvitationReference} from "@/lib/admin/adminInvitationClaim";
 
 const copy={
  FR:{
@@ -33,10 +34,20 @@ const copy={
 } as const;
 
 export default function InvitationAttachmentPage(){
+ return <Suspense fallback={null}><InvitationAttachmentReference/></Suspense>;
+}
+
+function InvitationAttachmentReference(){
+ const reference=readInvitationReference(useSearchParams());
+ const key=reference ? reference.organizationId+"/"+reference.invitationId : "manual";
+ return <InvitationAttachmentForm key={key} reference={reference}/>;
+}
+
+function InvitationAttachmentForm({reference}:{reference:ReturnType<typeof readInvitationReference>}){
  const language=useP6SelectorLanguage()==="EN"?"EN":"FR";
  const labels=copy[language];
- const [organizationId,setOrganization]=useState("");
- const [invitationId,setInvitation]=useState("");
+ const [organizationId,setOrganization]=useState(reference?.organizationId??"");
+ const [invitationId,setInvitation]=useState(reference?.invitationId??"");
  const [token,setToken]=useState("");
  const [status,setStatus]=useState<"complete"|"mfa"|"unavailable"|"failed"|null>(null);
  const [busy,setBusy]=useState(false);
