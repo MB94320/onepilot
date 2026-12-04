@@ -16,6 +16,8 @@ const labels={
   governance:"Modifier les comptes rendus du projet",governanceLinked:"Délégation liée · Modification des comptes rendus",
   governanceExpiry:"Échéance de la délégation",governanceStart:"Ce droit commence à l’enregistrement.",
   governanceExtend:"La prolongation du profil laisse l’échéance de la délégation inchangée.",
+  governanceExtendLinked:"Prolonger aussi la délégation de modification des comptes rendus",
+  governanceExtendBounds:"Le serveur vérifie les droits de délégation et la durée de lecture du projet pour la nouvelle échéance.",
   source:"Source",assignmentRegister:"Registre des affectations projet",declared:"Actions du profil sur ce projet",read:"Lecture",profileCapabilities:"Lecture Projets et Finance",suspendedAt:"Suspension",revokedAt:"Révocation",
   loading:"Lecture des affectations…",unavailable:"Registre des affectations indisponible.",catalogUnavailable:"Catalogue des profils indisponible",commandsUnavailable:"Réessayez avant de modifier une affectation.",
   project:"Projet",select:"Sélectionner un projet",starts:"Début facultatif",ends:"Échéance",unlimited:"Sans échéance",
@@ -29,6 +31,8 @@ const labels={
   governance:"Edit project records",governanceLinked:"Linked delegation · Edit project records",
   governanceExpiry:"Delegation expiry",governanceStart:"This permission starts when saved.",
   governanceExtend:"Extending the profile keeps the delegation expiry unchanged.",
+  governanceExtendLinked:"Also extend the delegation to edit project records",
+  governanceExtendBounds:"The server checks delegation authority and project read access for the new expiry.",
   source:"Source",assignmentRegister:"Project assignment register",declared:"Profile actions for this project",read:"Read",profileCapabilities:"Projects and Finance read access",suspendedAt:"Suspension",revokedAt:"Revocation",
   loading:"Loading assignments…",unavailable:"The assignment register is unavailable.",catalogUnavailable:"Profile catalogue unavailable",commandsUnavailable:"Retry before changing an assignment.",
   project:"Project",select:"Select a project",starts:"Optional start",ends:"Expiry",unlimited:"No expiry",
@@ -57,6 +61,7 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
  const [unifiedRead,setUnifiedRead]=useState(false);
  const [governanceAvailable,setGovernanceAvailable]=useState(false);
  const [governance,setGovernance]=useState(false);
+ const [extendLinked,setExtendLinked]=useState(false);
  const [governanceRead,setGovernanceRead]=useState<{key:string;offer:AdminProjectDelegationOffer|null}|null>(null);
  const [readFailed,setReadFailed]=useState(false);
  const [role,setRole]=useState<AdminProjectRole|"">("");
@@ -142,16 +147,19 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
  const projectName=(id:string)=>eligible.find(item=>item.id===id)?.name??id;
  const creating=dialog?.action==="create";
  const extending=dialog?.action==="extend";
+ const linkedAction=(creating&&governance)||(extending&&extendLinked);
+ const extendableLink=extending&&dialog.row.governance_delegation?.can_extend_linked===true?dialog.row.governance_delegation:null;
  const governanceOffer=governanceKey&&governanceRead?.key===governanceKey?governanceRead.offer:null;
  const start=timestamp(starts);
  const end=creating?adminDelegationExpiry(duration,ends,governance?governanceOffer?.max_ends_at??null:null,openedAt):timestamp(ends);
  const valid=!!dialog&&!pending&&!error&&reason.trim().length>=8&&reason.trim().length<=2000&&profiles!==null&&(!creating||(
   availableProfiles.some(item=>item===role)&&eligible.some(item=>item.id===project)&&(!starts||!!start)&&end!==undefined&&(!start||!end||start<end)))&&
   (!governance||creating&&!!governanceOffer&&!start&&typeof end==="string")&&
-  (!extending||!!end&&Date.parse(end)>Date.parse(dialog.row.ends_at??""));
+  (!extending||!!end&&Date.parse(end)>Date.parse(dialog.row.ends_at??""))&&
+  (!extendLinked||!!extendableLink&&!!end&&Date.parse(end)>Date.parse(extendableLink.ends_at));
  function open(value:RoleDialog,now=0){
   if(error||profiles===null)return;
-  setConfirmed(false);setOpenedAt(now);setGovernance(false);setGovernanceRead(null);setDuration("");setDialog(value);setProject("");setRole(availableProfiles.length===1?availableProfiles[0]:"");setStarts("");setEnds("");setReason("");
+  setConfirmed(false);setOpenedAt(now);setGovernance(false);setExtendLinked(false);setGovernanceRead(null);setDuration("");setDialog(value);setProject("");setRole(availableProfiles.length===1?availableProfiles[0]:"");setStarts("");setEnds("");setReason("");
  }
  async function submit(){
   if(!valid||!dialog||submitting.current)return;
@@ -161,7 +169,7 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
    mutation={action:"create",project,role,start,end,governance};
   }else if(dialog.action==="extend"){
    if(!end)return;
-   mutation={action:"extend",previous:dialog.row,end};
+   mutation={action:"extend",previous:dialog.row,end,extendLinked};
   }else mutation={action:dialog.action,previous:dialog.row};
   submitting.current=true;setPending(true);setError(false);
   try{
@@ -169,7 +177,7 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
    const result=await client.rpc("p6_admin_project_role_assignment" as never,{
     p_tenant:tenantId,p_action:dialog.action,p_target:dialog.action==="create"?userId:dialog.row.id,p_reason:reason.trim(),
     p_project:creating?project:null,p_role:creating?role:null,p_starts_at:creating?start:null,p_ends_at:creating||extending?end:null,
-    ...(creating&&governance?{p_governance:true}:{}),
+    ...(linkedAction?{p_governance:true}:{}),
    } as never);
    if(result.error)throw result.error;
    const receipt=readAdminProjectRoleAssignment(result.data,tenantId,userId);
@@ -256,7 +264,11 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
     {extending&&<label className="grid gap-1">{copy.ends}
      <input type="datetime-local" value={ends} disabled={pending} required className={goldenInputClassName} onChange={event=>setEnds(event.target.value)}/>
     </label>}
-    {extending&&dialog.row.governance_delegation&&<p className="text-xs">{copy.governanceExtend}</p>}
+    {extendableLink&&<label className="flex items-center gap-2">
+     <input type="checkbox" checked={extendLinked} disabled={pending} onChange={event=>setExtendLinked(event.target.checked)}/>
+     {copy.governanceExtendLinked}
+    </label>}
+    {extending&&dialog.row.governance_delegation&&<p className="text-xs">{extendLinked?copy.governanceExtendBounds:copy.governanceExtend}</p>}
    </>}
    {end&&<p role="status" className="text-xs">{copy.recordedEnd} · {date(end)} UTC</p>}
    <P6ReasonField value={reason} onChange={setReason} disabled={pending}/>

@@ -83,7 +83,7 @@ test("the project manager's explicit governance option keeps the scoped grant se
  assert.ok(!projectRoleMutationMatches(receipt,{...request,governance:false}));
  assert.throws(()=>readAdminProjectRoleAssignment({...linked,governance_delegation:{...linked.governance_delegation,permission_key:"APPROVE"}},tenant,user));
  assert.ok(!sameProjectRoleAssignment(receipt,{...receipt,governance_delegation:null}));
- assert.match(readFileSync("src/components/admin/AdminProjectRoles.tsx","utf8"),/creating&&governance\?\{p_governance:true\}:\{\}/);
+ assert.match(readFileSync("src/components/admin/AdminProjectRoles.tsx","utf8"),/linkedAction\?\{p_governance:true\}:\{\}/);
 });
 
 test("assignment provenance and declared rights survive an unavailable management catalog",()=>{
@@ -135,4 +135,28 @@ test("a project role requires a deliberate permanent or dated duration before su
   assert.match(file,/end!==undefined/);
   assert.match(file,/duration==="temporary"&&<label[\s\S]*?required className/);
   assert.match(file,/if\(!role\|\|end===undefined\)return/);
+});
+
+test("linked renewal must confirm both persisted expiries while role-only renewal preserves the grant expiry",()=>{
+ const linkedEnd="2026-12-03T08:30:00Z";
+ const requestedEnd="2026-12-03T08:40:00Z";
+ const before=readAdminProjectRoleAssignment({...assignment,role_key:"project_manager",permissions:[],ends_at:linkedEnd,
+  governance_delegation:{id:tenant,permission_key:"WRITE",ends_at:linkedEnd,can_extend_linked:true}},tenant,user);
+ assert.equal(before.governance_delegation?.can_extend_linked,true);
+ assert.throws(()=>readAdminProjectRoleAssignment({...before,
+  governance_delegation:{...before.governance_delegation,can_extend_linked:"true"}},tenant,user));
+ assert.ok(before.governance_delegation);
+ const roleOnly={...before,ends_at:requestedEnd};
+ const extended={...roleOnly,governance_delegation:{...before.governance_delegation,ends_at:requestedEnd}};
+ const explicit={action:"extend",previous:before,end:requestedEnd,extendLinked:true} as const;
+ assert.equal(projectRoleMutationMatches(roleOnly,explicit),false);
+ assert.equal(projectRoleMutationMatches(extended,explicit),true);
+ assert.equal(projectRoleMutationMatches(roleOnly,{...explicit,extendLinked:false}),true);
+ assert.equal(projectRoleMutationMatches(extended,{...explicit,extendLinked:false}),false);
+ assert.equal(projectRoleMutationMatches({...extended,governance_delegation:{...extended.governance_delegation,id:user}},explicit),false);
+ assert.equal(sameProjectRoleAssignment(extended,roleOnly),false);
+ const source=readFileSync("src/components/admin/AdminProjectRoles.tsx","utf8");
+ assert.match(source,/can_extend_linked===true/);
+ assert.match(source,/useState\(false\);[\s\S]*setExtendLinked\(false\)/);
+ assert.match(source,/extending&&extendLinked/);
 });
