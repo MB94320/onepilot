@@ -26,6 +26,7 @@ const useVault=flags.includes("--synthetic-vault-stdin");
 const verifyInvitationReference=flags.includes("--invitation-reference");
 const verifyPlanning=flags.includes("--planning-representations");
 const verifyStaffing=flags.includes("--staffing-read-only");
+const verifyAdministrativeAudit=flags.includes("--administrative-audit-read-only");
 const planningProject=flags.find(flag=>flag.startsWith("--planning-project="))?.slice("--planning-project=".length);
 const otherProject=flags.find(flag=>flag.startsWith("--other-project="))?.slice("--other-project=".length);
 const planningTask=flags.find(flag=>flag.startsWith("--planning-task="))?.slice("--planning-task=".length);
@@ -38,7 +39,7 @@ if(build==="--list"&&process.argv.length===3){
 }
 assert.match(build??"",/^[A-Za-z0-9_-]+$/,"Pass the exact hosted Next.js build ID.");
 assert.ok(Object.hasOwn(scenarios,scenarioKey??""),"Choose a supported scenario. Use --list to see the actors.");
-const recipeOptions=["--expect-visible","--expect-denied","--synthetic-vault-stdin","--invitation-reference","--planning-representations","--staffing-read-only"];
+const recipeOptions=["--expect-visible","--expect-denied","--synthetic-vault-stdin","--invitation-reference","--planning-representations","--staffing-read-only","--administrative-audit-read-only"];
 const planningOptions=["--planning-project", "--other-project", "--planning-task"];
 const optionNames=flags.map(flag=>flag.split("=",1)[0]);
 assert.ok(optionNames.length===new Set(optionNames).size&&flags.every((flag,index)=>recipeOptions.includes(flag)||
@@ -48,6 +49,8 @@ assert.ok(optionNames.length===new Set(optionNames).size&&flags.every((flag,inde
 if(verifyInvitationReference&&!useVault)throw new Error("Synthetic vault input is required to verify the exact account reference.");
 const scenario=scenarios[scenarioKey];
 const expected=expectedOverride?.slice("--expect-".length)??scenario.expected;
+if(verifyAdministrativeAudit)assert.ok(useVault&&["administrator","director","lead"].includes(scenarioKey)&&
+ !verifyStaffing&&!verifyPlanning&&!verifyInvitationReference&&!expectedOverride,"Use only the dedicated synthetic administrative audit actors.");
 if(verifyStaffing)assert.ok(useVault&&["staffing-writer","external"].includes(scenarioKey)&&!verifyPlanning&&!verifyInvitationReference&&!expectedOverride,
  "Staffing requires its dedicated synthetic actor and the protected credential input.");
 else assert.notEqual(scenarioKey,"staffing-writer","Use the dedicated Staffing recipe.");
@@ -91,6 +94,8 @@ async function readSyntheticCredential(email){
   if(c.ref!=="rstazhtzkfftspusooqc"||c.email!==email||typeof c.password!=="string"||
      c.password.length<16||typeof c.totp!=="string"||!/^([A-Z2-7]{16,128})=*$/.test(c.totp))throw Error();
   if(verifyInvitationReference&&(typeof c.userId!=="string"||!/^([0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12})$/i.test(c.userId)))throw Error();
+  if(verifyAdministrativeAudit&&(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(c.historyTarget??"")||
+    (scenarioKey==="administrator"?c.historyTarget===c.userId:c.historyTarget!==c.userId)))throw Error();
   return c;
  }catch{throw new Error("Invalid synthetic credential input.");}
 }
@@ -342,6 +347,60 @@ async function observeStaffing(page,scenario){
  console.log("ADM_STAFFING_READ_ONLY",{build,scenario:scenarioKey,project,from,to,initial:captures[0],afterF5:captures[1],outside:outside.status,governance});
 }
 
+async function observeAdministrativeAudit(page,scenario,target){
+ const history=(tenant)=>`/api/organizations/${tenant.slug}/admin/membership-history?user=${target}`;
+ const denied=async path=>{
+  const receipt=await page.evaluate(async path=>{
+   const response=await fetch(path,{cache:"no-store"});
+   const body=await response.json();
+   return {status:response.status,reason:body.error,hasData:Boolean(body.rows||body.organization_id||body.user_id||body.contract)};
+  },path);
+  assert.equal(receipt.status,403);
+  assert.equal(receipt.hasData,false);
+  return receipt.status;
+ };
+
+ let rows=null;
+ if(scenarioKey==="administrator"){
+  const path=`/${scenario.tenant.slug}/admin/utilisateurs?admin_user=${target}`;
+  await page.goto(origin+path,{waitUntil:"domcontentloaded"});
+  const readAudit=async()=>{
+   const open=page.getByRole("button",{name:/^(Charger le journal|Load audit log)$/});
+   await open.waitFor({timeout:20000});
+   const receipt=page.waitForResponse(response=>response.request().method()==="GET"&&response.url()===origin+history(scenario.tenant));
+   await open.click();
+   const response=await receipt;
+   assert.equal(response.status(),200);
+   assert.equal(response.headers()["cache-control"],"private, no-store");
+   const body=await response.json();
+   assert.equal(body.organization_id,scenario.tenant.id);
+   assert.equal(body.user_id,target);
+   assert.ok(body.rows.length>0&&body.rows.length<=20);
+   for(const event of body.rows)assert.deepEqual(Object.keys(event).sort(),["action","id","occurredAt"]);
+   const actions=body.rows.map(row=>row.action);
+   assert.ok(actions.includes("admin.suspend_membership")&&actions.includes("admin.reactivate_membership"));
+   for(const label of [/^(Suspension d’une appartenance|Membership suspended)$/,/^(Réactivation d’une appartenance|Membership reactivated)$/]){
+    await page.getByText(label,{exact:true}).first().waitFor({timeout:10000});
+   }
+   return body.rows.map(({id,action})=>({id,action}));
+  };
+  rows=await readAudit();
+  await page.reload({waitUntil:"domcontentloaded"});
+  assert.equal(new URL(page.url()).href,origin+path);
+  assert.deepEqual(await readAudit(),rows);
+ }else{
+  await denied(history(scenario.tenant));
+  await page.reload({waitUntil:"domcontentloaded"});
+  await denied(history(scenario.tenant));
+ }
+ const crossTenant=await denied(history(scenario.other));
+ const platform=await denied(`/api/platform/admin/organization-contract?organization=${scenario.tenant.id}`);
+ await assertQaBuild(page,build);
+ console.log("ADM19_ADMINISTRATIVE_AUDIT",JSON.stringify({
+  scenario:scenarioKey,role:scenario.role,aal:"aal2",build,ownTenant:rows?200:403,rows:rows??[],f5:true,crossTenant,platform,
+ }));
+}
+
 const email=actorEmail(scenario);
 const credential=useVault?await readSyntheticCredential(email):null;
 const browser=await chromium.launch({
@@ -360,7 +419,9 @@ try{
  await waitForActor(page,{tenant:scenario.tenant.id,role:scenario.role,email});
  console.log("ADM20_AUTHENTICATED_ACTOR",{scenario:scenarioKey,role:scenario.role,aal:"aal2"});
 
- if(verifyStaffing){
+ if(verifyAdministrativeAudit){
+  await observeAdministrativeAudit(page,scenario,credential.historyTarget.toLowerCase());
+ }else if(verifyStaffing){
   await observeStaffing(page,scenario);
  }else if(verifyPlanning){
   await observeScopedPlanning(page,scenario);

@@ -11,7 +11,8 @@ param(
  [ValidateSet('active','denied')][string]$PersonalRegistry,
  [guid]$PersonalRegistryGrant,
  [ValidateSet('active','denied')][string]$PublishedOrder,
- [switch]$VerifyStaffing
+ [switch]$VerifyStaffing,
+ [switch]$VerifyAdministrativeAudit
 )
 
 $ErrorActionPreference='Stop'
@@ -53,6 +54,10 @@ if($VerifyStaffing -and ($Scenario | Where-Object {$_ -notin @('staffing-writer'
 }
 if(($VerifyStaffing -and ($Expected -or $VerifyInvitationReference -or $VerifyPlanningRepresentations -or $PersonalRegistry -or $PublishedOrder)) -or
  (!$VerifyStaffing -and 'staffing-writer' -in $Scenario)){throw 'Sélectionner un parcours de recette Staffing dédié.'}
+if($VerifyAdministrativeAudit -and (($Scenario | Where-Object {$_ -notin @('administrator','director','lead')}) -or
+ ($VerifyStaffing -or $Expected -or $VerifyInvitationReference -or $VerifyPlanningRepresentations -or $PersonalRegistry -or $PublishedOrder))){
+ throw 'La recette du journal utilise uniquement ORION owner et les approbateurs synthétiques ASTERIA et NEXA.'
+}
 if($VerifyPlanningRepresentations){
  if(-not $Expected -or -not $PSBoundParameters.ContainsKey('PlanningProject') -or -not $PSBoundParameters.ContainsKey('OtherProject') -or
     $PlanningProject -eq [guid]::Empty -or $OtherProject -eq [guid]::Empty -or $PlanningProject -eq $OtherProject -or $VerifyInvitationReference){
@@ -84,6 +89,10 @@ foreach($name in $Scenario){
    totp=Unprotect-SyntheticValue $factors.actorFactors.$actor.secret
   }
   $flags=@('--synthetic-vault-stdin')
+  if($VerifyAdministrativeAudit){
+   $payload.historyTarget=if($name -eq 'administrator'){$factors.actorFactors.writer.uid}else{$payload.userId}
+   $flags+=@('--administrative-audit-read-only')
+  }
   if($VerifyStaffing){$flags+=@('--staffing-read-only')}
   if($VerifyInvitationReference){$flags+=@('--invitation-reference')}
   if($Expected){$flags+=@("--expect-$Expected")}
