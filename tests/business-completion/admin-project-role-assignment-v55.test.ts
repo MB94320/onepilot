@@ -176,3 +176,14 @@ test("a Director can opt into exact APPROVE without inheriting the Manager WRITE
   role:"project_director",start:null,end,governance:true}));
  assert.throws(()=>readAdminProjectRoleAssignment({...raw,governance_delegation:{...raw.governance_delegation,permission_key:"WRITE"}},tenant,user));
 });
+
+test("the project-role register can recover from a read failure or ambiguous receipt without replaying the command",()=>{
+ const panel=readFileSync("src/components/admin/AdminProjectRoles.tsx","utf8");
+ const recovery=panel.match(/function reloadAssignments\(\)\{([\s\S]*?)\n \}/)?.[1];
+ assert.ok(recovery);
+ assert.match(recovery,/setRows\(null\)/);
+ assert.match(recovery,/setReadRevision\(revision=>revision\+1\)/);
+ assert.doesNotMatch(recovery,/\brpc\b|\bsubmit\b|\bfetch\b/);
+ assert.match(panel,/\[tenantId,userId,primaryRole,readRevision\]/);
+ assert.equal(panel.match(/onClick=\{reloadAssignments\}/g)?.length,2);
+});
