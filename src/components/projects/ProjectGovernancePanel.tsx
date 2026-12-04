@@ -13,7 +13,7 @@ import {useAuth} from '@/lib/AuthContext';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {goldenInputClassName, goldenDatasetSelectClassName} from '@/components/golden/GoldenPage';
 import {formatP6Date, formatP6DateTime, formatP6Number} from '@/lib/p6-ui/formatters';
-import {findProjectRecordReceipt,projectRecordFields,projectRecordKinds,projectRecordLabels,sendProjectRecordIntent,validateProjectRecordRequest,type ProjectRecordIntent,type ProjectRecordContent,type ProjectRecordKind,type ProjectRecordOperation,type RaciRow} from '@/lib/business/projectGovernance';
+import {canOperateProjectRecord,findProjectRecordReceipt,hasProjectRecordScope,projectRecordFields,projectRecordKinds,projectRecordLabels,sendProjectRecordIntent,validateProjectRecordRequest,type ProjectRecordIntent,type ProjectRecordContent,type ProjectRecordKind,type ProjectRecordOperation,type RaciRow} from '@/lib/business/projectGovernance';
 import {CanonicalQualityRecordForm} from '@/components/quality/CanonicalQualityRecordForm';
 
 type Task = {id: string; code: string; wbs: string; name: string; startDate: string|null; dueDate: string|null; plannedHours: number; responsibleId: string|null};
@@ -24,18 +24,32 @@ type Editor = {kind: ProjectRecordKind; version: Version|null; content: ProjectR
 type GovernanceRecovery={intent:ProjectRecordIntent;receiptId:string|null;message?:string};
 
 /** Canonical DOCUMENT versions, Resource references and WBS projections; no mock persistence. */
-export function ProjectGovernancePanel({orgId, projectId,canExport=false}: {orgId: string; projectId: string;canExport?:boolean}) {
-  const english=useP6SelectorLanguage()==='EN';
-  const text=(fr:string,en:string)=>english?en:fr;
+type ProjectGovernanceProps={orgId:string;projectId:string;canExport?:boolean};
+export function ProjectGovernancePanel(props:ProjectGovernanceProps) {
+  const {orgId,projectId}=props;
   const {active,allowedModules,loading,error,switching}=useP6Tenant();
   const {rawUser,isLoadingAuth}=useAuth();
   const actorId=isLoadingAuth?null:rawUser?.id??null;
-  const canonicalProjectId=projectId.toLowerCase();
   const activeOrganization=!loading&&!error&&!switching&&active&&(active.id===orgId||active.slug===orgId)&&allowedModules.includes('projects')?active.id:null;
+  if(!activeOrganization||!actorId)return null;
+  return <ProjectGovernanceForScope key={JSON.stringify([activeOrganization,projectId,actorId])}
+   {...props} activeOrganization={activeOrganization} actorId={actorId}/>;
+}
+
+function ProjectGovernanceForScope({orgId,projectId,canExport=false,activeOrganization,actorId}:ProjectGovernanceProps&{
+ activeOrganization:string;actorId:string;
+}) {
+  const english=useP6SelectorLanguage()==='EN';
+  const text=(fr:string,en:string)=>english?en:fr;
+  const canonicalProjectId=projectId.toLowerCase();
   const url = `/api/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/governance`;
-  const query = useQuery<Detail>({queryKey: ['project-governance', orgId, projectId], retry: false, queryFn: async ({signal}) => {
+  const query = useQuery<Detail>({queryKey: ['project-governance', activeOrganization, canonicalProjectId, actorId],
+   retry:false,queryFn:async ({signal})=>{
     const response = await fetch(url, {signal, cache: 'no-store'});
-    const data = await response.json(); if (!response.ok) throw Error(data.message); return data;
+    const data = await response.json(); if (!response.ok) throw Error(data.message);
+    if(!hasProjectRecordScope(data,activeOrganization,canonicalProjectId))
+     throw Error(text('La réponse ne correspond pas au projet actif.','The response does not match the active project.'));
+    return data as Detail;
   }});
   const [selectedId, setSelectedId] = useState('');
   const [viewing, setViewing] = useState(false);
@@ -46,10 +60,12 @@ export function ProjectGovernancePanel({orgId, projectId,canExport=false}: {orgI
   const [recovery,setRecovery]=useState<GovernanceRecovery|null>(null);
   const [working,setWorking]=useState(false);
   const inFlight=useRef(false);
-  const data = query.data;
+  const data = query.isPlaceholderData?undefined:query.data;
   const selected = data?.versions.find(version => version.id === selectedId);
   const canWriteOperation=(operation:ProjectRecordOperation)=>Boolean(activeOrganization&&actorId&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&
-   data?.currentSnapshot?.project?.id===canonicalProjectId&&(operation==='VALIDATE_PROJECT_RECORD'?data.canApprove:data.canWrite));
+   data&&canOperateProjectRecord(data,operation));
+  const canEditRecord=canWriteOperation('CREATE_PROJECT_RECORD');
+  const canApproveRecord=canWriteOperation('VALIDATE_PROJECT_RECORD');
   const scopeUnavailable=text('Actualisez la fiche et vérifiez vos droits sur le projet.','Refresh the record and check your access to this project.');
   const people = data?.people ?? [];
   const person = (id?: string|null) => people.find(item => item.id === id)?.name ?? (id || 'Non renseigné');
@@ -124,7 +140,9 @@ export function ProjectGovernancePanel({orgId, projectId,canExport=false}: {orgI
     <div className="grid gap-3 sm:grid-cols-2"><label className="block space-y-1 text-sm"><span>Titre *</span>{editor ? <input required className={goldenInputClassName} value={content.title ?? ''} maxLength={5000} onChange={event => change({title:event.target.value})}/> : <p>{content.title || 'Non renseigné'}</p>}</label>
       <label className="block space-y-1 text-sm"><span>Date *</span>{editor ? <P6DateInput aria-label="Date de la réunion" value={content.date ?? ''} onValueChange={date => change({date})}/> : <p>{formatP6Date(content.date, {fallback:'Non renseignée'})}</p>}</label></div>
     <P6Accordion title="Participants / OBS" defaultOpen>
-      {editor ? <>{multi('Participants',content.participants ?? [],people,participants => change({participants}))}<p className="my-3 text-xs">L’OBS décrit l’organisation du projet, sans créer de ressource parallèle. Un rôle doit être saisi pour chaque ligne retenue.</p>
+      {editor ? <>{people.length>0?multi('Participants',content.participants ?? [],people,participants => change({participants})):
+        <p className="text-sm">{text('Aucune ressource active liée à ce projet. Rattachez les participants dans Staffing.', 'No active people are linked to this project. Assign the participants in Staffing.')}</p>}
+        <p className="my-3 text-xs">L’OBS décrit l’organisation du projet, sans créer de ressource parallèle. Un rôle doit être saisi pour chaque ligne retenue.</p>
         <div className="space-y-3">{(content.participants ?? []).map(employeeId => {
           const obs = content.obs?.find(row => row.employeeId === employeeId);
           return <div key={employeeId} className="grid gap-3 sm:grid-cols-3"><p className="text-sm">{person(employeeId)}</p><label className="text-sm">Rôle OBS — {person(employeeId)}<input className={goldenInputClassName} value={obs?.role ?? ''} maxLength={200} onChange={event => change({obs:[...(content.obs ?? []).filter(row=>row.employeeId!==employeeId), {employeeId, role:event.target.value, parentEmployeeId:obs?.parentEmployeeId ?? ''}]})}/></label>
@@ -175,7 +193,7 @@ export function ProjectGovernancePanel({orgId, projectId,canExport=false}: {orgI
         {data.canWrite&&data.closeout?.review&&<P6Button onClick={()=>setClosureAction(true)}>Créer une action liée à la revue de clôture</P6Button>}
         {closureAction&&data.closeout?.review&&<CanonicalQualityRecordForm orgId={orgId} projectId={projectId} table="project_actions" source={{type:'gate',id:data.closeout.review.id,reference:`Revue de clôture · ${data.closeout.review.id}`,actionType:'monitoring'}} onClose={()=>setClosureAction(false)} onSaved={()=>{setClosureAction(false);void query.refetch();}}/>}
       </P6SectionCard>
-      <div className="mb-3 flex flex-wrap gap-2">{!recovery&&data.canWrite && projectRecordKinds.filter(kind=>!data.versions.some(version=>version.kind===kind)).map(kind=><P6Button key={kind} onClick={()=>start(kind)}>Créer {kind==='RDL'?'RdL':kind}</P6Button>)}</div>
+      <div className="mb-3 flex flex-wrap gap-2">{!recovery&&canEditRecord && projectRecordKinds.filter(kind=>!data.versions.some(version=>version.kind===kind)).map(kind=><P6Button key={kind} onClick={()=>start(kind)}>Créer {kind==='RDL'?'RdL':kind}</P6Button>)}</div>
       <P6DataTable canExport={canExport} label="Comptes rendus et versions" rows={data.versions} emptyTitle="Aucun compte rendu" emptyDescription="Commencez par le KOM, puis la revue de lancement. Les objets existants ne sont pas recréés." columns={[
         {key:'kind',label:'Compte rendu',value:row=>projectRecordLabels[row.kind]}, {key:'version',label:'Version',value:row=>`V${row.version}`},
         {key:'title',label:'Titre',value:row=>row.content.title || 'Brouillon'}, {key:'date',label:'Date',value:row=>row.content.date,render:row=>formatP6Date(row.content.date)},
@@ -187,7 +205,7 @@ export function ProjectGovernancePanel({orgId, projectId,canExport=false}: {orgI
         </P6BusinessForm> : editor ? <P6BusinessForm dirty={dirty} valid={Boolean(reason.trim() && content.title?.trim())} onCancel={()=>setEditor(null)} onSave={()=>command(editor.version?'SAVE_PROJECT_RECORD':'CREATE_PROJECT_RECORD',editor.version?.id ?? projectId,editor.version?{revision:editor.version.revision,content:editor.content}:{kind:editor.kind,content:editor.content})}>
           <p className="text-xs">Brouillon progressif. Le serveur contrôle chaque référence au même tenant/projet ; la validation requiert les informations obligatoires. Les sources WBS restent en lecture seule.</p>{editor.kind==='BASELINE'&&snapshot&&<ProjectBaselineSnapshot snapshot={snapshot} people={people} canExport={canExport}/>} {sections}<label className="block text-sm">Motif *<input required className={goldenInputClassName} value={reason} onChange={event=>setReason(event.target.value)} maxLength={2000}/></label>
         </P6BusinessForm> : selected && <>
-          <div className="mb-3 flex flex-wrap gap-2">{data.canWrite && selected.status==='DRAFT' && <P6Button onClick={()=>start(selected.kind,selected)}>Modifier</P6Button>}{data.canWrite && <P6Button onClick={()=>{setPending({operation:'REVISE_PROJECT_RECORD',version:structuredClone(selected)});setReason('');}}>Nouvelle version</P6Button>}{data.canApprove && selected.status==='DRAFT' && <P6Button onClick={()=>{setPending({operation:'VALIDATE_PROJECT_RECORD',version:structuredClone(selected)});setReason('');}}>Valider</P6Button>}</div>
+          <div className="mb-3 flex flex-wrap gap-2">{canEditRecord && selected.status==='DRAFT' && <P6Button onClick={()=>start(selected.kind,selected)}>Modifier</P6Button>}{canEditRecord && <P6Button onClick={()=>{setPending({operation:'REVISE_PROJECT_RECORD',version:structuredClone(selected)});setReason('');}}>Nouvelle version</P6Button>}{canApproveRecord && selected.status==='DRAFT' && <P6Button onClick={()=>{setPending({operation:'VALIDATE_PROJECT_RECORD',version:structuredClone(selected)});setReason('');}}>Valider</P6Button>}</div>
           <label className="mb-3 block text-sm">Version<select className={`${goldenDatasetSelectClassName} ml-2`} value={selected.id} onChange={event=>setSelectedId(event.target.value)}>{data.versions.filter(version=>version.kind===selected.kind).map(version=><option key={version.id} value={version.id}>V{version.version} · {version.status==='VALIDATED'?'Validée':'Brouillon'}</option>)}</select></label>
           <P6PropertyGrid columns={2} items={[{label:'État',value:selected.status==='VALIDATED'?'Validé':'Brouillon'},{label:'Auteur',value:selected.created_by},{label:'Mis à jour',value:formatP6DateTime(selected.updated_at)},{label:'Validation',value:selected.validated_at?`${formatP6DateTime(selected.validated_at)} · ${selected.validated_by}`:'Non validé'},{label:'Motif',value:selected.reason}]}/>{selected.kind==='BASELINE'&&<ProjectBaselineSnapshot snapshot={selected.snapshot} people={people} canExport={canExport}/>} {sections}
         </>}

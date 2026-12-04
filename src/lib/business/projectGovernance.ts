@@ -43,7 +43,37 @@ export function validateProjectRecordRequest(value: unknown) {
   return {operation, targetId: body.targetId as string, requestId: body.requestId as string, reason: body.reason.trim(), payload};
 }
 export function projectRecordTargetMatches(projectId: string, command: ReturnType<typeof validateProjectRecordRequest>, versions: readonly {id: string}[]) {
-  return command.operation === 'CREATE_PROJECT_RECORD' ? command.targetId === projectId : versions.some(version => version.id === command.targetId);
+  const targetId=command.targetId.toLowerCase();
+  return command.operation === 'CREATE_PROJECT_RECORD' ? targetId === projectId.toLowerCase() : versions.some(version => version.id === targetId);
+}
+
+type ProjectRecordScope = {
+ projectRecordsV1:true;
+ currentSnapshot:{project:{id:string}};
+ canWrite:boolean;
+ canApprove:boolean;
+ versions:{id:string;organization_id:string;project_id:string}[];
+};
+
+/** Capabilities are issued by the canonical detail RPC for a single project. */
+export function hasProjectRecordScope(value:unknown,organizationId:string,projectId:string):value is ProjectRecordScope {
+ const detail=value as Partial<ProjectRecordScope>|null;
+ if(detail?.projectRecordsV1!==true||detail.currentSnapshot?.project?.id!==projectId||
+    typeof detail.canWrite!=='boolean'||typeof detail.canApprove!=='boolean'||!Array.isArray(detail.versions))return false;
+ const seen=new Set<string>();
+ for(const version of detail.versions){
+  if(!version||typeof version.id!=='string'||!uuid.test(version.id)||seen.has(version.id)||
+     version.organization_id!==organizationId||version.project_id!==projectId)return false;
+  seen.add(version.id);
+ }
+ return true;
+}
+
+export function canOperateProjectRecord(
+ capabilities:Pick<ProjectRecordScope,'canWrite'|'canApprove'>,
+ operation:ProjectRecordOperation,
+) {
+ return operation==='VALIDATE_PROJECT_RECORD'?capabilities.canApprove:capabilities.canWrite;
 }
 
 export type ProjectRecordVersionReference = Readonly<{
