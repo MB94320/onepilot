@@ -1,5 +1,6 @@
 export const ADMIN_ACCESS_DELEGATION_ACTIONS = [
- "create_access_delegation", "extend_access_delegation", "shorten_access_delegation", "revoke_access_delegation",
+ "create_access_delegation", "extend_access_delegation", "shorten_access_delegation",
+ "suspend_access_delegation", "reactivate_access_delegation", "revoke_access_delegation",
 ] as const;
 export type AdminAccessDelegationAction = (typeof ADMIN_ACCESS_DELEGATION_ACTIONS)[number];
 export type AdminAccessDelegationOption = {module_key:string;permission_key:string;scope_key:string};
@@ -10,6 +11,7 @@ export const PUBLISHED_ORDER_DELEGATION_SCOPE = "contract";
 export type AdminAccessDelegationRule = AdminAccessDelegationOption & {
  id:string; organization_id:string; user_id:string; scope_id:string;
  starts_at:string; ends_at:string|null; revoked_at:string|null;
+ suspension?:{suspended_at:string;original_ends_at:string|null};
 };
 
 const UUID_PATTERN=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -128,7 +130,14 @@ export function adminAccessDelegationRule(value:unknown,tenant:string):AdminAcce
    (row.ends_at!==null&&!adminAccessDelegationTimestamp(row.ends_at))||
    (row.revoked_at!==null&&!adminAccessDelegationTimestamp(row.revoked_at))||
    (row.ends_at!==null&&Date.parse(row.ends_at)<=Date.parse(row.starts_at)))return null;
+ const suspended=object(row.suspension);
+ if(row.suspension!=null&&(!suspended||!adminAccessDelegationTimestamp(suspended.suspended_at)
+  ||suspended.suspended_at!==row.ends_at||row.revoked_at!==null
+  ||(suspended.original_ends_at!==null&&(!adminAccessDelegationTimestamp(suspended.original_ends_at)
+     ||Date.parse(suspended.original_ends_at)<Date.parse(suspended.suspended_at)))))return null;
+ const suspension=suspended?{suspended_at:suspended.suspended_at as string,original_ends_at:suspended.original_ends_at as string|null}:null;
  return {...identity,id:row.id,organization_id:tenant,user_id:row.user_id,scope_id:row.scope_id,
+  ...(suspension?{suspension}:{}),
   starts_at:row.starts_at,ends_at:row.ends_at,revoked_at:row.revoked_at};
 }
 export function adminDelegationExpiry(
@@ -142,7 +151,12 @@ export function adminDelegationExpiry(
 
 export function canShortenDelegation(rule:AdminAccessDelegationRule,now:number) {
  return (isAdminProjectDelegationOption(rule)||isAdminPilotageDelegationOption(rule)||isAdminPublishedOrderDelegationOption(rule))&&rule.revoked_at===null&&
-  Date.parse(rule.starts_at)<=now&&(rule.ends_at===null||Date.parse(rule.ends_at)>now);
+  !rule.suspension&&Date.parse(rule.starts_at)<=now&&(rule.ends_at===null||Date.parse(rule.ends_at)>now);
+}
+
+export function canReactivateDelegation(rule:AdminAccessDelegationRule,now:number){
+ return rule.revoked_at===null&&Boolean(rule.suspension&&
+  (rule.suspension.original_ends_at===null||Date.parse(rule.suspension.original_ends_at)>now));
 }
 
 export function isShorterDelegationExpiry(rule:AdminAccessDelegationRule,end:string,now:number) {
@@ -152,7 +166,8 @@ export function isShorterDelegationExpiry(rule:AdminAccessDelegationRule,end:str
 }
 
 export function validAdminAccessDelegationPayload(action:AdminAccessDelegationAction,patch:Record<string,unknown>){
- if(action==="revoke_access_delegation")return Object.keys(patch).length===0;
+ if(action==="revoke_access_delegation"||action==="suspend_access_delegation"||action==="reactivate_access_delegation")
+  return Object.keys(patch).length===0;
  if(action==="extend_access_delegation"||action==="shorten_access_delegation")
   return Object.keys(patch).length===1&&adminAccessDelegationTimestamp(patch.ends_at);
  const selected=option(patch);

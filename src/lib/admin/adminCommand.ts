@@ -30,7 +30,8 @@ export function parseAdminCommand(context:AdminContext,input:unknown) {
   attach_resource:["user_id","expected_email","confirmed"],detach_resource:["user_id","confirmed"],
   create_privacy_request:["request_type"],cancel_privacy_request:[],create_audit_delegation:["ends_at"],revoke_audit_delegation:[],
   create_access_delegation:["module_key","permission_key","scope_key","scope_id","starts_at","ends_at"],
-  extend_access_delegation:["ends_at"],shorten_access_delegation:["ends_at"],revoke_access_delegation:[],
+  extend_access_delegation:["ends_at"],shorten_access_delegation:["ends_at"],
+  suspend_access_delegation:[],reactivate_access_delegation:[],revoke_access_delegation:[],
  };
  if(Object.keys(patch).some(key=>!keys[action].includes(key)))throw new Error("VALIDATION_ERROR");
  if(action === "set_membership_role" && !["admin","manager","member"].includes(String(patch.role)) &&

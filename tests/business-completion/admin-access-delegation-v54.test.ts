@@ -36,14 +36,16 @@ new Function("require","exports",compiled)((name:string)=>{
 const projectOptions={organization_id:tenant,user_id:user,scope_key:"project",scope_id:project,
  checked_at:start,options:[{...option,max_ends_at:end}]};
 
-function fixture({offers=projectOptions as unknown,offerError=null as {code:string}|null,rpc=record as unknown,read={...record,effect:"allow"} as unknown,managed=[grant],rows=[{...record,effect:"allow"}] as unknown[],canShorten=undefined as unknown}={}){
+function fixture({offers=projectOptions as unknown,offerError=null as {code:string}|null,rpc=record as unknown,
+ read={...record,effect:"allow"} as unknown,prior=undefined as unknown,managed=[grant],rows=[{...record,effect:"allow"}] as unknown[],
+ canShorten=undefined as unknown,canSuspend=undefined as unknown}={}){
  const calls:Array<{name:string;args:Record<string,unknown>}>=[];
  const db={
   rpc:async(name:string,args:Record<string,unknown>)=>{
    calls.push({name,args});
    if(name==="p6_admin_access_delegation_options_for_object")return {data:offers,error:offerError};
-   if(name==="p6_admin_access_delegation_managed")return {data:{organization_id:tenant,user_id:user,grant_ids:managed,rows,can_shorten:canShorten},error:null};
-   if(name==="p6_admin_access_delegation_read")return {data:read,error:null};
+   if(name==="p6_admin_access_delegation_managed")return {data:{organization_id:tenant,user_id:user,grant_ids:managed,rows,can_shorten:canShorten,can_suspend:canSuspend},error:null};
+   if(name==="p6_admin_access_delegation_read")return {data:calls.length===1&&prior!==undefined?prior:read,error:null};
    assert.equal(name,"p6_admin_access_delegation");
    return {data:rpc,error:null};
   },
@@ -57,6 +59,34 @@ test("delegation capability is bound to the tenant and preserves the empty autho
  assert.deepEqual(contract.adminAccessDelegationOptions({organization_id:tenant,options:[option]},tenant),[option]);
  assert.equal(contract.adminAccessDelegationOptions({organization_id:other,options:[option]},tenant),null);
  assert.equal(contract.adminAccessDelegationOptions({organization_id:tenant,options:[option,option]},tenant),null);
+});
+
+test("suspension and reactivation require consistent exact receipts and preserve the original expiry",async()=>{
+ const suspendedAt="2026-12-03T08:30:00Z";
+ const suspension={suspended_at:suspendedAt,original_ends_at:end};
+ const paused={...record,ends_at:suspendedAt,suspension};
+ const pausedRead={...paused,effect:"allow"};
+ const restoredRead={...record,effect:"allow"};
+ const now=Date.parse("2026-12-03T08:45:00Z");
+ assert.equal(contract.canReactivateDelegation(paused,now),true);
+ assert.equal(contract.canReactivateDelegation(paused,Date.parse(end)),false);
+ assert.equal(contract.canShortenDelegation(paused,now),false);
+ assert.equal(contract.adminAccessDelegationRule({...paused,suspension:{...suspension,suspended_at:start}},tenant),null);
+ for(const action of ["suspend_access_delegation","reactivate_access_delegation"] as const){
+  assert.equal(contract.validAdminAccessDelegationPayload(action,{}),true);
+  assert.equal(contract.validAdminAccessDelegationPayload(action,{ends_at:end}),false);
+ }
+ const suspended=fixture({canSuspend:true,rows:[pausedRead],rpc:paused,read:pausedRead});
+ const managed=await port.readManagedAdminAccess(suspended.db,tenant,user);
+ assert.ok(managed.ok&&managed.canSuspend&&managed.rules[0].suspension?.original_ends_at===end);
+ assert.deepEqual(await port.manageAdminAccess(suspended.db,"suspend_access_delegation",tenant,grant,reason,{},[]),
+  {receipt:contract.adminAccessDelegationRule(paused,tenant)});
+ const restored=fixture({prior:pausedRead,rpc:record,read:restoredRead});
+ assert.deepEqual(await port.manageAdminAccess(restored.db,"reactivate_access_delegation",tenant,grant,reason,{},[]),{receipt:record});
+ assert.deepEqual(restored.calls.map(item=>item.name),["p6_admin_access_delegation_read","p6_admin_access_delegation","p6_admin_access_delegation_read"]);
+ assert.equal(restored.calls[1].args.p_ends_at,null);
+ assert.deepEqual(await port.manageAdminAccess(fixture({prior:pausedRead,rpc:{...record,ends_at:suspendedAt},read:restoredRead}).db,
+  "reactivate_access_delegation",tenant,grant,reason,{},[]),{error:"MUTATION_VERIFICATION_PENDING"});
 });
 
 test("published order delegation binds the offer and receipt to an exact Commerce READ object and hard expiry",async()=>{
@@ -225,7 +255,7 @@ test("shortening is exposed only by the managed read and can only reduce the liv
  assert.throws(()=>parseAdminCommand(context,{...input,tenantId:other}),/TENANT_DENIED/);
  const saved={...record,ends_at:expires};
  const activated=fixture({canShorten:true,rpc:saved,read:{...saved,effect:"allow"}});
- assert.deepEqual(await port.readManagedAdminAccess(activated.db,tenant,user),{ok:true,rules:[record],canShorten:true});
+ assert.deepEqual(await port.readManagedAdminAccess(activated.db,tenant,user),{ok:true,rules:[record],canShorten:true,canSuspend:false});
  assert.deepEqual(await port.manageAdminAccess(activated.db,"shorten_access_delegation",tenant,grant,reason,input.payload,[]),{receipt:saved});
  assert.equal(activated.calls[1].args.p_action,"shorten");
  assert.deepEqual(await port.manageAdminAccess(fixture().db,"shorten_access_delegation",tenant,grant,reason,input.payload,[]),
@@ -315,9 +345,9 @@ test("extend and revoke verify the exact original grant and second read",async()
 
 test("managed reads refuse missing rows, foreign recipients and non-allow grants",async()=>{
  const eligible=fixture();
- assert.deepEqual(await port.readManagedAdminAccess(eligible.db,tenant,user),{ok:true,rules:[record],canShorten:false});
+ assert.deepEqual(await port.readManagedAdminAccess(eligible.db,tenant,user),{ok:true,rules:[record],canShorten:false,canSuspend:false});
  assert.deepEqual(eligible.calls,[{name:"p6_admin_access_delegation_managed",args:{p_tenant:tenant,p_recipient:user}}]);
- assert.deepEqual(await port.readManagedAdminAccess(fixture({managed:[],rows:[]}).db,tenant,user),{ok:true,rules:[],canShorten:false});
+ assert.deepEqual(await port.readManagedAdminAccess(fixture({managed:[],rows:[]}).db,tenant,user),{ok:true,rules:[],canShorten:false,canSuspend:false});
  for(const rows of [[],[{...record,user_id:other,effect:"allow"}],[{...record,effect:"deny"}]]){
   assert.deepEqual(await port.readManagedAdminAccess(fixture({rows}).db,tenant,user),{ok:false,status:503});
  }

@@ -41,7 +41,7 @@ export async function readManagedAdminAccess(db:Database,tenantId:string,recipie
  const managed=await db.rpc("p6_admin_access_delegation_managed" as never,{p_tenant:tenantId,p_recipient:recipientId} as never);
  if(managed.error)return {ok:false,status:managed.error.code==="42501"?403:503} as const;
  const ids=adminAccessDelegationGrantIds(managed.data,tenantId,recipientId);
- const projection=managed.data as {rows?:unknown[];can_shorten?:unknown}|null;
+ const projection=managed.data as {rows?:unknown[];can_shorten?:unknown;can_suspend?:unknown}|null;
  if(!ids||!Array.isArray(projection?.rows)||projection.rows.length!==ids.length)return {ok:false,status:503} as const;
  const idSet=new Set(ids);
  const rules=projection.rows.map(raw=>{
@@ -49,7 +49,8 @@ export async function readManagedAdminAccess(db:Database,tenantId:string,recipie
   return rule&&allowProjection(raw)&&rule.revoked_at===null&&rule.user_id===recipientId&&idSet.delete(rule.id)?rule:null;
  });
  if(rules.some(rule=>rule===null))return {ok:false,status:503} as const;
- return {ok:true,rules:rules.filter(rule=>rule!==null),canShorten:projection.can_shorten===true} as const;
+ return {ok:true,rules:rules.filter(rule=>rule!==null),canShorten:projection.can_shorten===true,
+  canSuspend:projection.can_suspend===true} as const;
 }
 
 export async function manageAdminAccess(
@@ -58,9 +59,9 @@ export async function manageAdminAccess(
 ){
  const creating=action==="create_access_delegation";
  const operation={
-  create_access_delegation:"create",extend_access_delegation:"extend",shorten_access_delegation:"shorten",revoke_access_delegation:"revoke",
+  create_access_delegation:"create",extend_access_delegation:"extend",shorten_access_delegation:"shorten",
+  suspend_access_delegation:"suspend",reactivate_access_delegation:"reactivate",revoke_access_delegation:"revoke",
  }[action];
- const changingExpiry=operation==="extend"||operation==="shorten";
  const option={module_key:String(patch.module_key??""),permission_key:String(patch.permission_key??""),scope_key:String(patch.scope_key??"")};
  if(creating&&!options.some(candidate=>sameDelegationOption(candidate,option)))return {error:"ROLE_DENIED"} as const;
  const order=isAdminPublishedOrderDelegationOption(option);
@@ -74,6 +75,13 @@ export async function manageAdminAccess(
   if(!maxEnd||!Number.isFinite(requestedEnd)||requestedEnd<=Date.parse(offered.checked_at)||requestedEnd>Date.parse(maxEnd))
    return {error:"ROLE_DENIED"} as const;
  }
+ let resumeUntil:string|null|undefined;
+ if(operation==="reactivate"){
+  const prior=await db.rpc("p6_admin_access_delegation_read" as never,{p_tenant:tenantId,p_grant:target} as never);
+  const current=adminAccessDelegationRule(prior.data,tenantId);
+  if(prior.error||!allowProjection(prior.data)||current?.id!==target||!current.suspension)return {error:"ROLE_DENIED"} as const;
+  resumeUntil=current.suspension.original_ends_at;
+ }
  const result=await db.rpc("p6_admin_access_delegation" as never,{
   p_tenant:tenantId,p_action:operation,p_target:target,p_reason:reason,
   p_module:patch.module_key??null,p_permission:patch.permission_key??null,p_scope:patch.scope_key??null,
@@ -85,7 +93,10 @@ export async function manageAdminAccess(
   ?receipt.user_id===target&&receipt.scope_id===patch.scope_id&&sameDelegationOption(receipt,option)&&
    receipt.revoked_at===null&&(patch.starts_at==null||Date.parse(receipt.starts_at)===Date.parse(String(patch.starts_at)))&&
    (patch.ends_at==null?receipt.ends_at===null:Date.parse(receipt.ends_at??"")===Date.parse(String(patch.ends_at)))
-  :receipt.id===target&&(changingExpiry?receipt.revoked_at===null&&Date.parse(receipt.ends_at??"")===Date.parse(String(patch.ends_at)):receipt.revoked_at!==null));
+  :receipt.id===target&&(operation==="revoke"?receipt.revoked_at!==null
+   :receipt.revoked_at===null&&(operation==="suspend"?!!receipt.suspension
+    :operation==="reactivate"?!receipt.suspension&&receipt.ends_at===resumeUntil
+    :!receipt.suspension&&Date.parse(receipt.ends_at??"")===Date.parse(String(patch.ends_at)))));
  if(!receipt||!matchingReceipt)return {error:"MUTATION_VERIFICATION_PENDING"} as const;
  const selected=await db.rpc("p6_admin_access_delegation_read" as never,{p_tenant:tenantId,p_grant:receipt.id} as never);
  const read=adminAccessDelegationRule(selected.data,tenantId);

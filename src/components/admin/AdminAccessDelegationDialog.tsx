@@ -11,7 +11,7 @@ import {formatP6DateTime} from "@/lib/p6-ui/formatters";
 import {delegatedWbsPath} from "@/lib/projects/planningWorkspaceNavigation";
 import {nexaStaffingWeek} from "@/lib/hr/nexaFounderRecords";
 import {
- adminAccessDelegationRule,adminDelegationExpiry,adminPilotageDelegationOffers,adminProjectDelegationOffers,adminPublishedOrderDelegationOffers,canShortenDelegation,isShorterDelegationExpiry,isAdminPilotageDelegationOption,isAdminProjectDelegationOption,isAdminProjectDelegationScope,isAdminPublishedOrderDelegationOption,PILOTAGE_ACCESS_SHARING_SCOPE,PUBLISHED_ORDER_DELEGATION_SCOPE,publishedOrderDelegationObject,sameDelegationOption,validAdminAccessDelegationPayload,
+ adminAccessDelegationRule,adminDelegationExpiry,adminPilotageDelegationOffers,adminProjectDelegationOffers,adminPublishedOrderDelegationOffers,canReactivateDelegation,canShortenDelegation,isShorterDelegationExpiry,isAdminPilotageDelegationOption,isAdminProjectDelegationOption,isAdminProjectDelegationScope,isAdminPublishedOrderDelegationOption,PILOTAGE_ACCESS_SHARING_SCOPE,PUBLISHED_ORDER_DELEGATION_SCOPE,publishedOrderDelegationObject,sameDelegationOption,validAdminAccessDelegationPayload,
  type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminAccessDelegationRule,type AdminProjectDelegationOffer,
 } from "@/lib/admin/adminAccessDelegation";
 
@@ -20,6 +20,7 @@ type Project={id:string;organization_id:string;name:string};
 
 const fr={
  title:"Gérer les délégations",recipient:"Compte",operation:"Action",create:"Attribuer",extend:"Prolonger",shorten:"Raccourcir",revoke:"Révoquer",
+ suspend:"Suspendre",reactivate:"Réactiver",suspendedAt:"Suspendue depuis",originalEnd:"Échéance d’origine",
  module:"Module",permission:"Permission",scope:"Périmètre",project:"Projet",planning:"Planification WBS du projet",planningRead:"Lecture des tâches et dépendances du WBS pour ce projet.",rule:"Délégation",start:"Début (facultatif)",end:"Échéance",
  duration:"Durée",temporary:"Temporaire",permanent:"Permanente",recordedEnd:"Échéance sélectionnée",
  noEnd:"Sans échéance",select:"Sélectionner",current:"Échéance actuelle",unavailable:"Les délégations autorisées ne sont pas disponibles.",
@@ -44,6 +45,7 @@ const fr={
 };
 const en:typeof fr={
  title:"Manage delegations",recipient:"Account",operation:"Action",create:"Grant",extend:"Extend",shorten:"Shorten",revoke:"Revoke",
+ suspend:"Suspend",reactivate:"Reactivate",suspendedAt:"Suspended since",originalEnd:"Original expiry",
  module:"Module",permission:"Permission",scope:"Scope",project:"Project",planning:"Project WBS planning",planningRead:"Read WBS tasks and dependencies for this project.",rule:"Delegation",start:"Start (optional)",end:"Expiry",
  duration:"Duration",temporary:"Temporary",permanent:"Permanent",recordedEnd:"Selected expiry",
  noEnd:"No expiry",select:"Select",current:"Current expiry",unavailable:"Authorized delegations are unavailable.",
@@ -83,8 +85,8 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  const [rows,setRows]=useState<AdminAccessDelegationRule[]|null>(null);
  const [openedAt]=useState(()=>Date.now());
  const [readFailed,setReadFailed]=useState(false);
- const [operation,setOperation]=useState<"create"|"extend"|"shorten"|"revoke">("create");
- const [canShorten,setCanShorten]=useState(false);
+ const [operation,setOperation]=useState<"create"|"extend"|"shorten"|"suspend"|"reactivate"|"revoke">("create");
+ const [capabilities,setCapabilities]=useState({shorten:false,suspend:false});
  const [moduleKey,setModuleKey]=useState("");
  const [optionSelection,setOptionSelection]=useState("");
  const [projectId,setProjectId]=useState("");
@@ -104,12 +106,12 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
   async function load(){
    try{
     const response=await fetch(url,{signal:controller.signal,cache:"no-store"});
-    const payload=await response.json() as {organization_id?:string;user_id?:string;rules?:unknown[];can_shorten?:unknown};
+    const payload=await response.json() as {organization_id?:string;user_id?:string;rules?:unknown[];can_shorten?:unknown;can_suspend?:unknown};
     if(!response.ok||payload.organization_id!==tenantId||payload.user_id!==recipientId||!Array.isArray(payload.rules))throw Error();
     const loaded=payload.rules.map(value=>adminAccessDelegationRule(value,tenantId));
     if(loaded.some(rule=>rule===null||rule.user_id!==recipientId||rule.revoked_at!==null))throw Error();
     if(!controller.signal.aborted){
-     setRows(loaded.filter(rule=>rule!==null));setCanShorten(payload.can_shorten===true);
+     setRows(loaded.filter(rule=>rule!==null));setCapabilities({shorten:payload.can_shorten===true,suspend:payload.can_suspend===true});
     }
    }catch{
     if(!controller.signal.aborted)setReadFailed(true);
@@ -158,9 +160,13 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
   void loadProject();
   return ()=>controller.abort();
  },[projectKey,scopeId,offerScope,recipientId,tenantId,tenantReference]);
- const extendable=rows?.filter(rule=>(isAdminProjectDelegationOption(rule)||isAdminPublishedOrderDelegationOption(rule))&&rule.ends_at!==null&&Date.parse(rule.ends_at)>openedAt&&options.some(option=>sameDelegationOption(option,rule)))??[];
- const shortenable=canShorten?rows?.filter(rule=>canShortenDelegation(rule,openedAt))??[]:[];
- const availableRules=operation==="extend"?extendable:operation==="shorten"?shortenable:rows??[];
+ const extendable=rows?.filter(rule=>!rule.suspension&&(isAdminProjectDelegationOption(rule)||isAdminPublishedOrderDelegationOption(rule))&&rule.ends_at!==null&&Date.parse(rule.ends_at)>openedAt&&options.some(option=>sameDelegationOption(option,rule)))??[];
+ const activeRules=rows?.filter(rule=>canShortenDelegation(rule,openedAt))??[];
+ const shortenable=capabilities.shorten?activeRules:[];
+ const suspendable=capabilities.suspend?activeRules:[];
+ const reactivatable=capabilities.suspend?rows?.filter(rule=>canReactivateDelegation(rule,openedAt))??[]:[];
+ const rulesByOperation={create:[],extend:extendable,shorten:shortenable,suspend:suspendable,reactivate:reactivatable,revoke:rows??[]};
+ const availableRules=rulesByOperation[operation];
  const selectedRule=availableRules.find(rule=>rule.id===grantId);
  const start=instant(startsAt);
  const maxEnd=permittedOffer?.max_ends_at??null;
@@ -176,7 +182,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
   ?isShorterDelegationExpiry(selectedRule,end,openedAt):Date.parse(end)>Date.parse(selectedRule.ends_at??""));
  const valid=rows!==null&&!saving&&validAuditReason(reason)&&reason.trim().length>=8&&validAdminAccessDelegationPayload(action,patch)&&
   (operation==="create"?Boolean(projectAllowsCreation&&selected&&(personal||publishedOrder||eligibleProjects.some(project=>project.id===projectId))&&(!startsAt||(start&&Date.parse(start)>=openedAt)))
-   :Boolean(selectedRule&&(operation==="revoke"||validExpiry)));
+   :Boolean(selectedRule&&(!changingExpiry||validExpiry)));
  const date=(value:string)=>formatP6DateTime(value,{locale,timeZone:"UTC"});
  const scopeTitle=(scope:string)=>({
   [PILOTAGE_ACCESS_SHARING_SCOPE]:copy.pilotageScope,"projects.planning":copy.planning,"projects.governance":copy.governance,
@@ -207,14 +213,16 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
     <h3 className="text-sm font-semibold">{copy.delegations}</h3>
     {rows.length===0?<p className="text-xs">{copy.empty}</p>:<ul className="space-y-1 break-words text-xs">
      {rows.map(rule=>{
-      const active=Date.parse(rule.starts_at)<=openedAt&&(rule.ends_at===null||Date.parse(rule.ends_at)>openedAt);
+      const active=!rule.suspension&&Date.parse(rule.starts_at)<=openedAt&&(rule.ends_at===null||Date.parse(rule.ends_at)>openedAt);
       const href=active&&isAdminProjectDelegationOption(rule)&&rule.scope_key==="projects.planning"
        ?delegatedWbsPath(tenantReference,rule.scope_id):null;
-      const staffing=tenantReference&&rule.scope_key==="resources.staffing"&&isAdminProjectDelegationOption(rule)&&rule.revoked_at===null
+      const staffing=active&&tenantReference&&rule.scope_key==="resources.staffing"&&isAdminProjectDelegationOption(rule)&&rule.revoked_at===null
        ?`/${encodeURIComponent(tenantReference)}/projects/${encodeURIComponent(rule.scope_id)}/ressources?resource_summary=staffing&capacity_from=${nexaStaffingWeek.from}&capacity_to=${nexaStaffingWeek.to}`:null;
       const order=active&&isAdminPublishedOrderDelegationOption(rule)
        ?`/${encodeURIComponent(tenantReference)}/commandes-consultation/${encodeURIComponent(rule.scope_id)}`:null;
-      return <li key={rule.id}>{ruleTitle(rule)} · {date(rule.starts_at)} — {rule.ends_at?date(rule.ends_at):copy.noEnd}
+      return <li key={rule.id}>{ruleTitle(rule)} · {rule.suspension
+       ?<>{copy.suspendedAt} {date(rule.suspension.suspended_at)} · {copy.originalEnd} {rule.suspension.original_ends_at?date(rule.suspension.original_ends_at):copy.noEnd}</>
+       :<>{date(rule.starts_at)} — {rule.ends_at?date(rule.ends_at):copy.noEnd}</>}
        {href&&<> · <Link href={href} prefetch={false} className="font-semibold underline">{copy.wbsLink}</Link></>}
        {staffing&&<> · <Link href={staffing} prefetch={false} className="font-semibold underline">{copy.staffingLink}</Link></>}
        {order&&<> · <Link href={order} prefetch={false} className="font-semibold underline">{copy.orderLink}</Link></>}
@@ -224,10 +232,12 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
    </section>
    {Boolean(selectableOptions.length||rows.length)&&<label className="grid gap-1 text-sm">
     {copy.operation}<select value={operation} disabled={saving} className={goldenInputClassName}
-     onChange={event=>{const value=event.target.value;if(value==="create"||value==="extend"||value==="shorten"||value==="revoke"){setOperation(value);setGrantId("");setEndsAt("");setDuration("");setError("");}}}>
+     onChange={event=>{const value=event.target.value;if(value==="create"||value==="extend"||value==="shorten"||value==="suspend"||value==="reactivate"||value==="revoke"){setOperation(value);setGrantId("");setEndsAt("");setDuration("");setError("");}}}>
      <option value="create" disabled={!selectableOptions.length}>{copy.create}</option>
      {extendable.length>0&&<option value="extend">{copy.extend}</option>}
      {shortenable.length>0&&<option value="shorten">{copy.shorten}</option>}
+     {suspendable.length>0&&<option value="suspend">{copy.suspend}</option>}
+     {reactivatable.length>0&&<option value="reactivate">{copy.reactivate}</option>}
      {rows.length>0&&<option value="revoke">{copy.revoke}</option>}
     </select>
    </label>}
