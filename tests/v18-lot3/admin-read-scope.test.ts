@@ -56,6 +56,54 @@ test("Founder platform read-model contains three authorized tenants and global s
  assert.equal(model.rows.length,3);assert.deepEqual(model.rows.map(r=>r.organization).sort(),tenants.map(t=>t.name).sort());
  assert.ok("metrics" in model);assert.equal(model.metrics!.organizations,3);assert.equal(calls.find(c=>c.table === "organizations")!.filters.length,0);
 });
+
+test("the platform subscriptions page resolves only missing exact company IDs through the authorized registry",async()=>{
+ const first="5fc9d58d-9fd6-4328-be54-1f500ff72184",pilot="7c6d9571-76da-45e1-a5e4-0ec651404afd";
+ const denied="40000000-0000-4000-8000-000000000001",mismatch="40000000-0000-4000-8000-000000000002";
+ const omitted="40000000-0000-4000-8000-000000000003";
+ const seed=["A",first,first,pilot,denied,mismatch,...Array<string>(44).fill("A"),omitted];
+ const queryCalls:Array<[string,string,unknown]>=[];
+ const registryCalls:Array<{p_offset:number;p_field:string;p_query:string}>=[];
+ const records:Record<string,Row[]>={organizations:[{id:"A",name:"ASTERIA INDUSTRIES",slug:"asteria"}],
+  platform_subscriptions:seed.map((organization_id,index)=>({id:String(index),organization_id,is_current:true}))};
+ class Query{
+  private rows:Row[];
+  private readonly table:string;
+  constructor(table:string){this.table=table;this.rows=records[table]??[];}
+  select(){return this;}
+  order(){return this;}
+  is(){return this;}
+  lte(){return this;}
+  eq(key:string,value:unknown){queryCalls.push([this.table,key,value]);this.rows=this.rows.filter(row=>row[key]===value);return this;}
+  range(low:number,high:number){const count=this.rows.length;return Promise.resolve({data:this.rows.slice(low,high+1),count,error:null});}
+  then(resolve:(value:unknown)=>unknown){return Promise.resolve({data:this.rows,error:null}).then(resolve);}
+ }
+ const exact=(id:string,name:string)=>({scope:"platform",offset:0,limit:50,total:1,rows:[{id,name,slug:"qa-fixture",type:"company",created_at:"2026-12-01T10:00:00Z"}]});
+ const db={from:(table:string)=>new Query(table),rpc:async(name:string,args:{p_offset:number;p_field:string;p_query:string})=>{
+  if(name!=="p6_admin_platform_organization_registry")return {error:{code:"PGRST202"},data:null};
+  registryCalls.push(args);
+  if(args.p_query===denied)return {error:{code:"42501",message:"ROLE_DENIED"},data:null};
+  if(args.p_query===mismatch)return {error:null,data:exact(omitted,"NAME FROM A DIFFERENT COMPANY")};
+  if(args.p_query===pilot&&args.p_field==="registry_reference")return {error:{code:"22023",message:"VALIDATION_ERROR"},data:null};
+  return {error:null,data:exact(args.p_query,args.p_query===first?"Recette licences V10.2":"Entreprise pilote")};
+ }} as unknown as Parameters<typeof readAdminModel>[0];
+ const result=await readAdminModel(db,context(null),"subscriptions");
+ assert.deepEqual(result.rows.slice(0,6).map(row=>[row.organization_id,row.organization]),[
+  ["A","ASTERIA INDUSTRIES"],[first,"Recette licences V10.2"],[first,"Recette licences V10.2"],
+  [pilot,"Entreprise pilote"],[denied,"Non disponible"],[mismatch,"Non disponible"],
+ ]);
+ assert.equal(result.total,51);
+ assert.equal(result.rows.length,50);
+ assert.ok(!JSON.stringify(result).includes("NAME FROM A DIFFERENT COMPANY"));
+ assert.deepEqual(registryCalls.filter(call=>call.p_query!==pilot).map(call=>call.p_query),[first,denied,mismatch]);
+ assert.deepEqual(registryCalls.filter(call=>call.p_query===pilot).map(call=>call.p_field),["registry_reference","reference"]);
+ assert.ok(registryCalls.every(call=>call.p_offset===0&&["registry_reference","reference"].includes(call.p_field)));
+ registryCalls.length=0;
+ const tenant=await readAdminModel(db,context("A"),"subscriptions");
+ assert.equal(registryCalls.length,0);
+ assert.ok(tenant.rows.length>0&&tenant.rows.every(row=>row.organization_id==="A"&&row.organization==="ASTERIA INDUSTRIES"));
+ assert.ok(queryCalls.some(call=>call[0]==="platform_subscriptions"&&call[1]==="organization_id"&&call[2]==="A"));
+});
 for(const [id,founder,role] of [["A",true,"admin"],["B",true,"admin"],["C",true,"owner"],["A",false,"admin"],["B",false,"admin"],["C",false,"owner"]] as const){
  test(`${founder ? "Founder" : role} ${id}: every read-model is scoped BEFORE query and contains zero foreign metadata`,async()=>{
   const ctx=context(id,founder,role);const {db,calls,rpcCalls}=port();

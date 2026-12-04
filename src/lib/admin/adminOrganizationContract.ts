@@ -1,4 +1,17 @@
 export const organizationContractId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+export const organizationLicenceContextKey="admin_licence_org";
+export type OrganizationLicenceContext={state:"all"}|{state:"invalid"}|{state:"target";id:string};
+
+export function organizationLicenceContext(values:readonly string[]):OrganizationLicenceContext{
+ if(values.length===0)return {state:"all"};
+ if(values.length!==1||!organizationContractId.test(values[0]))return {state:"invalid"};
+ return {state:"target",id:values[0].toLowerCase()};
+}
+
+export function organizationLicenceTargets<T extends {id:string}>(verified:readonly T[],context:OrganizationLicenceContext):readonly T[]{
+ if(context.state==="all")return verified;
+ return context.state==="target"?verified.filter(row=>row.id===context.id):[];
+}
 export const organizationContractStates=["trialing","active","past_due","suspended","cancel_at_period_end","cancelled","expired"] as const;
 export type OrganizationContractStatus=(typeof organizationContractStates)[number];
 export type OrganizationContract=Readonly<{

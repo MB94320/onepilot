@@ -16,6 +16,24 @@ const row={id:subscription,organization_id:org,is_current:true,status:"active",b
  provider_customer_id:"private",entitlements:"out of scope",
 };
 
+test("licence navigation preserves only the exact authorized company through reload and fails closed on bad references",()=>{
+ const allowed=[{id:subscription,name:"Other"},{id:org,name:"Exact"}];
+ const url=new URL(`https://demo.p6one.com/platform/admin/subscriptions?${new URLSearchParams({[contract.organizationLicenceContextKey]:org})}`);
+ const context=contract.organizationLicenceContext(new URL(url.href).searchParams.getAll(contract.organizationLicenceContextKey));
+ assert.deepEqual(contract.organizationLicenceTargets(allowed,context),[allowed[1]]);
+ assert.deepEqual(contract.organizationLicenceTargets([allowed[0]],context),[]);
+ assert.deepEqual(contract.organizationLicenceTargets(allowed,contract.organizationLicenceContext([org,subscription])),[]);
+ assert.deepEqual(contract.organizationLicenceTargets(allowed,contract.organizationLicenceContext(["wrong"])),[]);
+ assert.deepEqual(contract.organizationLicenceTargets(allowed,contract.organizationLicenceContext([])),allowed);
+ const company=readFileSync("src/components/admin/AdminOrganizationContract.tsx","utf8");
+ const operations=readFileSync("src/components/admin/AdminSaasControlPlane.tsx","utf8");
+ const workspace=readFileSync("src/components/admin/AdminWorkspace.tsx","utf8");
+ assert.match(company,/\[organizationLicenceContextKey\]:organization/);
+ assert.match(workspace,/licenceContext=\{organizationLicenceContext\(search.getAll\(organizationLicenceContextKey\)\)\}/);
+ assert.match(operations,/disabled=\{licenceContext.state!=="all"\}/);
+ assert.match(operations,/row.organization_id===licenceContext.id/);
+});
+
 test("platform organization detail projects only current contract metadata",()=>{
  assert.deepEqual(projectOrganizationContract([row],org),{state:"available",contract:{
   status:"active",cycle:"manual",start,renewal:null,end:null,ending:false,plan:{name:"P6ONE Demo",version:2},

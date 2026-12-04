@@ -10,6 +10,7 @@ import type { CommercialCatalogue } from "../../subscription/commercial";
 import preparedCatalogue from "../../subscription/prepared-catalogue.json" with {type:"json"};
 import { ModuleRegistry } from "../../v18-core/index.ts";
 import { domainLabel } from "../../p6-ui/domainLabels.ts";
+import { readManualLicenceOrganization } from "../../subscription/manualDemoLicence.ts";
 
 export type AdminRow = { id:string; organization_id?:string|null; organization?:string; [key:string]:unknown };
 export type AdminProductOptions = {
@@ -288,9 +289,23 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
  const model=commercialModel?{...table,...commercialModel,platformFeatures}:{...table,platformFeatures};
  if(["identities","invitations","privacy"].includes(section))return {...model,productOptions:await productOptions()};
  if(section === "subscriptions" && context.scope === "platform"){
-  const choices=await db.from("platform_plan_versions").select("id,version,included_seats,platform_plans(name,status)").is("effective_to",null).lte("effective_from",new Date().toISOString()).order("version",{ascending:false});
+  const missing=[...new Set(model.rows.flatMap(row=>typeof row.organization_id==="string"&&!names.has(row.organization_id)?[row.organization_id]:[]))];
+  const choicesQuery=db.from("platform_plan_versions").select("id,version,included_seats,platform_plans(name,status)").is("effective_to",null).lte("effective_from",new Date().toISOString()).order("version",{ascending:false});
+  const organizationLabels=async()=>{
+   // The current subscription page is bounded to 50. Verify only missing exact IDs and limit concurrent requests.
+   for(let offset=0;offset<missing.length;offset+=8){
+    const labels=await Promise.all(missing.slice(offset,offset+8).map(id=>readManualLicenceOrganization(id,(field,reference)=>
+     db.rpc("p6_admin_platform_organization_registry" as never,{p_offset:0,p_field:field,p_query:reference} as never))));
+    for(const label of labels)if(label)names.set(label.id,label.name);
+   }
+  };
+  const [choices]=await Promise.all([choicesQuery,organizationLabels()]);
   const planChoices=(choices.data as unknown as Array<{id:string;version:number;included_seats:number|null;platform_plans:{name:string;status:string}}> ?? []).filter(choice=>choice.platform_plans?.status === "active"&&!model.commercial?.plans.some(p=>p.id===choice.id&&p.pricing.status!=='ACTIVE')).map(choice=>({id:choice.id,name:choice.platform_plans.name,version:choice.version,includedSeats:choice.included_seats}));
-  return {...model,planChoices};
+  const rows=model.rows.map<AdminRow>(row=>{
+   const name=names.get(String(row.organization_id??""));
+   return name?{...row,organization:name}:row;
+  });
+  return {...model,rows,planChoices};
  }
  return model;
 }

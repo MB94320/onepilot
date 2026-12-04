@@ -5,13 +5,15 @@ import {useEffect,useState} from "react";
 import {P6Button,P6PropertyGrid,P6SemanticBadge} from "@/components/p6/P6Primitives";
 import {formatP6Date} from "@/lib/p6-ui/formatters";
 import {subscriptionStatePresentation} from "@/lib/subscription/presentation";
-import {organizationContractStates,type OrganizationContractProjection} from "@/lib/admin/adminOrganizationContract";
+import {organizationContractStates,organizationLicenceContextKey,type OrganizationContractProjection} from "@/lib/admin/adminOrganizationContract";
+import {manualDemoLicenceEnvironment} from "@/lib/subscription/manualDemoLicence";
 
 const copy={
  FR:{
   title:"Situation contractuelle",loading:"Lecture de l’abonnement…",none:"Aucun abonnement courant visible.",
   unavailable:"La situation contractuelle est indisponible.",mfa:"Une session avec authentification renforcée est requise.",
   retry:"Actualiser la situation",register:"Ouvrir le registre des abonnements",unknown:"Non renseigné",
+  manage:"Gérer la licence de cette organisation",
   state:"Statut d’abonnement",plan:"Offre",cycle:"Cycle",start:"Début",renewal:"Renouvellement",end:"Fin",
   version:"version",ending:"Fin d’abonnement programmée.",
   states:{trialing:"Essai",active:"Actif",past_due:"Impayé",suspended:"Suspendu",
@@ -22,6 +24,7 @@ const copy={
   title:"Subscription status",loading:"Loading subscription…",none:"No current subscription is visible.",
   unavailable:"Subscription information is unavailable.",mfa:"A session with multi-factor authentication is required.",
   retry:"Refresh subscription status",register:"Open the subscription register",unknown:"Not provided",
+  manage:"Manage this organization’s licence",
   state:"Subscription status",plan:"Plan",cycle:"Cycle",start:"Start",renewal:"Renewal",end:"End",
   version:"version",ending:"The subscription is scheduled to end.",
   states:{trialing:"Trial",active:"Active",past_due:"Past due",suspended:"Suspended",
@@ -61,6 +64,7 @@ export function AdminOrganizationContract({organization,language,registerHref}:{
 
  const date=(value:string|null)=>formatP6Date(value,{locale:language==="FR"?"fr":"en",timeZone:"UTC",fallback:labels.unknown});
  const contract=projection&&typeof projection==="object"&&projection.state==="available"?projection.contract:null;
+ const mayOpenLicence=projection&&typeof projection==="object"&&manualDemoLicenceEnvironment(process.env.NEXT_PUBLIC_SUPABASE_URL);
  return <section aria-label={labels.title} className="mt-4 space-y-3 border-t border-slate-200 pt-3 dark:border-slate-700">
   <h3 className="text-sm font-semibold">{labels.title}</h3>
   <div role="status" className="space-y-2 text-[13px]">
@@ -78,6 +82,7 @@ export function AdminOrganizationContract({organization,language,registerHref}:{
   {projection!==null&&<div className="flex flex-wrap items-center gap-3">
    <P6Button onClick={()=>{setProjection(null);setRefresh(value=>value+1);}}>{labels.retry}</P6Button>
    {projection!=="mfa"&&<Link href={registerHref} className="text-[13px] font-semibold underline">{labels.register}</Link>}
+   {mayOpenLicence&&<Link href={`${registerHref}?${new URLSearchParams({[organizationLicenceContextKey]:organization})}`} className="text-[13px] font-semibold underline">{labels.manage}</Link>}
   </div>}
  </section>;
 }

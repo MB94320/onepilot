@@ -25,6 +25,11 @@ const projectionCode=ts.transpileModule(readFileSync("src/lib/admin/adminPlatfor
 const projection={} as {platformOrganizationMembersPage(value:unknown,organization:string,cursor:string|null):PlatformOrganizationMembersPage|null};
 new Function("require","exports",projectionCode)((name:string)=>name==="./adminInvitationClaim"?invitationClaim:undefined,projection);
 const {platformOrganizationMembersPage}=projection;
+const commandProjection={} as {
+ companyAdministratorActionInput(input:unknown):Record<string,string>|null;
+ companyAdministratorActionReceipt(input:unknown,cmd:Record<string,string>,actor:string):unknown;
+};
+new Function("require","exports",projectionCode)((name:string)=>name==="./adminInvitationClaim"?invitationClaim:undefined,commandProjection);
 
 function mount(options:{context?:contextModule.AdminContext|Error;platformDenied?:boolean;simulation?:boolean;aal?:string;
  rpcResult?:{data?:unknown;error?:{code:string}}}={}){
@@ -128,4 +133,49 @@ test("the administrative members branch uses only the bounded projection and str
  assert.equal((await mount({rpcResult:{data:{organization_id:other,members:[],next_after:null}}}).read(query)).status,503);
  assert.equal(platformOrganizationMembersPage({organization_id:organization,members:[member],next_after:other},organization,null),null);
  assert.equal(platformOrganizationMembersPage({organization_id:organization,members:[member],next_after:null},organization,other),null);
+});
+
+test("the platform can only promote or demote an active, explicitly eligible numbered membership",async()=>{
+ const member={user_id:other,role:"member",state:"active",ends_at:null,can_manage_administrator:true};
+ const result=platformOrganizationMembersPage({organization_id:organization,members:[member],next_after:null},organization,null);
+ assert.deepEqual(result?.members,[member]);
+ for(const change of [{state:"expired"},{role:"owner"},{can_manage_administrator:"true"}]){
+  const page=platformOrganizationMembersPage({organization_id:organization,members:[{...member,...change}],next_after:null},organization,null);
+  assert.ok(page);
+  assert.equal(page.members[0]?.can_manage_administrator,undefined);
+ }
+ const commandCode=ts.transpileModule(readFileSync("src/lib/server/admin/companyAdministratorActions.ts","utf8"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS},
+ }).outputText;
+ const actor="30000000-0000-4000-8000-000000000001";
+ const session="30000000-0000-4000-8000-000000000002";
+ const mounted=(options:{aal?:string;simulation?:boolean;demo?:boolean;invalidReceipt?:boolean}={})=>{
+  const calls:Array<[string,unknown]>=[];
+  const modules:Record<string,unknown>={
+   "next/headers":{cookies:async()=>({has:()=>Boolean(options.simulation)})},
+   "@/lib/admin/adminContext":contextModule,"@/lib/admin/adminPlatformOrganizationMembers":commandProjection,
+   "@/lib/auth/ovhDemoDeployment":{isOvhDemoDeployment:()=>options.demo??true},
+   "@/lib/server/admin/context":{getAdminContext:async()=>({...platform,actorId:actor})},
+   "@/lib/server/authorization/requireOrganizationAccess":{ROLE_SIMULATION_COOKIE:"p6-role-simulation"},
+   "@/lib/supabase/server":{createClient:async()=>({auth:{mfa:{getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:options.aal??"aal2"}})}},
+    rpc:async(name:string,args:unknown)=>{calls.push([name,args]);return {data:{result:{organization_id:options.invalidReceipt?other:organization,
+     user_id:other,status:"active",role:"admin"},audit_context:{actor,scope:"platform",target_tenant:organization,active_context:null,
+      session_id:session,authority_source:"platform_superadmin"}}};}})},
+  };
+  const action={} as {changeCompanyAdministrator(input:unknown):Promise<unknown>};
+  new Function("require","exports",commandCode)((name:string)=>modules[name],action);
+  return {action,calls};
+ };
+ const input={organization,target:other,expectedRole:"member",reason:"Synthetic administrator recipe",role:"owner"};
+ const positive=mounted();
+ assert.deepEqual(await positive.action.changeCompanyAdministrator(input),{state:"saved",role:"admin"});
+ assert.deepEqual(positive.calls,[["p6_admin_command",{p_scope:"platform",p_tenant:organization,p_target:other,
+  p_action:"set_membership_role",p_reason:input.reason,p_payload:{role:"admin",expected_role:"member"}}]]);
+ for(const options of [{aal:"aal1"},{simulation:true},{demo:false}]){
+  const denied=mounted(options);
+  assert.deepEqual(await denied.action.changeCompanyAdministrator(input),{state:"denied"});
+  assert.deepEqual(denied.calls,[]);
+ }
+ assert.deepEqual(await positive.action.changeCompanyAdministrator({...input,target:actor}),{state:"denied"});
+ assert.deepEqual(await mounted({invalidReceipt:true}).action.changeCompanyAdministrator(input),{state:"unavailable"});
 });

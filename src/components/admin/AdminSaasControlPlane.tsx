@@ -2,6 +2,7 @@
 
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import { useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, Building2, CalendarClock, CreditCard, Pause, Play, Plus, Search, ShieldCheck, Tags, Users } from "lucide-react";
@@ -31,6 +32,7 @@ import { AdminManualLicenceHistory } from "./AdminManualLicenceHistory";
 import { ProjectChartPanel } from "@/components/projects/ProjectChartPanel";
 import { createClient } from "@/lib/supabase/client";
 import { parseAdminPlatformFeatureCatalogue } from "@/lib/admin/adminPlatformFeatureCatalogue";
+import {organizationLicenceTargets,type OrganizationLicenceContext} from "@/lib/admin/adminOrganizationContract";
 import {p6ChartMetric} from '@/lib/p6-ui/chartPresentation';
 import { domainLabel } from '@/lib/p6-ui/domainLabels';
 import {subscriptionStatePresentation,subscriptionCycleLabel} from '@/lib/subscription/presentation';
@@ -181,10 +183,11 @@ async function loadSaasControlPlane(operationsOnly: boolean) {
   };
 }
 
-export default function AdminSaasControlPlane({ view, operationsOnly = false, actorId }: Readonly<{
+export default function AdminSaasControlPlane({ view, operationsOnly = false, actorId, licenceContext = {state:"all"} }: Readonly<{
   view: "subscriptions" | "plans";
   operationsOnly?: boolean;
   actorId?: string;
+  licenceContext?:OrganizationLicenceContext;
 }>) {
   const router = useRouter();
   const operating = useRef(false);
@@ -230,7 +233,8 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
   );
   const subscriptions = useMemo(() => query.data?.subscriptions || [], [query.data?.subscriptions]);
   const organizations = query.data?.organizations ?? [];
-  const lifecycleRows = lifecycleTargets.isFetching ? [] : subscriptions.filter((row) => lifecycleTargets.data?.ids.includes(row.id));
+  const lifecycleRows = lifecycleTargets.isFetching ? [] : subscriptions.filter((row) => lifecycleTargets.data?.ids.includes(row.id)&&
+    (licenceContext.state==="all"||licenceContext.state==="target"&&row.organization_id===licenceContext.id));
   const verifiedAssignmentIds = licenceTargets.data?.ids ?? [];
   const knownOrganizationIds = new Set(organizations.map(({ id }) => id));
   const missingLabelIds = demoLicence && view === "subscriptions" && query.data?.founder
@@ -249,7 +253,7 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
   const manualOrganizationLabel = (id: string) =>
     availableOrganizationLabels.find((organization) => organization.id === id)?.name ?? `${referenceLabel} ${id}`;
   const assignmentOrganizations = demoLicence
-    ? manualLicenceOrganizations(availableOrganizationLabels, verifiedAssignmentIds, referenceLabel)
+    ? organizationLicenceTargets(manualLicenceOrganizations(availableOrganizationLabels, verifiedAssignmentIds, referenceLabel),licenceContext)
     : organizations;
   const assignmentPlans = assignableManualLicencePlans(plans.filter((plan) => !customManualLicencePlanKind(plan.code)), query.data?.versions ?? []);
   const targetVersionId = assignment?.kind === "plan" ? assignment.planVersionId || null : null;
@@ -340,12 +344,15 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
       : licenceTargets.data?.state === "not_deployed" ? (english ? "Manual licence assignment is not deployed." : "La commande d’attribution manuelle est en attente de déploiement.")
       : licenceTargets.data?.state === "restricted" ? (english ? "Assignment requires an AAL2 Founder session and an eligible DEMO organization." : "L’attribution requiert une session Founder AAL2 et une organisation DEMO éligible.")
       : !licenceTargets.data || licenceTargets.data.state === "unavailable" ? (english ? "Licence authorization could not be verified." : "La vérification de l’autorisation d’attribution est indisponible.")
-      : !assignmentOrganizations.length ? (english ? "No eligible organization is visible." : "Aucune organisation éligible n’est visible.")
+      : !assignmentOrganizations.length ? (licenceContext.state==="all"
+        ? (english ? "No eligible organization is visible." : "Aucune organisation éligible n’est visible.")
+        : (english ? "This organization is not eligible for licence assignment." : "L’attribution de licence est indisponible pour cette organisation."))
       : "");
   const openAssignment = (subscription?: SubscriptionView) => {
     setFeedback(null);
     const planVersionId = subscription?.plan_version_id;
-    const organizationId = subscription?.organization_id || assignmentOrganizations[0]?.id || "";
+    const organizationId = subscription?.organization_id || assignmentOrganizations[0]?.id;
+    if(!assignmentOrganizations.some(({id})=>id===organizationId)||!organizationId)return;
     setAssignment({
       kind: "plan", modules: [], seats: "", includeQualityAdvanced: false,
       expectedSubscriptionId: null,
@@ -608,7 +615,7 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
       onClose={() => { if (!pending) setAssignment(null); }} footer={<div className="flex justify-end gap-2"><button type="button" className={goldenSecondaryButtonClassName} disabled={pending} onClick={() => setAssignment(null)}>{english ? "Cancel" : "Annuler"}</button><button type="button" className={goldenPrimaryButtonClassName} disabled={pending || !assignmentValid} onClick={saveAssignment}>{pending ? (english ? "Saving…" : "Enregistrement…") : (english ? "Save licence" : "Enregistrer la licence")}</button></div>}>
       {feedback && <p role={feedback.tone === "error" ? "alert" : "status"} className={`rounded-xl border p-3 text-xs font-bold ${feedback.tone === "error" ? "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/35 dark:text-rose-200" : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/35 dark:text-emerald-200"}`}>{feedback.message}</p>}
       <GoldenFormSection title={english ? "Organization and plan" : "Tenant et plan"} description={english ? "Choose an eligible organization and a current plan version." : "Choisissez une organisation éligible et une version active du plan."}>
-        <label><span className="text-xs font-bold">Organisation</span><select className={`${goldenInputClassName} mt-1`} value={assignment.organizationId} onChange={(event) => {
+        <label><span className="text-xs font-bold">{english?"Organization":"Organisation"}</span><select className={`${goldenInputClassName} mt-1`} value={assignment.organizationId} disabled={licenceContext.state!=="all"} onChange={(event) => {
           const organizationId = event.target.value;
           setAssignment({ ...assignment, organizationId, kind: "plan", status: "active",
             modules: [], seats: "", includeQualityAdvanced: false, expectedSubscriptionId: null });
@@ -711,6 +718,11 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
       assignmentOrganizations.length > 0;
     const planHistoryLabels = new Map(plans.map((plan) => [plan.id, plan.name]));
     return <section aria-label={english ? "Manual DEMO licences" : "Licences manuelles DEMO"} className="space-y-3">
+      {licenceContext.state!=="all"&&<div className="flex flex-wrap items-center gap-2 text-[13px]">
+        {licenceContext.state==="target"?`${english?"Selected organization":"Organisation sélectionnée"} · ${manualOrganizationLabel(licenceContext.id)}`:
+          (english?"Invalid organization reference":"Référence d’organisation invalide")}
+        <Link href="/platform/admin/subscriptions" className={goldenSecondaryButtonClassName}>{english?"All organizations":"Toutes les organisations"}</Link>
+      </div>}
       <div className="flex flex-wrap items-end gap-3">
         <button type="button" className={goldenPrimaryButtonClassName}
           disabled={pending || Boolean(licenceUnavailable)} onClick={() => openAssignment()}>
