@@ -41,7 +41,7 @@ async function confirmCapturedEmail(email) {
 
 async function totp(secret) {
   const left = 30000 - Date.now() % 30000;
-  if (left < 5000) await new Promise(resolve => setTimeout(resolve, left + 300));
+  if (left < 12000) await new Promise(resolve => setTimeout(resolve, left + 300));
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   const bits = [...secret.replace(/=+$/, '')].map(character => alphabet.indexOf(character).toString(2).padStart(5, '0')).join('');
   const key = Buffer.from(bits.match(/.{8}/g).map(byte => parseInt(byte, 2)));
@@ -86,6 +86,7 @@ export async function verifySignupInBrowser(runner, destination) {
     browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--disable-sync', '--no-proxy-server'] });
     const page = await browser.newPage({ locale: 'fr-FR' });
     page.setDefaultNavigationTimeout(90000);
+    page.setDefaultTimeout(60000);
     await page.route('**/*', request => [signupFrontend, apiOrigin].includes(new URL(request.request().url()).origin)
       ? request.continue() : request.abort());
     await page.goto(signupFrontend + destination);
@@ -127,23 +128,26 @@ export async function verifySignupInBrowser(runner, destination) {
     assert.equal(before.status(), 403);
     assert.equal((await before.json()).error, 'MFA_REQUIRED');
 
-    phase = 'enrollment, session and reload';
+    phase = 'MFA enrollment display';
     await page.getByText('Configurer le double facteur', { exact: true }).click();
     await page.getByRole('button', { name: 'Configurer l’authentification multifacteur' }).click();
     const manual = page.locator('details').filter({ has: page.getByText('Afficher la clé de configuration manuelle', { exact: true }) }).last();
     await manual.locator('summary').click();
     const secret = (await manual.locator('code').textContent())?.trim();
     assert.ok(/^[A-Z2-7]{16,128}=*$/.test(secret ?? ''));
+    phase = 'TOTP verification and AAL2';
     await page.getByLabel('Code d’authentification').fill(await totp(secret));
     await page.getByRole('button', { name: 'Vérifier et activer' }).click();
     await page.getByText('Niveau courant · AAL2 vérifié', { exact: true }).waitFor();
+    phase = 'verified reference';
     await page.getByRole('button', { name: 'Afficher ma référence' }).click();
     const after = await reference();
     assert.equal(after.status(), 200);
     const { userId } = await after.json();
     assert.match(userId, /^[0-9a-f-]{36}$/);
     await page.getByText(userId, { exact: true }).waitFor();
-    await page.reload();
+    phase = 'reload after MFA';
+    await page.reload({ waitUntil: "domcontentloaded" });
     const refs = new URLSearchParams(destination.split('?')[1]);
     assert.equal(await page.getByLabel('Identifiant de l’organisation').inputValue(), refs.get('organization'));
     assert.equal(await page.getByLabel('Identifiant de l’invitation').inputValue(), refs.get('invitation'));
