@@ -23,3 +23,8 @@ export function projectPlatformSubscriptionCoverage(data:unknown,count:unknown):
  }
  return {state:"ready",counts,observed:data.length,total:count};
 }
+export type AdminPlatformIntegrationRuntime = {
+ authAssurance:"aal2";
+ deployment:"ovh_demo"|"unclassified";
+ publicDemoUrl:"https://demo.p6one.com"|null;
+};

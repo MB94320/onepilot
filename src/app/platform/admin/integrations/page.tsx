@@ -6,6 +6,6 @@ import { readAdminPlatformIntegrationCoverage } from "@/lib/server/admin/platfor
 export default async function PlatformAdminIntegrationsPage(){
  const context=await getAdminContext("platform");
  requireAdminSection(context,"integrations");
- const coverage=await readAdminPlatformIntegrationCoverage(context);
- return <AdminPlatformIntegrations coverage={coverage}/>;
+ const model=await readAdminPlatformIntegrationCoverage(context);
+ return <AdminPlatformIntegrations coverage={model?.coverage??null} runtime={model?.runtime??null}/>;
 }

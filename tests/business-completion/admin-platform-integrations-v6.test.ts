@@ -5,7 +5,8 @@ import test from "node:test";
 import { createElement, type ReactNode, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
-import { platformSubscriptionCoverageLimit,projectPlatformSubscriptionCoverage } from "../../src/lib/admin/adminPlatformIntegrationCoverage.ts";
+import { platformSubscriptionCoverageLimit,projectPlatformSubscriptionCoverage,type AdminPlatformIntegrationRuntime } from "../../src/lib/admin/adminPlatformIntegrationCoverage.ts";
+import * as deployment from "../../src/lib/auth/ovhDemoDeployment.ts";
 
 test("contract provenance is counted from the canonical response without exposing raw metadata",()=>{
  const coverage=projectPlatformSubscriptionCoverage([
@@ -47,7 +48,7 @@ test("the existing platform route verifies assurance before selecting only contr
  assert.doesNotMatch(server,/fetch\(|assign_platform_subscription|service_role|STRIPE_/);
 });
 
-function render(language:"FR"|"EN",coverage:ReturnType<typeof projectPlatformSubscriptionCoverage>|null){
+function render(language:"FR"|"EN",coverage:ReturnType<typeof projectPlatformSubscriptionCoverage>|null,runtime:AdminPlatformIntegrationRuntime|null=null){
  const mount=ts.transpileModule(readFileSync("src/components/admin/AdminPlatformIntegrations.tsx","utf8"),{
   compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,},
  });
@@ -74,9 +75,9 @@ function render(language:"FR"|"EN",coverage:ReturnType<typeof projectPlatformSub
    ),
   },
  };
- const exports:Record<string,ComponentType<{coverage:typeof coverage}>>={};
+ const exports:Record<string,ComponentType<{coverage:typeof coverage;runtime:typeof runtime}>>={};
  new Function("require","exports",mount.outputText)((path:string)=>imports[path]??realRequire(path),exports);
- return renderToStaticMarkup(createElement(exports.AdminPlatformIntegrations,{coverage}));
+ return renderToStaticMarkup(createElement(exports.AdminPlatformIntegrations,{coverage,runtime}));
 }
 
 test("the mounted workspace shows the recorded sources and genuine coverage without claiming provider availability",()=>{
@@ -90,4 +91,55 @@ test("the mounted workspace shows the recorded sources and genuine coverage with
  assert.match(render("EN",projectPlatformSubscriptionCoverage([],0)),/No current subscriptions visible/);
  assert.match(render("FR",{state:"unavailable"}),/Lecture du registre indisponible/);
  assert.match(render("EN",null),/Founder AAL2 session/);
+});
+
+test("integration runtime obeys the verified platform guard and exposes only the approved public address",async()=>{
+ const source=readFileSync("src/lib/server/admin/platformIntegrationCoverage.ts","utf8");
+ const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
+ const context={scope:"platform",activeTenantId:null,authoritySource:"platform_superadmin"};
+ let simulated=false;
+ let assurance:string|null="aal2";
+ let reads=0;
+ const env={NODE_ENV:"production",NEXT_PUBLIC_SUPABASE_URL:"https://rstazhtzkfftspusooqc.supabase.co",
+  NEXT_PUBLIC_P6ONE_DEMO_ORIGIN:deployment.ovhPublicDemoOrigin,SUPABASE_SERVICE_ROLE_KEY:"fixture-secret"};
+ const imports:Record<string,unknown>={
+  "server-only":{},"next/headers":{cookies:async()=>({has:()=>simulated})},
+  "@/lib/admin/adminPlatformIntegrationCoverage":{platformSubscriptionCoverageLimit,projectPlatformSubscriptionCoverage},
+  "@/lib/auth/ovhDemoDeployment":deployment,
+  "@/lib/server/authorization/requireOrganizationAccess":{ROLE_SIMULATION_COOKIE:"simulation"},
+  "@/lib/supabase/server":{createClient:async()=>({
+   auth:{mfa:{getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:assurance}})}},
+   from:()=>({select:()=>({eq:()=>({order:()=>({range:async()=>{reads++;return {error:true};}})})})}),
+  })},
+ };
+ const exports={} as {readAdminPlatformIntegrationCoverage(context:{scope:string;activeTenantId:null;authoritySource:string}):Promise<{runtime:AdminPlatformIntegrationRuntime;coverage:{state:"unavailable"}}|null>};
+ new Function("require","exports","process",outputText)((path:string)=>imports[path],exports,{env});
+ const read=exports.readAdminPlatformIntegrationCoverage;
+ assert.equal(await read({...context,scope:"tenant"}),null);
+ assert.equal(await read({...context,authoritySource:"tenant_admin"}),null);
+ simulated=true;
+ assert.equal(await read(context),null);
+ simulated=false;
+ assurance="aal1";
+ assert.equal(await read(context),null);
+ assert.equal(reads,0);
+ assurance="aal2";
+ const result=await read(context);
+ assert.deepEqual(result,{runtime:{authAssurance:"aal2",deployment:"ovh_demo",publicDemoUrl:"https://demo.p6one.com"},coverage:{state:"unavailable"}});
+ assert.equal(reads,1);
+ assert.ok(result);
+ const en=render("EN",result.coverage,result.runtime);
+ assert.match(en,/Supabase Auth · Session verified at AAL2/);
+ assert.match(en,/href="https:\/\/demo.p6one.com"/);
+ assert.match(en,/Register unavailable/);
+ assert.doesNotMatch(JSON.stringify(result),/fixture-secret|rstazhtzkfftspusooqc/);
+ env.NEXT_PUBLIC_P6ONE_DEMO_ORIGIN=deployment.ovhDemoOrigin;
+ const privateDemo=await read(context);
+ assert.equal(privateDemo?.runtime.deployment,"ovh_demo");
+ assert.equal(privateDemo?.runtime.publicDemoUrl,null);
+ assert.doesNotMatch(JSON.stringify(privateDemo),/p6one-qa\.test/);
+ env.NEXT_PUBLIC_P6ONE_DEMO_ORIGIN="https://injected.example";
+ const unknown=await read(context);
+ assert.deepEqual(unknown?.runtime,{authAssurance:"aal2",deployment:"unclassified",publicDemoUrl:null});
+ assert.doesNotMatch(JSON.stringify(unknown),/injected\.example/);
 });
