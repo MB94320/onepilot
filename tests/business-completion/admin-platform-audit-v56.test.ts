@@ -102,11 +102,26 @@ test("integrations do not represent providers as configured or permit tenant rea
  assert.deepEqual(calls,[]);
 });
 
-test("designation audit exposes only the before and after names from an exact platform event",()=>{
+test("designation audit exposes only bounded reason and before and after names from an exact platform event",async()=>{
  const target={...event,action_key:"admin.rename_organization",target_type:"organization",target_id:organizationId,
   result:"allow",authority_source:"platform_superadmin",before_name:"QA Company",after_name:"QA Renamed"};
- const page={scope:"platform",total:1,limit:50,offset:0,rows:[{...target,reason:"private",metadata:{session:"private"}}]};
- assert.deepEqual(parseAdminPlatformAuditPage(page,0,50),{rows:[target],total:1});
+ const reason="Restore the synthetic name";
+ const page={scope:"platform",total:1,limit:50,offset:0,rows:[{...target,reason,metadata:{session:"private"}}]};
+ assert.deepEqual(parseAdminPlatformAuditPage(page,0,50),{rows:[{...target,reason}],total:1});
+ const {db}=fixture(page);
+ const model=await readAdminModel(db,platform,"audit");
+ assert.equal(model.unavailable,null);
+ assert.ok(model.rows[0]&&"reason" in model.rows[0]);
+ assert.equal(model.rows[0].reason,reason);
+ assert.equal("metadata" in model.rows[0],false);
+ for(const unexpected of [undefined,42,"private","x".repeat(501)])
+  assert.deepEqual(parseAdminPlatformAuditPage({...page,rows:[{...target,reason:unexpected}]},0,50),{rows:[target],total:1});
+ const creation={...event,action_key:"admin.create_organization",target_type:"organization",target_id:organizationId,
+  result:"allow",authority_source:"platform_superadmin"};
+ assert.deepEqual(parseAdminPlatformAuditPage({...page,rows:[{...creation,reason,before_name:"private"}]},0,50),
+  {rows:[{...creation,reason}],total:1});
+ assert.deepEqual(parseAdminPlatformAuditPage({...page,rows:[{...creation,result:"deny",reason}]},0,50),
+  {rows:[{...creation,result:"deny"}],total:1});
  assert.deepEqual(parseAdminPlatformAuditPage({...page,rows:[{...event,before_name:"unrelated",after_name:"unrelated"}]},0,50),
   {rows:[event],total:1});
  for(const restricted of [
