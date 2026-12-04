@@ -11,15 +11,9 @@ assert.equal(application, 'tjanzumtuuspqufrneuwumtp', 'Use the authorized DEMO r
 const token = process.env.P6ONE_COOLIFY_SCOPE_TOKEN;
 assert.ok(token, 'The Coolify scope check requires its dedicated GitHub secret');
 
-async function request(path, method = 'GET') {
+async function request(path) {
   return fetch(new URL('/api/v1' + path, origin), {
-    method,
-    headers: {
-      authorization: 'Bearer ' + token,
-      accept: 'application/json',
-      ...(method === 'POST' ? { 'content-type': 'application/json' } : {}),
-    },
-    ...(method === 'POST' ? { body: '{}' } : {}),
+    headers: { authorization: 'Bearer ' + token, accept: 'application/json' },
     redirect: 'error',
     signal: AbortSignal.timeout(10_000),
   });
@@ -40,11 +34,7 @@ for (const path of ['/services/tdcha9ihed4tvhjku41mg9dp', '/services/2mazuffo0jv
   assert.ok([403, 404].includes(denied.status), 'The token must neither read private QA nor access the separate ingress');
 }
 
-// Coolify v4.7.9 rejects a POST without a UUID or tag before queuing anything.
-const deploy = await request('/deploy', 'POST');
-assert.equal(deploy.status, profile === 'read' ? 403 : 400, 'Unexpected deployment permission for this token');
-if (profile === 'deploy') {
-  const result = await deploy.json();
-  assert.ok(result.message === 'You must provide uuid or tag.', 'The deployment request must be rejected for its empty target');
-}
+// Coolify v4.7.9 authorizes deploy on this GET route, then rejects the method without starting anything.
+const deploy = await request('/applications/' + application + '/start');
+assert.equal(deploy.status, profile === 'read' ? 403 : 405, 'Unexpected deployment permission for this token');
 console.log('DEMO_COOLIFY_SCOPE_PASS=' + profile);

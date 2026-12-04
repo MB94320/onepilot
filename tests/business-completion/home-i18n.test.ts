@@ -30,7 +30,7 @@ test('active Home consumes the shared language while retaining read-only permiss
  const home=readFileSync(new URL('../../src/components/p6/P6HomeWorkspace.tsx',import.meta.url),'utf8');
  assert.match(home,/useShellLanguage\(\)/);
  assert.match(home,/getP6HomeCopy\(language\)/);
- assert.match(home,/allowedModules\.includes/);
+ assert.match(home,/navigationModules\(tenant\.allowedModules,tenant\.scopedProjectNavigation\)/);
  assert.match(home,/review\.canApprove/);
  assert.match(home,/visibleProjectIds\.has\(row\.project_id\)/);
  assert.match(home,/formatP6DateTime\(visit\.visitedAt,\{locale\}\)/);

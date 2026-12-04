@@ -835,8 +835,10 @@ function getHref(path: string) {
         },
       );
 
-      for(const link of scopedBusinessDestinations(false,scoped)){
-        const sectionLabel=getShellModuleLabel(shellCopy,link.module,link.module);
+      for(const link of scopedBusinessDestinations(false,scoped,{
+        canRead:!props.inRoleSimulation&&tenantContext.canReadDelegatedAdminAudit,english:language==="EN",
+      })){
+        const sectionLabel=link.module==="admin"?shellCopy.sidebar.administration:getShellModuleLabel(shellCopy,link.module,link.module);
         if(normalizeSearch(sectionLabel+" "+link.label).includes(normalizedSearch)){
           results.push({id:link.href,label:link.label,sectionLabel,href:getHref(link.href)});
         }

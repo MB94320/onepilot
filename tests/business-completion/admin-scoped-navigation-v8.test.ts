@@ -83,5 +83,20 @@ test("Audit and Access & sharing have exact links and never imply parent navigat
  assert.deepEqual(delegatedAuditDestination(true,true),{module:"admin",href:"/admin/audit",label:"Audit log"});
  const links=scopedBusinessDestinations(true,null);
  assert.deepEqual(links.map(link=>link.href),["/pilotage/acces-partage"]);
+ assert.deepEqual(scopedBusinessDestinations(true,null,{canRead:true,english:true}),[
+  ...links,{module:"admin",href:"/admin/audit",label:"Audit log"},
+ ]);
+ assert.deepEqual(scopedBusinessDestinations(false,null,{canRead:false,english:false}),[]);
  assert.deepEqual(navigationModules([],null),[]);
+});
+
+test("Home loads the parent business model only for whole-module access",()=>{
+ const home=readFileSync("src/components/p6/P6HomeWorkspace.tsx","utf8");
+ const topbar=readFileSync("src/components/layout/Topbar.tsx","utf8");
+ assert.match(home,/navigationModules\(tenant\.allowedModules,tenant\.scopedProjectNavigation\)/);
+ assert.match(home,/"projects"\], enabled: allowed\("projects"\)/);
+ assert.match(home,/readableSignals = allowed\("projects"\) \? projectSignals\.data : undefined/);
+ assert.match(home,/new Set\(\(allowed\("projects"\) \? projects\.data\?\.rows \?\? \[\] : \[\]\)/);
+ assert.match(home,/scopedBusinessDestinations\(tenant\.canAccessPilotageRegistry,null,\s+\{canRead:tenant\.canReadDelegatedAdminAudit/);
+ assert.match(topbar,/scopedBusinessDestinations\(false,scoped,\{\s+canRead:!props\.inRoleSimulation&&tenantContext\.canReadDelegatedAdminAudit/);
 });

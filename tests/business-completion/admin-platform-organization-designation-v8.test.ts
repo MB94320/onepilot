@@ -98,3 +98,85 @@ test("the Golden organization drawer mounts the designation form only for candid
  assert.match(component,/response.status===409\?"conflict"/);
  assert.match(component,/router\.refresh\(\)/);
 });
+
+test("reloading a conflicting designation preserves the proposed name and reason until an explicit retry",async()=>{
+ const source=readFileSync("src/components/admin/AdminOrganizationDesignation.tsx","utf8");
+ const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}});
+ const port=createRequire(import.meta.url);
+ const state:unknown[]=[];
+ let hook=0;
+ let refreshes=0;
+ let current=rename.expectedName;
+ let effectKeys:readonly unknown[]=[];
+ let cleanup:(()=>void)|undefined;
+ const patches:unknown[]=[];
+ const imports:Record<string,unknown>={
+  react:{
+   useState:(initial:unknown)=>{
+    const slot=hook++;
+    if(!(slot in state))state[slot]=initial;
+    return [state[slot],(next:unknown)=>{state[slot]=typeof next==="function"?next(state[slot]):next;}];
+   },
+   useRef:(initial:unknown)=>{const slot=hook++;return state[slot]??(state[slot]={current:initial});},
+   useEffect:(effect:()=>()=>void,keys:readonly unknown[])=>{
+    if(keys.some((key,index)=>key!==effectKeys[index])){
+     cleanup?.();effectKeys=keys;cleanup=effect();
+    }
+   },
+  },
+  "next/navigation":{useRouter:()=>({refresh:()=>{refreshes++;}})},
+  "@/components/golden/GoldenPage":{goldenInputClassName:"golden"},
+  "@/components/p6/P6Primitives":{P6Button:"button",P6SectionCard:"section"},
+  "@/components/p6/P6ReasonField":{P6ReasonField:"textarea"},
+  "@/lib/admin/adminPlatformOrganizationDesignation":designation,
+ };
+ const fetchFixture=async(_url:string,request?:RequestInit)=>{
+  if(request?.method!=="PATCH")return Response.json({id,name:current});
+  const body=JSON.parse(String(request.body));
+  patches.push(body);
+  if(body.expectedName!==current)return Response.json({error:"ORGANIZATION_CONFLICT"},{status:409});
+  current=body.name;
+  return Response.json({id,name:current});
+ };
+ type Element={type:string;props:{children?:unknown;disabled?:boolean;value?:string;
+  onClick?:()=>void;onChange?:(value:unknown)=>void;onSubmit?:(event:{preventDefault():void})=>Promise<void>}};
+ const mounted={} as {AdminOrganizationDesignation(props:{organization:string;language:"EN"}):Element};
+ new Function("require","exports","fetch",outputText)((path:string)=>imports[path]??port(path),mounted,fetchFixture);
+ function all(value:unknown):Element[]{
+  if(Array.isArray(value))return value.flatMap(all);
+  if(!value||typeof value!=="object"||!("props" in value))return [];
+  const element=value as Element;
+  return [element,...all(element.props.children)];
+ }
+ function render(){hook=0;return all(mounted.AdminOrganizationDesignation({organization:id,language:"EN"}));}
+ const flush=()=>new Promise<void>(resolve=>setImmediate(resolve));
+ const control=(type:string,label?:string)=>{
+  const found=render().find(item=>item.type===type&&(label===undefined||item.props.children===label));
+  assert.ok(found,"Missing "+type+" "+(label??""));
+  return found.props;
+ };
+
+ render();
+ await flush();
+ control("button","Edit organization name").onClick?.();
+ control("input").onChange?.({target:{value:rename.name}});
+ control("textarea").onChange?.(rename.reason);
+
+ current="Name from another session";
+ await control("form").onSubmit?.({preventDefault(){}});
+ assert.equal(control("button","Save name").disabled,true);
+ assert.equal(patches.length,1);
+ control("button","Reload name").onClick?.();
+ render();
+ await flush();
+
+ assert.equal(control("input").value,rename.name);
+ assert.equal(control("textarea").value,rename.reason);
+ assert.ok(render().some(item=>item.type==="p"&&JSON.stringify(item.props.children).includes(current)));
+ assert.equal(patches.length,1,"Reload must not retry the mutation");
+ await control("form").onSubmit?.({preventDefault(){}});
+ assert.deepEqual(patches,[rename,{...rename,expectedName:"Name from another session"}]);
+ assert.equal(current,rename.name);
+ assert.equal(refreshes,1);
+ assert.ok(render().some(item=>item.props.children==="The organization name was saved."));
+});

@@ -37,13 +37,15 @@ export function readScopedProjectNavigation(value:unknown,tenantId:string):Scope
 }
 
 export type ScopedBusinessDestination={module:"projects"|"pilotage"|"admin";href:string;label:string};
-export function scopedBusinessDestinations(canAccessPilotageRegistry:boolean,project:ScopedProjectNavigation|null):ScopedBusinessDestination[]{
+export function scopedBusinessDestinations(canAccessPilotageRegistry:boolean,project:ScopedProjectNavigation|null,audit?:{canRead:boolean;english:boolean}):ScopedBusinessDestination[]{
  const links:ScopedBusinessDestination[]=[];
  if(canAccessPilotageRegistry)links.push({module:scopedWorkspaceRoutes.accessSharing.module,href:PILOTAGE_ACCESS_REGISTRY_PATH,label:"Accès & partage"});
  for(const item of project?.destinations??[]){
   const href=delegatedWbsRelativePath(item.project_id);
   if(href)links.push({module:scopedWorkspaceRoutes.planning.module,href,label:[item.code,item.name].filter(Boolean).join(" · ")});
  }
+ const auditLink=audit&&delegatedAuditDestination(audit.canRead,audit.english);
+ if(auditLink)links.push(auditLink);
  return links;
 }
 

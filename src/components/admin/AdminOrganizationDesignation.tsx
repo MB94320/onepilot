@@ -12,14 +12,14 @@ const copy={
  FR:{
   title:"Désignation de l’entreprise",name:"Nouveau nom",save:"Enregistrer le nom",edit:"Modifier la désignation",cancel:"Annuler",
   current:"Désignation actuelle",success:"La désignation a été enregistrée.",reload:"Recharger la désignation",
-  conflict:"La désignation a changé. Rechargez-la avant de réessayer.",
+  conflict:"La désignation a changé. Rechargez le nom actuel et vérifiez votre proposition avant de réessayer.",
   access:"Cette commande exige une session Super Admin AAL2 et une entreprise de recette autorisée.",
   unavailable:"La modification de la désignation est indisponible.",
  },
  EN:{
   title:"Organization name",name:"New name",save:"Save name",edit:"Edit organization name",cancel:"Cancel",
   current:"Current name",success:"The organization name was saved.",reload:"Reload name",
-  conflict:"The name has changed. Reload it before retrying.",
+  conflict:"The name has changed. Reload the current name and review your proposed change before retrying.",
   access:"This action requires an AAL2 Super Admin session and an authorized test organization.",
   unavailable:"The organization name cannot be edited right now.",
  },
@@ -48,7 +48,7 @@ export function AdminOrganizationDesignation({organization,language}:{organizati
     if(response.status===403||response.status===404){setIssue("access");return;}
     const source=response.ok?projectPlatformOrganizationDesignation(await response.json(),organization):null;
     if(controller.signal.aborted)return;
-    if(source){setLoaded(source);setName(source.name);}
+    if(source)setLoaded(source);
     else setIssue("unavailable");
    }catch{if(!controller.signal.aborted)setIssue("unavailable");}
   })();
@@ -56,7 +56,7 @@ export function AdminOrganizationDesignation({organization,language}:{organizati
  },[organization,revision]);
 
  const draft=loaded?parsePlatformOrganizationDesignation({id:organization,expectedName:loaded.name,name,reason}):null;
- const valid=draft&&draft.name!==draft.expectedName&&issue!=="conflict"&&issue!=="access";
+ const valid=draft&&draft.name!==draft.expectedName&&issue===null;
  function reload(){
   setLoaded(null);setIssue(null);setSaved(false);setRevision(value=>value+1);
  }
@@ -82,9 +82,10 @@ export function AdminOrganizationDesignation({organization,language}:{organizati
   {saved&&<p role="status" className="text-[13px]">{labels.success}</p>}
   {loaded&&!editing&&<div className="flex items-center justify-between gap-2">
    <p className="text-[13px]"><span className="sr-only">{labels.current} </span>{loaded.name}</p>
-   <P6Button onClick={()=>{setSaved(false);setEditing(true);}}>{labels.edit}</P6Button>
+   {!issue&&<P6Button onClick={()=>{setName(loaded.name);setSaved(false);setEditing(true);}}>{labels.edit}</P6Button>}
   </div>}
   {loaded&&editing&&<form onSubmit={save} className="space-y-3">
+   <p className="text-[13px]"><span className="font-semibold">{labels.current}</span> {loaded.name}</p>
    <label className="grid gap-1 text-[13px]">{labels.name}
     <input required minLength={3} maxLength={120} className={goldenInputClassName} disabled={busy}
      value={name} onChange={event=>setName(event.target.value)}/>
@@ -95,6 +96,6 @@ export function AdminOrganizationDesignation({organization,language}:{organizati
     <P6Button disabled={busy} onClick={()=>{setName(loaded.name);setReason("");setEditing(false);}}>{labels.cancel}</P6Button>
    </div>
   </form>}
-  {issue==="conflict"&&<P6Button className="mt-2" onClick={reload}>{labels.reload}</P6Button>}
+  {issue&&<P6Button className="mt-2" disabled={busy} onClick={reload}>{labels.reload}</P6Button>}
  </P6SectionCard></div>;
 }
