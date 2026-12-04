@@ -15,12 +15,17 @@ const fr={
     "admin.project_role_assignment.revoke":"Révocation d’un rôle additionnel",
     "admin.create_organization":"Création d’une entreprise de recette",
     "admin.rename_organization":"Modification de la désignation",
+    "admin.create_plan_draft":"Création d’un brouillon d’offre",
+    "admin.update_plan_draft":"Modification d’un brouillon d’offre",
+    "admin.archive_plan_draft":"Archivage d’un brouillon d’offre",
     "admin.extend_manual_subscription":"Prolongation d’une licence manuelle",
     "admin.suspend_manual_subscription":"Suspension d’une licence manuelle",
     "admin.reactivate_manual_subscription":"Réactivation d’une licence manuelle",
     "admin.revoke_manual_subscription":"Révocation d’une licence manuelle",
    'admin.publish_plan_version':'Publication d’une version d’offre','admin.assign_subscription':'Attribution d’un abonnement','admin.people.read':'Consultation de l’annuaire','admin.sessions.read':'Consultation des sessions','admin.suspend_membership':'Suspension d’une appartenance','admin.reactivate_membership':'Réactivation d’une appartenance','admin.set_membership_role':'Modification du rôle','admin.access_delegation.create':'Attribution d’une délégation', 'admin.access_delegation.extend':'Prolongation d’une délégation', 'admin.access_delegation.revoke':'Révocation d’une délégation','admin.change_plan':'Changement de plan','admin.modify_profile':'Modification de l’identité','admin.set_membership_modules':'Modification des modules autorisés','admin.create_project_grant':'Création d’un accès ciblé','admin.revoke_project_grant':'Révocation d’un accès ciblé','admin.create_invitation':'Préparation d’une invitation','admin.cancel_invitation':'Annulation d’une invitation','admin.attach_resource':'Rattachement d’une ressource','admin.detach_resource':'Détachement d’une ressource','admin.create_privacy_request':'Création d’une demande de confidentialité','admin.cancel_privacy_request':'Annulation d’une demande de confidentialité'},
   beforeName:'Désignation précédente',afterName:'Nouvelle désignation',
+  draftCode:'Code du brouillon',beforeDescription:'Description précédente',afterDescription:'Nouvelle description',
+  beforeStatus:'État précédent',afterStatus:'Nouvel état',draftStatuses:{draft:'Brouillon',archived:'Archivé'},
   fallbackAction:'Événement d’administration',
   results:{allow:'Autorisation',deny:'Refus',success:'Réussite',failure:'Échec'},
   targets:{account:'Compte',membership:'Appartenance',subscription:"Abonnement",role_assignment:"Attribution de rôle",session:'Session',organization:'Organisation',platform:'Plateforme',canonical_access_grants:'Accès ciblés','auth.users':'Compte',grant:'Accès ciblé',resource:'Ressource',invitation:'Invitation',privacy_request:'Demande de confidentialité'},
@@ -39,12 +44,17 @@ const en:typeof fr={
     "admin.project_role_assignment.revoke":"Additional role revoked",
     "admin.create_organization":"Test organization created",
     "admin.rename_organization":"Organization name changed",
+    "admin.create_plan_draft":"Offer draft created",
+    "admin.update_plan_draft":"Offer draft updated",
+    "admin.archive_plan_draft":"Offer draft archived",
     "admin.extend_manual_subscription":"Manual licence extended",
     "admin.suspend_manual_subscription":"Manual licence suspended",
     "admin.reactivate_manual_subscription":"Manual licence reactivated",
     "admin.revoke_manual_subscription":"Manual licence revoked",
    'admin.publish_plan_version':'Plan version published','admin.assign_subscription':'Subscription assigned','admin.people.read':'Directory viewed','admin.sessions.read':'Sessions viewed','admin.suspend_membership':'Membership suspended','admin.reactivate_membership':'Membership reactivated','admin.set_membership_role':'Role changed','admin.access_delegation.create':'Delegation granted', 'admin.access_delegation.extend':'Delegation extended', 'admin.access_delegation.revoke':'Delegation revoked','admin.change_plan':'Plan changed','admin.modify_profile':'Identity changed','admin.set_membership_modules':'Authorized modules changed','admin.create_project_grant':'Scoped access created','admin.revoke_project_grant':'Scoped access revoked','admin.create_invitation':'Invitation prepared','admin.cancel_invitation':'Invitation cancelled','admin.attach_resource':'Resource linked','admin.detach_resource':'Resource unlinked','admin.create_privacy_request':'Privacy request created','admin.cancel_privacy_request':'Privacy request cancelled'},
   beforeName:'Previous name',afterName:'New name',
+  draftCode:'Draft code',beforeDescription:'Previous description',afterDescription:'New description',
+  beforeStatus:'Previous status',afterStatus:'New status',draftStatuses:{draft:'Draft',archived:'Archived'},
   fallbackAction:'Administrative event',
   results:{allow:'Allowed',deny:'Denied',success:'Succeeded',failure:'Failed'},
   targets:{account:'Account',membership:'Membership',subscription:"Subscription",role_assignment:"Role assignment",session:'Session',organization:'Organization',platform:'Platform',canonical_access_grants:'Scoped access','auth.users':'Account',grant:'Scoped access',resource:'Resource',invitation:'Invitation',privacy_request:'Privacy request'},
@@ -62,6 +72,7 @@ export function adminAuditDisplay(key:string,value:unknown,language:keyof typeof
     return language==='FR'?String(adminDisplay(key,text)??copy.fallbackAction):copy.fallbackAction;
   }
   if(key==='result')return Object.hasOwn(copy.results,text)?copy.results[text as keyof typeof copy.results]:copy.unknown;
+  if(key==='before_status'||key==='after_status')return Object.hasOwn(copy.draftStatuses,text)?copy.draftStatuses[text as keyof typeof copy.draftStatuses]:copy.unknown;
   if(key==='target_type')return Object.hasOwn(copy.targets,text)?copy.targets[text as keyof typeof copy.targets]:copy.unknown;
   if(key==='authority_source')return Object.hasOwn(authority,text)?authority[text as keyof typeof authority]:copy.unknown;
   if(key==='actor_name'&&text==='Identité de l’acteur non disponible')return copy.unknown;

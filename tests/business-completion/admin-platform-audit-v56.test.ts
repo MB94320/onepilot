@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseAdminPlatformAuditPage } from "../../src/lib/admin/adminPlatformAudit.ts";
+import { adminAuditDisplay } from "../../src/lib/admin/adminAuditWorkspaceCopy.ts";
 import { readAdminModel } from "../../src/lib/server/admin/readModelCore.ts";
 import type { AdminContext } from "../../src/lib/admin/adminContext.ts";
 
@@ -16,6 +17,32 @@ const event={
  action_key:"admin.suspend_membership",target_type:"membership",result:"success",
  occurred_at:"2026-10-25T10:27:00Z",authority_source:"tenant_admin",
 };
+
+test("the Audit registry projects only governed plan-draft values and localizes the event and status",async()=>{
+ const draft={...event,id:"30000000-0000-4000-8000-000000000001",organization_id:null,target_id:organizationId,
+  action_key:"admin.update_plan_draft",target_type:"platform",result:"allow",authority_source:"platform_superadmin",
+  reason:"Change catalogue copy",draft_code:"qa-draft-test",before_name:"Draft offer",after_name:"Draft offer revised",
+  before_description:null,after_description:"New text",before_status:"draft",after_status:"draft"};
+ const page={scope:"platform",total:1,limit:50,offset:0,rows:[{...draft,metadata:{price:10,session_id:"private"}}]};
+ assert.deepEqual(parseAdminPlatformAuditPage(page,0,50),{rows:[draft],total:1});
+ const model=await readAdminModel(fixture(page).db,platform,"audit",0);
+ assert.equal(model.rows[0]?.draft_code,"qa-draft-test");
+ assert.equal(model.rows[0]?.before_description,null);
+ assert.equal(model.rows[0]?.after_description,"New text");
+ assert.equal(adminAuditDisplay("action_key",draft.action_key,"FR"),"Modification d’un brouillon d’offre");
+ assert.equal(adminAuditDisplay("action_key","admin.create_plan_draft","EN"),"Offer draft created");
+ assert.equal(adminAuditDisplay("action_key","admin.archive_plan_draft","EN"),"Offer draft archived");
+ assert.equal(adminAuditDisplay("after_status","archived","FR"),"Archivé");
+ assert.equal(adminAuditDisplay("before_status","draft","EN"),"Draft");
+
+ const created={...draft,action_key:"admin.create_plan_draft",before_name:null,before_description:null,before_status:null};
+ const projection=parseAdminPlatformAuditPage({...page,rows:[created]},0,50);
+ assert.ok(projection);
+ assert.ok(!("before_name" in projection.rows[0]));
+ for(const change of [{draft_code:"business-360"},{authority_source:"tenant_admin"},{organization_id:organizationId},
+  {after_status:"active"},{result:"deny"},{before_name:null},{after_description:"x".repeat(501)}])
+  assert.equal(parseAdminPlatformAuditPage({...page,rows:[{...draft,...change}]},0,50),null);
+});
 function fixture(data:unknown,error:unknown=null){
  const calls:string[]=[];
  const db={
