@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {resolveProjectEditAccess} from '../../src/lib/server/authorization/projectEditAccessCore.ts';
 import type {AuthorizationDecision,OrganizationAccessRequest} from '../../src/lib/server/authorization/requireOrganizationAccessCore';
-const request={orgId:'tenant-a',module:'projects',action:'edit',allowedRoles:['owner'],resource:{type:'project',id:'project-a'}} satisfies OrganizationAccessRequest;
+const request={orgId:'tenant-a',module:'projects',submodule:'portefeuille projets',action:'edit',allowedRoles:['owner'],resource:{type:'project',id:'project-a'}} satisfies OrganizationAccessRequest;
 const identity={userId:'owner-a',organizationId:'tenant-a',organizationReference:'tenant-a',role:'owner',platformSuperadmin:false,module:'projects',submodule:'portefeuille projets',action:'view',decisionSource:'membership_role'} as AuthorizationDecision;
 test('Owner edit is an adapter of an existing canonical scoped WRITE, not a grant mutation',async()=>{
  const calls:OrganizationAccessRequest[]=[];

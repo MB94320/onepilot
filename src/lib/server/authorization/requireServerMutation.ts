@@ -21,7 +21,7 @@ const ACTION_BY_OPERATION: Record<ServerMutationOperation, OrganizationAction> =
 export type ServerMutationRequest = {
   orgId: string;
   module: OrganizationModule;
-  submodule?: string | null;
+  submodule: string | null;
   operation: ServerMutationOperation;
   allowedRoles?: readonly OrganizationRole[];
   authorizeMembershipRoles?: boolean;

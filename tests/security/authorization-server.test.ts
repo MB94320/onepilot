@@ -151,7 +151,7 @@ test("the Pilotage GET applies fresh AAL2 and exact registry READ to each tenant
 // The registry endpoint always supplies a named scope. Exercise module-wide
 // requests directly at the existing adapter without adding an HTTP entry point.
 test("the server adapter retains exact tenant and explicit deny for module-wide requests", async () => {
-  const scope = { module: "pilotage", action: "view", requireMembership: true } as const;
+  const scope = { module: "pilotage", submodule: null, action: "view", requireMembership: true } as const;
   const exactOnly = mountSession(actors[0]);
   const moduleReader = mountSession(actors[1]);
   const rejects = (code: authorization.AuthorizationReason) => ({ code, status: 403 });

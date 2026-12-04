@@ -14,7 +14,7 @@ export type OrganizationResourceType = (typeof ORGANIZATION_RESOURCE_TYPES)[numb
 export type OrganizationAccessRequest = {
   orgId: string;
   module: OrganizationModule;
-  submodule?: string | null;
+  submodule: string | null;
   action: OrganizationAction;
   allowedRoles?: readonly OrganizationRole[];
   authorizeMembershipRoles?: boolean;

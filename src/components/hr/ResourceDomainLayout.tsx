@@ -27,7 +27,7 @@ export default async function HrMutationSecurityLayout({ children, params, expor
   // Do not mount the confidential client workspace for a denied reader. Keep
   // the refusal in the current shell instead of a streamed router redirect.
   if(confidential&&!await decision('ADMIN'))return <ResourceAccessDenied kind="confidential" organizationReference={orgId}/>;
-  const exportRequest={orgId,module:'hr',submodule:exportSubmodule,action:'export',
+  const exportRequest={orgId,module:'hr',submodule:exportSubmodule??null,action:'export',
     authorizeMembershipRoles:false,allowPlatformSuperadmin:false,requireMembership:true} as const;
   let canExport=false;
   try{
