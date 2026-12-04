@@ -13,6 +13,8 @@ import {nexaFounderScope,nexaStaffingProject} from '../../src/lib/hr/nexaFounder
 import * as capacity from '../../src/lib/projects/staffingCapacityTotals.ts';
 import {test} from 'node:test';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
+import {p6CopyDataText} from '../../src/lib/p6-ui/copyData.ts';
+import {exportDeniedMessage,type P6ExportPolicy} from '../../src/lib/p6-ui/exportAuthorization.ts';
 
 const source=readFileSync('src/components/projects/ProjectResourceProjectionPage.tsx','utf8');
 const defaults={resource_projection:'capacity',resource_skill:''};
@@ -188,25 +190,41 @@ test('the scoped staffing component uses the exact aggregate endpoint and reject
  const full={periodStart,periodEnd,status:'complete',contractualHours:30,absenceHours:6,netHours:24,
   assignedHours:8,availableHours:16,undercoverageHours:4};
  type Query={queryKey:readonly unknown[];enabled:boolean;queryFn:(input:{signal:AbortSignal})=>Promise<unknown>};
+ type Visual=React.PropsWithChildren<{copyData:string;authorizeExpand:(signal:AbortSignal)=>Promise<void>;betweenActions:React.ReactNode}>;
+ type Row={measure:string;hours:number;from:string;to:string};
  const queries:Query[]=[];
+ const policies:P6ExportPolicy[]=[];
+ const actions:Visual[]=[];
+ const exports:{data:Row[];columns:{key:string;value:(row:Row)=>unknown}[]}[]=[];
  let returned:unknown=scoped;
+ let queryData:unknown;
  let status=200;
  const calls:string[]=[];
- const mountFetch=async(input:string)=>{
+ const mountFetch=async(input:string,options:RequestInit)=>{
   calls.push(input);
+  assert.equal(options.cache,'no-store');
+  assert.equal(options.credentials,'same-origin');
   return Response.json(returned,{status});
  };
  const empty=()=>null;
  const body=({children}:React.PropsWithChildren)=>React.createElement(React.Fragment,null,children);
  const components:Record<string,unknown>={
-  '@tanstack/react-query':{useQuery:(form:Query)=>{queries.push(form);return {};}},
+  '@tanstack/react-query':{useQuery:(form:Query)=>{queries.push(form);return {data:queryData};}},
   'recharts':{},
   '@/components/hr/ResourceKpiCard':{ResourceKpiCard:empty},
   '@/components/golden/GoldenPage':{GoldenFilterPanel:body},
   '@/components/p6/P6ChartCard':{P6ChartCard:empty},
   '@/components/p6/P6DateInput':{P6DateInput:empty},
-  '@/components/p6/P6Primitives':{P6Button:empty,P6CoverageNotice:empty,P6KpiGrid:empty,P6SectionCard:body},
+  '@/components/p6/P6ExportPolicy':{P6ExportPolicyProvider:({value,children}:React.PropsWithChildren<{value:P6ExportPolicy}>)=>{
+   policies.push(value);return body({children});
+  }},
+  '@/components/p6/P6FullscreenSurface':{P6FullscreenSurface:body},
+  './ProjectVisualActions':{default:(props:Visual)=>{actions.push(props);return props.betweenActions;}},
+  '@/components/ui/DataExportMenu':{default:(props:(typeof exports)[number])=>{exports.push(props);return null;}},
+  '@/components/p6/P6Primitives':{P6Button:empty,P6CoverageNotice:empty,P6KpiGrid:body,P6SectionCard:body},
   '@/lib/p6-ui/formatters':{formatP6Date:empty,formatP6Number:empty},
+  '@/lib/p6-ui/copyData':{p6CopyDataText},
+  '@/lib/p6-ui/exportAuthorization':{exportDeniedMessage},
   '@/lib/projects/staffingCapacityTotals':capacity,
  };
  const transpiled=ts.transpileModule(readFileSync('src/components/projects/ProjectStaffingCapacityTotals.tsx','utf8'),{
@@ -224,12 +242,34 @@ test('the scoped staffing component uses the exact aggregate endpoint and reject
  assert.match(noPeriod,/Enter a valid period of at most 93 days/);
  assert.notDeepEqual(queries[1].queryKey,queries[2].queryKey);
  const request={signal:new AbortController().signal};
- assert.deepEqual(await queries[1].queryFn(request),{kind:'scoped',totals:scoped});
- assert.deepEqual(calls,[`/api/organizations/${org}/projects/${projectId}/staffing?view=capacity-totals&from=${periodStart}&to=${periodEnd}`]);
+ const endpoint=`/api/organizations/${org}/projects/${projectId}/staffing?view=capacity-totals&from=${periodStart}&to=${periodEnd}`;
+ queryData=await queries[1].queryFn(request);
+ assert.deepEqual(queryData,{kind:'scoped',totals:scoped});
+ assert.deepEqual(calls,[endpoint]);
+ renderToStaticMarkup(React.createElement(component,{...props,projectWorkloadOnly:true}));
+ assert.equal(policies.length,1);
+ const policy=policies[0];
+ assert.ok(policy.allowed&&policy.copy?.allowed);
+ assert.equal(actions[0].copyData,`Measure\tHours\tFrom\tTo\nAssigned workload\t8\t${periodStart}\t${periodEnd}\nUnfilled demand\t4\t${periodStart}\t${periodEnd}`);
+ const menu=exports[0];
+ assert.deepEqual(menu.columns.map(column=>column.key),['measure','hours','from','to']);
+ assert.deepEqual(menu.data.map(row=>menu.columns.map(column=>column.value(row))),
+  [['Assigned workload',8,periodStart,periodEnd],['Unfilled demand',4,periodStart,periodEnd]]);
+ const authorizeAll=[policy.authorize,policy.copy.authorize,()=>actions[0].authorizeExpand(request.signal)];
+ await Promise.all(authorizeAll.map(authorize=>authorize()));
+ assert.deepEqual(calls,[endpoint,endpoint,endpoint,endpoint]);
+ for(const stale of [full,{...scoped,assignedHours:9},{...scoped,periodEnd:'2026-11-06'},{...scoped,employeeId:'hidden'}]){
+  returned=stale;
+  for(const authorize of authorizeAll)await assert.rejects(authorize(),{message:exportDeniedMessage});
+ }
  returned=full;
  await assert.rejects(queries[1].queryFn(request),/unavailable/);
- assert.deepEqual(await queries[2].queryFn(request),{kind:'full',totals:full});
+ queryData=await queries[2].queryFn(request);
+ assert.deepEqual(queryData,{kind:'full',totals:full});
+ renderToStaticMarkup(React.createElement(component,props));
+ assert.equal(policies.length,1);
  status=403;
+ for(const authorize of authorizeAll)await assert.rejects(authorize(),{message:exportDeniedMessage});
  await assert.rejects(queries[1].queryFn(request),/denied/);
 });
 

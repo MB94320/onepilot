@@ -11,7 +11,7 @@ import { useP6FullscreenSurface } from "@/components/p6/P6FullscreenSurface";
 import { useP6SelectorLanguage } from '@/components/p6/p6SelectorLanguage';
 import { getP6AnalyticsCopy } from '@/lib/p6-ui/analyticsCopy';
 
-type CopyStatus = "idle" | "copying" | "encoding" | "clipboard" | "copied" | "downloaded" | "error" | "fullscreen-error";
+type CopyStatus = "idle" | "copying" | "encoding" | "clipboard" | "copied" | "downloaded" | "error" | "expanding" | "fullscreen-error";
 
 async function boundedCopyStep<T>(operation: Promise<T>, stage: string, milliseconds = 15000): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -533,11 +533,11 @@ async function renderTarget(target: HTMLElement, label: string) {
   }
 }
 
-export default function ProjectVisualActions({ targetRef, fileName, label,betweenActions,canCopy=true,showUnavailableCopy=false,copyData,copyDisabledReason,onExpandedChange,copyScope }: { targetRef: RefObject<HTMLElement | null>; fileName: string; label: string;betweenActions?:ReactNode;canCopy?:boolean;showUnavailableCopy?:boolean;copyData?:string;copyScope?:string;copyDisabledReason?:string;onExpandedChange?:(expanded:boolean)=>void }) {
+export default function ProjectVisualActions({ targetRef, fileName, label,betweenActions,canCopy=true,showUnavailableCopy=false,copyData,copyDisabledReason,onExpandedChange,copyScope,authorizeExpand }: { targetRef: RefObject<HTMLElement | null>; fileName: string; label: string;betweenActions?:ReactNode;canCopy?:boolean;showUnavailableCopy?:boolean;copyData?:string;copyScope?:string;copyDisabledReason?:string;onExpandedChange?:(expanded:boolean)=>void;authorizeExpand?:(signal:AbortSignal)=>Promise<void> }) {
   const copy = getP6AnalyticsCopy(useP6SelectorLanguage());
   const exportPolicy=useP6ExportPolicy();
   const effectiveCanCopy=canCopy&&(!exportPolicy||(exportPolicy.copy?.allowed??exportPolicy.allowed));
-  const action = useP6ExportScope(JSON.stringify([fileName, label, effectiveCanCopy, copyData, copyScope]));
+  const action = useP6ExportScope(JSON.stringify([fileName, label, effectiveCanCopy, copyData, copyScope, Boolean(authorizeExpand)]));
   const [feedbackState, setStatus] = useState<{scope:string;signal:AbortSignal;status:CopyStatus}|null>(null);
   const status = feedbackState?.scope===action.key&&!feedbackState.signal.aborted ? feedbackState.status : "idle";
   const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -632,12 +632,31 @@ export default function ProjectVisualActions({ targetRef, fileName, label,betwee
     }
   }
 
-  const busy = status === "copying" || status === "encoding" || status === "clipboard";
+  async function expandVisual() {
+    if (!authorizeExpand || expanded) { toggleFullscreen(); return; }
+    const target = targetRef.current;
+    if (!target?.isConnected) return;
+    const signal = action.begin();
+    if (!signal) return;
+    if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
+    setStatus({scope:action.key,signal,status:"expanding"});
+    try {
+      await boundedCopyStep(authorizeExpand(signal),"autorisation");
+      if (!signal.aborted && target.isConnected && targetRef.current === target) toggleFullscreen();
+      if (!signal.aborted) setStatus(null);
+    } catch {
+      if (!signal.aborted) setStatus({scope:action.key,signal,status:"fullscreen-error"});
+    } finally {
+      action.finish(signal);
+    }
+  }
+
+  const busy = status === "copying" || status === "encoding" || status === "clipboard" || status === "expanding";
   const feedback = status === "copying" ? copy.preparing : status === "encoding" ? copy.encoding : status === "clipboard" ? copy.copying : status === "copied" ? (copyData===undefined ? copy.imageCopied : copy.dataCopied) : status === "downloaded" ? copy.pngDownloaded : status === "fullscreen-error" ? copy.fullscreenError : status === "error" ? copy.copyError : "";
   return <div className="project-visual-actions flex flex-wrap items-center gap-2">{feedback && <span role="status" aria-live="polite" className={`rounded-md border px-2 py-1 text-[10px] font-semibold ${status === "error" || status === "fullscreen-error" ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300" : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"}`}>{feedback}</span>}
     <span data-p6-consultation-icons className="inline-flex shrink-0 items-center gap-2">
       {(canCopy||showUnavailableCopy)&&<P6IconButton data-p6-consultation-action="copy" disabled={busy||!effectiveCanCopy} onClick={() => void copyVisual()} label={`${copy.copy} ${label}`} tooltip={!effectiveCanCopy ? copyDisabledReason ?? copy.copyUnavailable : busy ? copy.copyBusy : copy.copy}><Copy aria-hidden className="h-4 w-4" /></P6IconButton>}
-      <P6IconButton data-p6-consultation-action="expand" onClick={toggleFullscreen} label={`${expanded ? copy.collapse : copy.expand} ${label}`} tooltip={expanded ? copy.collapse : copy.expand}>{expanded ? <Minimize2 aria-hidden className="h-4 w-4" /> : <Expand aria-hidden className="h-4 w-4" />}</P6IconButton>
+      <P6IconButton data-p6-consultation-action="expand" disabled={Boolean(authorizeExpand)&&busy&&!expanded} onClick={authorizeExpand?()=>void expandVisual():toggleFullscreen} label={`${expanded ? copy.collapse : copy.expand} ${label}`} tooltip={expanded ? copy.collapse : copy.expand}>{expanded ? <Minimize2 aria-hidden className="h-4 w-4" /> : <Expand aria-hidden className="h-4 w-4" />}</P6IconButton>
     </span>
     {betweenActions&&<span data-p6-consultation-export className="ml-1 inline-flex shrink-0 items-center">{betweenActions}</span>}
   </div>;

@@ -29,14 +29,14 @@ function renderVisualActions(canCopy:boolean,policy:P6ExportPolicy|null){
  return renderToStaticMarkup(React.createElement(Actions,{targetRef:{current:null},fileName:'scope',label:'Périmètre',canCopy}));
 }
 
-function copyHandler(bindings:Record<string,unknown>):()=>Promise<void>{
+function visualHandler(name:'copyVisual'|'expandVisual',bindings:Record<string,unknown>):()=>Promise<void>{
  const ast=ts.createSourceFile(visualActionsPath,source(visualActionsPath),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  const component=ast.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='ProjectVisualActions');
  assert.ok(component&&ts.isFunctionDeclaration(component));
- const handler=component.body?.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='copyVisual');
+ const handler=component.body?.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text===name);
  assert.ok(handler);
  const {outputText}=ts.transpileModule(handler.getText(ast),{compilerOptions});
- return new Function(...Object.keys(bindings),`${outputText}\nreturn copyVisual;`)(...Object.values(bindings));
+ return new Function(...Object.keys(bindings),`${outputText}\nreturn ${name};`)(...Object.values(bindings));
 }
 
 function copyHarness(options:{effectiveCanCopy?:boolean;policy?:P6ExportPolicy;copyData?:string;rejectClipboard?:boolean;onClipboardRequest?:()=>void}={}){
@@ -48,7 +48,7 @@ function copyHarness(options:{effectiveCanCopy?:boolean;policy?:P6ExportPolicy;c
   readonly content:Record<string,Promise<Blob>>;
   constructor(content:Record<string,Promise<Blob>>){this.content=content;}
  }
- const run=copyHandler({
+ const run=visualHandler('copyVisual',{
   effectiveCanCopy:options.effectiveCanCopy??true,targetRef,copyData:options.copyData,exportPolicy:options.policy,
   authorizeP6Copy,ClipboardItem:Item,label:'Périmètre',fileName:'scope',
   action:{key:'scope',begin:()=>{if(inFlight)return null;inFlight=true;return controller.signal;},finish:()=>{inFlight=false;}},
@@ -92,6 +92,47 @@ test('explicitly excluded surfaces render only expand; policy refusal disables t
  assert.match(excluded,/data-p6-consultation-action="expand"/);
  assert.match(renderVisualActions(true,{allowed:false,authorize:async()=>{}}),/<button disabled="" data-p6-consultation-action="copy"/);
  assert.match(renderVisualActions(true,null),/<button data-p6-consultation-action="copy"/);
+});
+
+test('guarded app expansion rechecks the exact surface without changing immediate legacy expansion or collapse',async()=>{
+ function harness(authorizeExpand?:()=>Promise<void>,expanded=false){
+  const controller=new AbortController();
+  const targetRef={current:{isConnected:true}};
+  const calls:string[]=[];
+  const statuses:string[]=[];
+  const run=visualHandler('expandVisual',{
+   authorizeExpand,expanded,targetRef,
+   toggleFullscreen:()=>calls.push('toggle'),
+   action:{key:'scope',begin:()=>controller.signal,finish:()=>{}},
+   feedbackTimer:{current:null},setStatus:(value:{status:string}|null)=>{if(value)statuses.push(value.status);},
+   boundedCopyStep:(operation:Promise<unknown>)=>operation,
+  });
+  return {run,calls,statuses,targetRef,cancel:()=>controller.abort()};
+ }
+ const immediate=harness();
+ await immediate.run();
+ assert.deepEqual(immediate.calls,['toggle']);
+ const collapse=harness(()=>assert.fail('Collapsing needs no fresh data'),true);
+ await collapse.run();
+ assert.deepEqual(collapse.calls,['toggle']);
+ let release!:()=>void;
+ const authorized=harness(()=>new Promise<void>(resolve=>{release=resolve;}));
+ const pending=authorized.run();
+ assert.deepEqual(authorized.calls,[]);
+ release();
+ await pending;
+ assert.deepEqual(authorized.calls,['toggle']);
+ const denied=harness(async()=>{throw Error('Permission revoked');});
+ await denied.run();
+ assert.deepEqual(denied.calls,[]);
+ assert.equal(denied.statuses.at(-1),'fullscreen-error');
+ const switched=harness(()=>new Promise<void>(resolve=>{release=resolve;}));
+ const switching=switched.run();
+ switched.cancel();
+ switched.targetRef.current={isConnected:true};
+ release();
+ await switching;
+ assert.deepEqual(switched.calls,[]);
 });
 
 test('explicit false or a fresh policy denial never renders, copies or downloads a payload',async()=>{

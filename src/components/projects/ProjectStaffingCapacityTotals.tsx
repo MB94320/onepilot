@@ -1,13 +1,19 @@
 'use client';
 import {useQuery} from '@tanstack/react-query';
-import {useId,useState} from 'react';
+import {useId,useRef,useState} from 'react';
 import {AlertTriangle,CalendarClock,Clock3,Users} from 'lucide-react';
 import {ResourceKpiCard} from '@/components/hr/ResourceKpiCard';
 import {Bar,BarChart,CartesianGrid,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
 import {GoldenFilterPanel} from '@/components/golden/GoldenPage';
 import {P6ChartCard} from '@/components/p6/P6ChartCard';
 import {P6DateInput} from '@/components/p6/P6DateInput';
+import {P6ExportPolicyProvider} from '@/components/p6/P6ExportPolicy';
+import {P6FullscreenSurface} from '@/components/p6/P6FullscreenSurface';
 import {P6Button,P6CoverageNotice,P6KpiGrid,P6SectionCard} from '@/components/p6/P6Primitives';
+import DataExportMenu from '@/components/ui/DataExportMenu';
+import ProjectVisualActions from './ProjectVisualActions';
+import {p6CopyDataText} from '@/lib/p6-ui/copyData';
+import {exportDeniedMessage} from '@/lib/p6-ui/exportAuthorization';
 import {formatP6Date,formatP6Number} from '@/lib/p6-ui/formatters';
 import {readProjectStaffingWorkload,readStaffingCapacityTotals,staffingCapacityPeriod} from '@/lib/projects/staffingCapacityTotals';
 
@@ -22,14 +28,20 @@ export function ProjectStaffingCapacityTotals({organizationId,projectId,initialS
  const periodValid=staffingCapacityPeriod(period.start,period.end);
  const locale=english?'en':'fr';
  const dateId=useId();
+ const surfaceRef=useRef<HTMLElement>(null);
+ async function loadCapacity(signal:AbortSignal){
+  const search=new URLSearchParams({view:'capacity-totals',from:period.start,to:period.end});
+  const response=await fetch('/api/organizations/'+encodeURIComponent(organizationId)+'/projects/'+encodeURIComponent(projectId)+'/staffing?'+search,{
+   cache:'no-store',credentials:'same-origin',signal,
+  });
+  if(!response.ok)throw Error(response.status===403?'denied':'unavailable');
+  return await response.json() as unknown;
+ }
  const query=useQuery({
   queryKey:['project-staffing-capacity-totals',organizationId,projectId,period.start,period.end,absenceOnly,projectWorkloadOnly],
   enabled:periodValid,retry:false,
   queryFn:async({signal})=>{
-   const search=new URLSearchParams({view:'capacity-totals',from:period.start,to:period.end});
-   const response=await fetch('/api/organizations/'+encodeURIComponent(organizationId)+'/projects/'+encodeURIComponent(projectId)+'/staffing?'+search,{cache:'no-store',signal});
-   if(!response.ok)throw Error(response.status===403?'denied':'unavailable');
-   const data:unknown=await response.json();
+   const data=await loadCapacity(signal);
    const totals=projectWorkloadOnly?null:readStaffingCapacityTotals(data,period.start,period.end);
    if(totals)return {kind:'full' as const,totals};
    const scoped=!absenceOnly?readProjectStaffingWorkload(data,period.start,period.end):null;
@@ -45,13 +57,35 @@ export function ProjectStaffingCapacityTotals({organizationId,projectId,initialS
   availableHours:text('Charge restant disponible','Remaining availability'),
   undercoverageHours:text('Besoin non couvert','Unfilled demand'),
  };
- const data=query.isError?undefined:query.data;
+ const data=query.isError||(projectWorkloadOnly&&query.isFetching)?undefined:query.data;
  const scoped=data?.kind==='scoped'?data.totals:null;
  const totals=data?.kind==='full'?data.totals:undefined;
  const observed=totals?.status==='empty'?undefined:totals;
  const numericHours=(hours:number|null|undefined)=>typeof hours==='number'?formatP6Number(hours,{locale})+' h':null;
  const keys=absenceOnly?(['absenceHours'] as const):(Object.keys(labels) as (keyof typeof labels)[]);
  const measures=keys.map(key=>({name:labels[key],hours:totals?.[key]??null}));
+ const scopedRows=scoped?(['assignedHours','undercoverageHours'] as const).map(key=>({
+  measure:labels[key],hours:scoped[key],from:scoped.periodStart,to:scoped.periodEnd,
+ })):[];
+ type ScopedRow=(typeof scopedRows)[number];
+ const scopedColumns=[
+  {key:'measure',label:text('Mesure','Measure'),value:(row:ScopedRow)=>row.measure},
+  {key:'hours',label:text('Heures','Hours'),value:(row:ScopedRow)=>row.hours??text('Indisponible','Unavailable')},
+  {key:'from',label:text('Du','From'),value:(row:ScopedRow)=>row.from},
+  {key:'to',label:text('Au','To'),value:(row:ScopedRow)=>row.to},
+ ];
+ const scopedLabel=text('Staffing du projet','Project staffing');
+ const scopedFile=`staffing-${projectId}-${period.start}-${period.end}`;
+ async function authorizeScopedRead(signal?:AbortSignal){
+  if(signal?.aborted||!scoped||!periodValid||query.isFetching)throw Error(exportDeniedMessage);
+  const timeout=AbortSignal.timeout(12_000);
+  const value=await loadCapacity(signal?AbortSignal.any([signal,timeout]):timeout).catch(()=>null);
+  const verified=readProjectStaffingWorkload(value,period.start,period.end);
+  // The shared tools serialize the rendered snapshot. Permit it only if the
+  // current exact-period API response independently confirms the same content.
+  if(signal?.aborted||!verified||verified.status!==scoped.status||verified.assignedHours!==scoped.assignedHours
+   ||verified.undercoverageHours!==scoped.undercoverageHours)throw Error(exportDeniedMessage);
+ }
  return <P6SectionCard title={absenceOnly?text('Absences déduites sur la période','Absence deductions for the period'):text('Capacité Staffing sur la période','Staffing capacity for the period')}>
   <GoldenFilterPanel embedded defaultOpen title={text('Période Staffing','Staffing period')}
    summary={periodValid?formatP6Date(period.start,{locale})+' → '+formatP6Date(period.end,{locale}):undefined}>
@@ -80,12 +114,24 @@ export function ProjectStaffingCapacityTotals({organizationId,projectId,initialS
    {query.error.message==='denied'?text('Lecture réservée aux acteurs habilités du projet en AAL2.','Read access requires AAL2 and project permission.')
     :text('Les mesures ne sont pas accessibles pour cette période.','Capacity metrics are unavailable for this period.')}
   </P6CoverageNotice>}
-  {scoped&&<P6KpiGrid>
+  {scoped&&<P6ExportPolicyProvider value={{allowed:!query.isFetching,authorize:authorizeScopedRead,
+   copy:{allowed:!query.isFetching,authorize:authorizeScopedRead}}}>
+   <P6FullscreenSurface surfaceRef={surfaceRef} aria-label={scopedLabel} className="space-y-3 rounded-xl bg-white dark:bg-slate-950">
+    <header className="flex flex-wrap items-center justify-between gap-2">
+     <span className="text-sm font-semibold">{formatP6Date(scoped.periodStart,{locale})} · {formatP6Date(scoped.periodEnd,{locale})}</span>
+     <ProjectVisualActions targetRef={surfaceRef} label={scopedLabel} fileName={scopedFile}
+      copyScope={`${organizationId}/${projectId}/${period.start}/${period.end}`} copyData={p6CopyDataText(scopedRows,scopedColumns)}
+      authorizeExpand={authorizeScopedRead} betweenActions={
+       <DataExportMenu data={scopedRows} columns={scopedColumns} fileName={scopedFile} sheetName={scopedLabel}/>}/>
+    </header>
+    <P6KpiGrid>
     <ResourceKpiCard icon={Users} label={labels.assignedHours} value={numericHours(scoped.assignedHours)}
       description={text('Affectations de ce projet sur la période.','Assignments to this project during the period.')}/>
     <ResourceKpiCard icon={AlertTriangle} label={labels.undercoverageHours} value={numericHours(scoped.undercoverageHours)}
       description={text('Besoins de ce projet restant sans couverture.','Unfilled demand on this project.')}/>
-  </P6KpiGrid>}
+    </P6KpiGrid>
+   </P6FullscreenSurface>
+  </P6ExportPolicyProvider>}
   {showStaffingKpis&&!scoped&&<P6KpiGrid>
     <ResourceKpiCard icon={CalendarClock} label={labels.netHours} value={numericHours(observed?.netHours)}
       description={text('Capacité contractuelle moins les absences approuvées.','Contractual capacity less approved absences.')}/>
