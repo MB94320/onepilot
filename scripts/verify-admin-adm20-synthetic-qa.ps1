@@ -13,7 +13,8 @@ param(
  [ValidateSet('active','denied')][string]$PublishedOrder,
  [switch]$VerifyStaffing,
  [switch]$VerifyAdministrativeAudit,
- [switch]$NexaReaderSecurityHandoff
+ [switch]$NexaReaderSecurityHandoff,
+ [switch]$NexaReaderStaffingLifecycle
 )
 
 $ErrorActionPreference='Stop'
@@ -35,8 +36,9 @@ function Unprotect-SyntheticValue([string]$Encrypted){
  return [System.Net.NetworkCredential]::new('', $secure).Password
 }
 
-if($NexaReaderSecurityHandoff){
- if(($PSBoundParameters.Keys | Where-Object {$_ -notin @('Build','NexaReaderSecurityHandoff')}) -or
+if($NexaReaderSecurityHandoff -or $NexaReaderStaffingLifecycle){
+ if(($NexaReaderSecurityHandoff -and $NexaReaderStaffingLifecycle) -or
+    ($PSBoundParameters.Keys | Where-Object {$_ -notin @('Build','NexaReaderSecurityHandoff','NexaReaderStaffingLifecycle')}) -or
     $env:P6ONE_QA_BROWSER_ORIGIN -cne 'https://demo.p6one.com' -or $Build -cnotmatch '^[a-f0-9]{40}$'){
   throw "Utiliser uniquement le mode NEXA lecteur, le SHA complet et l'origine DEMO publique."
  }
@@ -48,7 +50,9 @@ if($NexaReaderSecurityHandoff){
  try {
   $OutputEncoding=[System.Text.UTF8Encoding]::new($false)
   $password=Unprotect-SyntheticValue $actors.actors.$email
-  ConvertTo-Json -Compress -InputObject $password | node (Join-Path $PSScriptRoot 'verify-admin-adm20-qa-browser.mjs') $Build staffing-reader --staffing-read-only --staffing-phase=baseline --nexa-reader-security-handoff
+  $flags=@('staffing-reader','--staffing-read-only','--staffing-phase=baseline','--nexa-reader-security-handoff')
+  if($NexaReaderStaffingLifecycle){$flags+='--nexa-reader-staffing-lifecycle'}
+  ConvertTo-Json -Compress -InputObject $password | node (Join-Path $PSScriptRoot 'verify-admin-adm20-qa-browser.mjs') $Build @flags
   if($LASTEXITCODE){throw 'Le parcours de recette NEXA lecteur a échoué.'}
  } finally {$password=$null;$OutputEncoding=$previousOutputEncoding}
  return

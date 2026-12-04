@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {assertQaBuild,browserArgs,nexaReaderPasswordInput,nexaReaderSecurityPath,origin,signInSynthetic,submitNexaReaderPassword} from "./admin-qa-synthetic-browser.mjs";
+import {awaitNexaStaffingTransition} from "./admin-qa-nexa-staffing-lifecycle.mjs";
 import {createRequire} from "node:module";
 import {isAbsolute} from "node:path";
 
@@ -25,6 +26,7 @@ const actorEmail=({tenant,actor})=>tenant.slug+"."+actor+"@demo360.example.test"
 const [, ,build,scenarioKey,...flags]=process.argv;
 const useVault=flags.includes("--synthetic-vault-stdin");
 const nexaSecurityHandoff=flags.includes("--nexa-reader-security-handoff");
+const nexaStaffingLifecycle=flags.includes("--nexa-reader-staffing-lifecycle");
 const verifyInvitationReference=flags.includes("--invitation-reference");
 const verifyPlanning=flags.includes("--planning-representations");
 const verifyStaffing=flags.includes("--staffing-read-only");
@@ -42,7 +44,7 @@ if(build==="--list"&&process.argv.length===3){
 }
 assert.match(build??"",/^[A-Za-z0-9_-]+$/,"Pass the exact hosted Next.js build ID.");
 assert.ok(Object.hasOwn(scenarios,scenarioKey??""),"Choose a supported scenario. Use --list to see the actors.");
-const recipeOptions=["--expect-visible","--expect-denied","--synthetic-vault-stdin","--invitation-reference","--planning-representations","--staffing-read-only","--administrative-audit-read-only","--nexa-reader-security-handoff"];
+const recipeOptions=["--expect-visible","--expect-denied","--synthetic-vault-stdin","--invitation-reference","--planning-representations","--staffing-read-only","--administrative-audit-read-only","--nexa-reader-security-handoff","--nexa-reader-staffing-lifecycle"];
 const planningOptions=["--planning-project", "--other-project", "--planning-task"];
 const optionNames=flags.map(flag=>flag.split("=",1)[0]);
 assert.ok(optionNames.length===new Set(optionNames).size&&flags.every((flag,index)=>recipeOptions.includes(flag)||
@@ -53,6 +55,7 @@ assert.ok(optionNames.length===new Set(optionNames).size&&flags.every((flag,inde
 if(verifyInvitationReference&&!useVault)throw new Error("Synthetic vault input is required to verify the exact account reference.");
 const scenario=scenarios[scenarioKey];
 const expected=expectedOverride?.slice("--expect-".length)??scenario.expected;
+assert.ok(!nexaStaffingLifecycle||nexaSecurityHandoff,"Staffing lifecycle requires the exact NEXA reader handoff.");
 if(nexaSecurityHandoff){
  assert.ok(scenarioKey==="staffing-reader"&&verifyStaffing&&staffingPhase==="baseline"&&!useVault&&
   origin==="https://demo.p6one.com"&&/^[a-f0-9]{40}$/.test(build),"NEXA reader handoff is confined to the exact public DEMO baseline.");
@@ -126,7 +129,8 @@ async function waitForActor(page,expected){
   const current=new URL(page.url());
   if(current.origin===origin&&current.pathname==="/profile"){
    const profile=await ownProfile(page,expected).catch(()=>null);
-   if(profile?.status===200&&profile.exactActor&&profile.founder===false&&profile.exactMembership&&profile.aal==="aal2")return;
+   if(profile?.status===200&&profile.exactActor&&profile.founder===false&&profile.exactMembership&&profile.aal==="aal2"&&
+      (!nexaSecurityHandoff||current.href===origin+nexaReaderSecurityPath))return;
    if(nexaSecurityHandoff&&profile?.status===200&&profile.exactActor&&profile.founder===false&&profile.exactMembership&&
       profile.aal==="aal1"&&current.href===origin+nexaReaderSecurityPath){
     if(previousStatus!=="SECURITY_HANDOFF")console.log("ADM20_NEXA_READER_SECURITY_HANDOFF",{aal:"aal1",path:nexaReaderSecurityPath});
@@ -140,6 +144,12 @@ async function waitForActor(page,expected){
     profile?.status===200&&profile.exactActor?"CHECK_MEMBERSHIP_OR_MFA":"WAITING_FOR_DEDICATED_ACCOUNT";
    if(status!==previousStatus)console.log("ADM20_SIGN_IN_PENDING",status);
    previousStatus=status;
+  }else if(nexaSecurityHandoff&&current.href===origin+"/login?next="+encodeURIComponent(nexaReaderSecurityPath)&&
+     await page.locator("#login-mfa").isVisible()){
+   if(previousStatus!=="MANUAL_MFA")console.log("ADM20_NEXA_READER_MANUAL_MFA",{path:current.pathname});
+   previousStatus="MANUAL_MFA";
+   await new Promise(resolve=>setTimeout(resolve,1500));
+   continue;
   }
   await new Promise(resolve=>setTimeout(resolve,1500));
  }
@@ -307,15 +317,27 @@ async function observeScopedPlanning(page,scenario){
  console.log("ADM20_PLANNING_REPRESENTATIONS",{scenario:scenarioKey,expected,project:planningProject,views,f5:true,alertCount,otherProjectDenied:true,foreignTenantDenied:true});
 }
 
-async function observeStaffing(page,scenario){
- const nexaProject="0678dde3-ffd2-4134-b06c-e4d64391151d";
+const nexaProject="0678dde3-ffd2-4134-b06c-e4d64391151d";
+const staffingFrom="2027-03-01",staffingTo="2027-03-05";
+const capacityPath=(organization,id)=>`/api/organizations/${organization}/projects/${id}/staffing?view=capacity-totals&from=${staffingFrom}&to=${staffingTo}`;
+
+async function readStaffingCapacity(page,path){
+ return page.evaluate(async path=>{
+  const response=await fetch(path,{cache:"no-store",redirect:"error",signal:AbortSignal.timeout(10000)});
+  const body=await response.json();
+  return {status:response.status,cache:response.headers.get("cache-control"),keys:Object.keys(body).sort(),
+   periodStart:body.periodStart,periodEnd:body.periodEnd,netHours:body.netHours,assignedHours:body.assignedHours,
+   undercoverageHours:body.undercoverageHours,error:body.error,scope:body.scope};
+ },path);
+}
+
+async function observeStaffing(page,scenario,phase=staffingPhase){
  const standard=scenarioKey==="staffing-writer";
  const nexaReader=scenarioKey==="staffing-reader";
- const scoped=nexaReader&&staffingPhase==="active";
+ const scoped=nexaReader&&phase==="active";
  const project=standard||nexaReader?nexaProject:tenants.orion.project;
  const {slug}=scenario.tenant;
- const from="2027-03-01",to="2027-03-05";
- const capacityPath=(organization,id)=>`/api/organizations/${organization}/projects/${id}/staffing?view=capacity-totals&from=${from}&to=${to}`;
+ const from=staffingFrom,to=staffingTo;
  const responseUrls=new Set([slug,scenario.tenant.id].map(organization=>origin+capacityPath(organization,project)));
  const pagePath=standard
   ? `/${slug}/projects/${project}/ressources?resource_summary=staffing&capacity_from=${from}&capacity_to=${to}`
@@ -330,13 +352,8 @@ async function observeStaffing(page,scenario){
   ]);
   console.log("ADM_STAFFING_CAPACITY_HTTP",{scenario:scenarioKey,reload,status:observed.status()});
   assert.equal(page.url(),origin+(scoped&&reload?tablePath:pagePath));
-  const {status,cache,keys,periodStart,periodEnd,netHours,assignedHours,undercoverageHours,error,scope}=await page.evaluate(async path=>{
-   const response=await fetch(path,{cache:"no-store",signal:AbortSignal.timeout(10000)});
-   const body=await response.json();
-   return {status:response.status,cache:response.headers.get("cache-control"),keys:Object.keys(body).sort(),
-    periodStart:body.periodStart,periodEnd:body.periodEnd,netHours:body.netHours,assignedHours:body.assignedHours,
-    undercoverageHours:body.undercoverageHours,error:body.error,scope:body.scope};
-  },capacityPath(slug,project));
+  const {status,cache,keys,periodStart,periodEnd,netHours,assignedHours,undercoverageHours,error,scope}=
+   await readStaffingCapacity(page,capacityPath(slug,project));
   assert.equal(observed.status(),status);
   assert.match(cache??"",/private.*no-store/);
   if(standard){
@@ -368,14 +385,14 @@ async function observeStaffing(page,scenario){
     return Array.isArray(body.allowedModules)?body.allowedModules.includes("resources"):null;
    },slug),false,"The limited view cannot depend on the tenant HR module.");
    if(!reload){
-    await page.getByRole("button",{name:"Tableau",exact:true}).click();
+    await page.getByRole("button",{name:/^(Tableau|Table)$/}).click();
     await page.waitForURL(origin+tablePath,{timeout:10000});
    }
    const table=page.getByRole("table",{name:/^Staffing du projet$|^Project staffing$/});
    await table.waitFor({timeout:15000});
    const rows=table.getByRole("row");
    assert.equal(await rows.count(),3);
-   for(const [measure,hours] of [["Charge affectée",8],["Besoin non couvert",8]]){
+   for(const [measure,hours] of [[/^(Charge affectée|Assigned workload)$/,8],[/^(Besoin non couvert|Unfilled demand)$/,8]]){
     const row=rows.filter({has:page.getByRole("cell",{name:measure,exact:true})});
     assert.equal(await row.getByRole("cell",{name:String(hours),exact:true}).count(),1);
    }
@@ -402,7 +419,27 @@ async function observeStaffing(page,scenario){
  if(governance)assert.ok(governance.status===200&&governance.people===0||
   [403,404].includes(governance.status)&&governance.people===null,"The external governance path must not expose named people.");
  await assertQaBuild(page,build);
- console.log("ADM_STAFFING_READ_ONLY",{build,scenario:scenarioKey,phase:staffingPhase,project,from,to,initial:captures[0],afterF5:captures[1],outside:outside.status,governance});
+ console.log("ADM_STAFFING_READ_ONLY",{build,scenario:scenarioKey,phase,project,from,to,initial:captures[0],afterF5:captures[1],outside:outside.status,governance});
+}
+
+async function observeNexaStaffingLifecycle(page,scenario,identity){
+ await page.context().route("**/*",route=>["GET","HEAD","OPTIONS"].includes(route.request().method())?route.continue():route.abort());
+ const verifySession=async()=>{
+  const proof=await ownProfile(page,identity);
+  assert.ok(proof.status===200&&proof.exactActor&&proof.founder===false&&proof.exactMembership&&proof.aal==="aal2",
+   "The same NEXA reader AAL2 session is required for every Staffing phase.");
+ };
+ await observeStaffing(page,scenario,"baseline");
+ await verifySession();
+ const read=()=>readStaffingCapacity(page,capacityPath(scenario.tenant.slug,nexaProject));
+ for(const [phase,expected] of [["active","allowed"],["revoked","denied"]]){
+  console.log("ADM_STAFFING_AWAITING_EXTERNAL_TRANSITION",{phase,project:nexaProject,timeoutSeconds:480});
+  await awaitNexaStaffingTransition(read,expected);
+  await verifySession();
+  await observeStaffing(page,scenario,phase);
+  await verifySession();
+ }
+ console.log("ADM_STAFFING_LIFECYCLE_READ_ONLY",{build,project:nexaProject,phases:["baseline","active","revoked"],aal:"aal2",browserWriteRequests:0});
 }
 
 async function observeAdministrativeAudit(page,scenario,target){
@@ -478,11 +515,14 @@ try{
   try{await submitNexaReaderPassword(page,nexaPassword);}finally{nexaPassword=null;}
  }else if(credential)await signInSynthetic(page,email,credential);
  else console.log("QA_READY_FOR_LOCAL_SIGN_IN",scenarioKey,email,origin+"/profile");
- await waitForActor(page,{tenant:scenario.tenant.id,role:scenario.role,email});
+ const identity={tenant:scenario.tenant.id,role:scenario.role,email};
+ await waitForActor(page,identity);
  console.log("ADM20_AUTHENTICATED_ACTOR",{scenario:scenarioKey,role:scenario.role,aal:"aal2"});
 
  if(verifyAdministrativeAudit){
   await observeAdministrativeAudit(page,scenario,credential.historyTarget.toLowerCase());
+ }else if(nexaStaffingLifecycle){
+  await observeNexaStaffingLifecycle(page,scenario,identity);
  }else if(verifyStaffing){
   await observeStaffing(page,scenario);
  }else if(verifyPlanning){
