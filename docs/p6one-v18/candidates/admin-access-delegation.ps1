@@ -1,4 +1,4 @@
-param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService,[switch]$ProjectResponsibilityProfiles,[switch]$NarrowerWindow,[switch]$LicencePermanentOffer,[switch]$ProjectGovernanceDelegation,[switch]$TenantSubmodule,[switch]$ProjectStaffingSubmodule,[switch]$ExactAuthority,[switch]$PublishedOrderDelegation,[switch]$DelegationPause,[switch]$ProjectRoleGovernanceAuthority,[switch]$ProjectRoleLinkedGovernanceExtension,[switch]$ProjectDirectorGovernance,[switch]$ProjectBusinessObjects)
+param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService,[switch]$ProjectResponsibilityProfiles,[switch]$NarrowerWindow,[switch]$LicencePermanentOffer,[switch]$ProjectGovernanceDelegation,[switch]$TenantSubmodule,[switch]$ProjectStaffingSubmodule,[switch]$ExactAuthority,[switch]$PublishedOrderDelegation,[switch]$DelegationPause,[switch]$ProjectRoleGovernanceAuthority,[switch]$ProjectRoleLinkedGovernanceExtension,[switch]$ProjectDirectorGovernance,[switch]$ProjectBusinessObjects,[switch]$LicenceCompanyProvenance)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -19,6 +19,7 @@ $ProjectApproval=$ProjectApproval -or $PlanningObjectOffers -or $PilotageSelfSer
 $AdditionalRoles=$AdditionalRoles -or $ProjectResponsibilityProfiles
 $ExternalPlanning=$ExternalPlanning -or $ProjectApproval -or $ScopedNavigation
 $PlanningReadContext=$PlanningReadContext -or $ExternalPlanning
+$LicencePermanentOffer=$LicencePermanentOffer -or $LicenceCompanyProvenance
 $LicenceFeatureBundle=$LicenceFeatureBundle -or $LicencePermanentOffer
 $LicenceCustomOffers=$LicenceCustomOffers -or $LicenceFeatureBundle
 $LicenceSyntheticCompany=$LicenceSyntheticCompany -or $LicenceCustomOffers
@@ -425,6 +426,24 @@ SET fixture.session = '30000000-0000-4000-8000-000000000057';
     if(!$sql.Contains($anchor)){throw 'Missing the permanent licence assignment baseline'}
     [IO.File]::WriteAllText($fixture,$sql.Replace($anchor,
       ('\ir admin-licence-manual-permanent-offer.test.pg.sql' + [char]10 + $anchor)),$utf)
+  }
+  if($LicenceCompanyProvenance){
+    $files=@('admin-licence-company-provenance.sql','admin-licence-company-provenance-rollback.sql',
+      'admin-licence-company-provenance.test.pg.sql')
+    foreach($file in $files){Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file);$sqlFiles+=$file}
+    $active=[IO.File]::ReadAllText((Join-Path $root 'admin-platform-company-support-provenance.sql'))
+    $guards=[regex]::Matches($active,'(?s)CREATE(?: OR REPLACE)? FUNCTION p6one_admin_organization_designation\.(?:synthetic_company_creator|governed_company)\(.*?\$fn\$;')
+    if($guards.Count -ne 2){throw 'Missing the active canonical company provenance guards'}
+    $guardFixture='admin-licence-company-provenance-guard.fixture.sql'
+    [IO.File]::WriteAllText((Join-Path $stage $guardFixture),
+      ('CREATE SCHEMA p6one_admin_organization_designation;' + [char]10 + ($guards.Value -join "`n")),$utf)
+    $sqlFiles+=$guardFixture
+    $fixture=Join-Path $stage 'admin-licence-manual-permanent-offer.test.pg.sql'
+    $sql=[IO.File]::ReadAllText($fixture)
+    $anchor='\ir admin-licence-manual-permanent-offer-rollback.sql'
+    if(!$sql.Contains($anchor)){throw 'Missing the reviewed manual offer rollback'}
+    [IO.File]::WriteAllText($fixture,$sql.Replace($anchor,
+      ('\ir admin-licence-company-provenance.test.pg.sql' + [char]10 + $anchor)),$utf)
   }
   if($PlatformAuditCoverage){
     $roleFixture=Join-Path $stage 'admin-additional-project-role-assignments.test.pg.sql'
