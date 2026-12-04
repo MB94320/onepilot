@@ -76,6 +76,20 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Verify the Coolify read credential scope without deploying
+        if: inputs.check_demo_runner == true || vars.P6ONE_DEMO_CHECK_ONLY == '1'
+        env:
+          P6ONE_COOLIFY_DEMO_UUID: ${{ vars.P6ONE_COOLIFY_DEMO_UUID }}
+          P6ONE_COOLIFY_DEMO_API: ${{ vars.P6ONE_COOLIFY_DEMO_API }}
+          P6ONE_COOLIFY_SCOPE_TOKEN: ${{ secrets.P6ONE_COOLIFY_DEMO_READ_TOKEN }}
+        run: node deploy/qa/check-coolify-demo-scope.mjs read
+      - name: Verify the Coolify deploy credential scope without deploying
+        if: inputs.check_demo_runner == true || vars.P6ONE_DEMO_CHECK_ONLY == '1'
+        env:
+          P6ONE_COOLIFY_DEMO_UUID: ${{ vars.P6ONE_COOLIFY_DEMO_UUID }}
+          P6ONE_COOLIFY_DEMO_API: ${{ vars.P6ONE_COOLIFY_DEMO_API }}
+          P6ONE_COOLIFY_SCOPE_TOKEN: ${{ secrets.P6ONE_COOLIFY_DEMO_DEPLOY_TOKEN }}
+        run: node deploy/qa/check-coolify-demo-scope.mjs deploy
       - name: Check private Coolify with the read-only identity
         if: inputs.check_demo_runner == true || vars.P6ONE_DEMO_CHECK_ONLY == '1'
         env:
