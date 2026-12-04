@@ -1,9 +1,17 @@
 [CmdletBinding()]
 param(
  [Parameter(Mandatory=$true)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Build,
- [switch]$Execute
+ [switch]$Execute,
+ [ValidateSet('before','active','revoked')][string]$PartialPhase,
+ [guid]$InvitationId
 )
 $ErrorActionPreference='Stop'
+$hasInvitation=$PSBoundParameters.ContainsKey('InvitationId')
+if(($Execute -and $PartialPhase) -or
+   ($hasInvitation -and ($InvitationId -eq [guid]::Empty -or $PartialPhase -notin @('active','revoked'))) -or
+   (-not $hasInvitation -and $PartialPhase -in @('active','revoked'))){
+ throw 'Préciser une phase de recette partielle et sa référence exacte après activation ou révocation.'
+}
 $ref='rstazhtzkfftspusooqc'
 $vault=Join-Path $env:LOCALAPPDATA "P6ONE/demo360-free-$ref"
 $actors=Get-Content -Raw -LiteralPath (Join-Path $vault 'actors.dpapi.json') | ConvertFrom-Json
@@ -35,6 +43,10 @@ try{
  if($Execute){
   $payload.recipient=Read-FixtureActor 'nexa-conseil' 'writer' 'actors-nexa-conseil-workflow-totp.dpapi.json'
   $flags+=@('--execute')
+ }elseif($PartialPhase){
+  $payload.recipient=Read-FixtureActor 'asteria-industries' 'writer' 'actors-asteria-industries-workflow-totp.dpapi.json'
+  $flags+=@("--verify-partial-$PartialPhase")
+  if($hasInvitation){$flags+=@($InvitationId.ToString())}
  }
  $payload | ConvertTo-Json -Compress -Depth 4 | node (Join-Path $PSScriptRoot 'verify-admin-adm04-qa-browser.mjs') $Build @flags
  if($LASTEXITCODE -ne 0){throw 'La recette ciblée ADM-04 est incomplète.'}
