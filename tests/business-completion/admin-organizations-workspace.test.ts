@@ -10,44 +10,24 @@ import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 const organization = {id: 'a1111111-1111-4111-8111-111111111111', name: 'Example organization', slug: 'example-org', type: 'company', created_at: '2026-11-14T12:34:56Z'};
 const read = (path: string) => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
 
-test('the platform register reads the supported organization fields within the requested lot', async () => {
-  const projectionCalls: string[] = [];
-  const ranges: number[][] = [];
+test('the platform register accepts the protected administrative projection within the requested lot', async () => {
+  const calls: unknown[] = [];
   const platform = resolveAdminContext({scope: 'platform', founder: true, actorId: 'synthetic-admin', tenant: null, membership: null, entitled: true, entitlements: []});
   const tenant = resolveAdminContext({scope: 'tenant', founder: true, actorId: 'synthetic-admin', tenant: {id: organization.id, name: organization.name, reference: organization.slug}, membership: null, entitled: true, entitlements: []});
   const db = {
-    async rpc(name: string) {
-      assert.equal(name, 'p6_admin_platform_organization_registry');
-      return {data: null, error: {code: 'PGRST202', message: 'Missing p6_admin_platform_organization_registry'}};
+    async rpc(name: string, args: unknown) {
+      calls.push([name,args]);
+      return {data: {scope:'platform',offset:50,limit:50,total:51,rows:[organization]}, error:null};
     },
-    from(table: string) {
-      assert.equal(table, 'organizations');
-      return {select(fields: string, options?: {count: string}) {
-        projectionCalls.push(fields);
-        if (!options) return {order: async () => ({data: [{id: organization.id, name: organization.name, slug: organization.slug}], error: null})};
-        assert.equal(options.count, 'exact');
-        return {order(key: string, ordering: {ascending: boolean}) {
-          assert.equal(key, 'id');
-          assert.equal(ordering.ascending, true);
-          return {async range(start: number, end: number) {
-            ranges.push([start, end]);
-            const columns = fields.split(',');
-            if (columns.some(key => !Object.hasOwn(organization, key))) return {data: null, error: {code: '42703'}, count: null};
-            const row = Object.fromEntries(Object.entries(organization).filter(([key]) => columns.includes(key)));
-            return {data: [row], error: null, count: 51};
-          }};
-        }};
-      }};
-    },
+    from() { throw new Error('Membership RLS must never supply the platform registry'); },
   } as unknown as Parameters<typeof readAdminModel>[0];
 
   await assert.rejects(readAdminModel(db, tenant, 'organizations'), /ROLE_DENIED/);
   assert.throws(() => requireAdminSection(tenant, 'organizations'), /ROLE_DENIED/);
-  assert.deepEqual(projectionCalls, []);
+  assert.deepEqual(calls, []);
   const model = await readAdminModel(db, platform, requireAdminSection(platform, 'organizations'), 1);
   assert.equal(model.unavailable, null);
-  assert.deepEqual(projectionCalls, ['id,name,slug', 'id,name,slug,type,created_at']);
-  assert.deepEqual(ranges, [[50, 99]]);
+  assert.deepEqual(calls, [['p6_admin_platform_organization_registry',{p_offset:50,p_field:null,p_query:null}]]);
   assert.equal(model.total, 51);
   assert.equal(model.limited, true);
   assert.deepEqual(model.rows, [{...organization, organization: organization.name}]);

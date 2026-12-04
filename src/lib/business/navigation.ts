@@ -1,5 +1,5 @@
 import {businessLabel} from './labels.ts';
-import {delegatedWbsRelativePath} from '../projects/planningWorkspaceNavigation.ts';
+import {delegatedPlanningRequest,delegatedWbsRelativePath} from '../projects/planningWorkspaceNavigation.ts';
 import {scopedWorkspaceRoutes} from './scopedWorkspaceRoutes.ts';
 /** Compact shell destinations. This registry never grants an entitlement or permission. */
 export const BusinessNavigationRegistry=[
@@ -58,6 +58,33 @@ export function navigationModules(allowedModules:readonly string[],project:Scope
 
 export function businessNavigationRouteVisible(path:string,module:string,allowedModules:readonly string[],canAccessPilotageRegistry=false) {
  return path===PILOTAGE_ACCESS_REGISTRY_PATH ? canAccessPilotageRegistry : allowedModules.includes(module);
+}
+
+/** Use the same exact project projection for badges and recent navigation. */
+export function scopedPlanningNavigation(path:string,search:Pick<URLSearchParams,"getAll">,project:ScopedProjectNavigation|null){
+ if(path!==scopedWorkspaceRoutes.planning.path)return {kind:"standard"} as const;
+ const field=(key:string)=>{
+  const values=search.getAll(key);
+  return values.length>1?values:values[0];
+ };
+ const access=field("access");
+ if(access===undefined)return {kind:"standard"} as const;
+ const request=delegatedPlanningRequest({access,view:field("view"),projectId:field("projectId")});
+ if(request.kind!=="delegated")return {kind:"denied"} as const;
+ const item=project?.destinations.find(item=>item.project_id.toLowerCase()===request.projectId);
+ if(!item)return {kind:"denied"} as const;
+ return {kind:"scoped",badgeHref:delegatedWbsRelativePath(request.projectId),
+  href:path+"?"+new URLSearchParams({access:"wbs",view:request.view,projectId:request.projectId}),
+  label:[item.code,item.name].filter(Boolean).join(" · "),view:request.view} as const;
+}
+
+export function recentBusinessRoute(path:string,search:Pick<URLSearchParams,"getAll">,allowedModules:readonly string[],canAccessPilotageRegistry:boolean,project:ScopedProjectNavigation|null){
+ const entry=navigationEntryForPath(path);
+ if(!entry||entry.key==="home")return null;
+ const scoped=scopedPlanningNavigation(path,search,project);
+ if(scoped.kind==="scoped")return {entry,href:scoped.href,scoped};
+ if(scoped.kind==="denied"||!businessNavigationRouteVisible(path,entry.module,navigationModules(allowedModules,project),canAccessPilotageRegistry))return null;
+ return {entry,href:path,scoped:null};
 }
 
 export function visibleBusinessNavigation(allowedModules:readonly string[],canAccessPilotageRegistry=false,project:ScopedProjectNavigation|null=null) {

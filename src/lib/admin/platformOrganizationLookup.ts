@@ -20,11 +20,6 @@ export function parsePlatformOrganizationLookup(raw:unknown,rawField:unknown):Pl
  return {state:"search",field,value:field==="reference"?value.toLowerCase():value};
 }
 
-/** Escapes PostgreSQL regular expression operators before an imatch filter. */
-export function literalOrganizationSearchPattern(value:string){
- return value.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
-}
-
 export function parsePlatformOrganizationRegistryPage(value: unknown,offset: number,lookup: PlatformOrganizationLookup) {
  if(!value||typeof value!=="object")return null;
  const data=value as Record<string,unknown>;

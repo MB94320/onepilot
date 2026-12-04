@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {existsSync,readFileSync} from "node:fs";
-import {businessNavigationRouteVisible,delegatedAuditDestination,navigationModules,readScopedProjectNavigation,scopedBusinessDestinations,
+import {businessNavigationRouteVisible,delegatedAuditDestination,navigationModules,readScopedProjectNavigation,recentBusinessRoute,scopedBusinessDestinations,scopedPlanningNavigation,
  visibleBusinessNavigation} from "../../src/lib/business/navigation.ts";
 
 const tenant="10000000-0000-4000-8000-000000000001";
@@ -50,6 +50,32 @@ test("the WBS URL mounts the exact project guard before the ordinary Projects mo
  assert.match(delegated,/resolveProjectRecordSelection\(tasks,readProjectRecordSelection\(query\)\)/);
  assert.doesNotMatch(delegated,/\bon(?:Edit|Archive|Restore)(?:Task)?=/);
  assert.match(readFileSync("src/lib/server/projects/delegatedPlanning.ts","utf8"),/has\(ROLE_SIMULATION_COOKIE\)\)return \{status:"denied"\}/);
+});
+
+test("scoped planning badges and history share the current exact project authorization",()=>{
+ const path="/projects/gantt";
+ const read=readScopedProjectNavigation(candidate,tenant);
+ const url=(view:string)=>new URLSearchParams({access:"wbs",view,projectId:project,q:"confidential",recordId:"not-an-authority"});
+ for(const view of ["wbs","gantt","critical"]){
+  const search=url(view);
+  const selected=scopedPlanningNavigation(path,search,read);
+  assert.equal(selected.kind,"scoped");
+  if(selected.kind==="scoped")assert.equal(selected.badgeHref,`${path}?access=wbs&view=wbs&projectId=${project}`);
+  assert.equal(recentBusinessRoute(path,search,[],false,read)?.href,`${path}?access=wbs&view=${view}&projectId=${project}`);
+  assert.equal(recentBusinessRoute(path,search,["projects"],false,null),null);
+  assert.equal(recentBusinessRoute(path,search,[],false,read&&{...read,destinations:[]}),null);
+ }
+ for(const key of ["access","view","projectId"]){
+  const search=url("gantt");
+  search.append(key,search.get(key)!);
+  assert.equal(recentBusinessRoute(path,search,["projects"],false,read),null);
+ }
+ const other=url("gantt");
+ other.set("projectId","30000000-0000-4000-8000-000000000001");
+ assert.equal(recentBusinessRoute(path,other,[],false,read),null);
+ assert.equal(recentBusinessRoute(path,url("alerts"),["projects"],false,read),null);
+ assert.equal(recentBusinessRoute("/projects/workflow",url("gantt"),["projects"],false,read),null);
+ assert.equal(recentBusinessRoute(path,new URLSearchParams({q:"confidential"}),["projects"],false,null)?.href,path);
 });
 
 test("Audit and Access & sharing have exact links and never imply parent navigation",()=>{

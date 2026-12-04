@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createClient } from "@supabase/supabase-js";
 import { resolveAdminContext } from "../../src/lib/admin/adminContext.ts";
-import { literalOrganizationSearchPattern,parsePlatformOrganizationLookup } from "../../src/lib/admin/platformOrganizationLookup.ts";
+import { parsePlatformOrganizationLookup } from "../../src/lib/admin/platformOrganizationLookup.ts";
 import { adminOrganizationPaginationSearch } from "../../src/components/admin/adminOrganizationsWorkspace.ts";
 import { adminServerPageHref } from "../../src/lib/admin/adminUsersWorkspace.ts";
 import { readAdminModel } from "../../src/lib/server/admin/readModelCore.ts";
@@ -14,53 +14,45 @@ const tenant=resolveAdminContext({scope:"tenant",actorId:"fixture-founder",found
  tenant:{id:record.id,name:record.name,reference:record.slug},membership:null,entitled:true,entitlements:[]});
 const recordPath="/platform/admin/organizations";
 
-function fixture(response:unknown=[record], range="50-50/51",status=206){
- const requests:URL[]=[];
+function fixture(response:unknown={scope:"platform",offset:50,limit:50,total:51,rows:[record]},status=200){
+ const requests:Array<{url:URL;body:unknown;method:string|undefined}>=[];
  const database=createClient("https://platform-fixture.example.invalid","public-fixture-key",{
   auth:{autoRefreshToken:false,persistSession:false,detectSessionInUrl:false},
-  global:{fetch:async(input)=>{
+  global:{fetch:async(input,init)=>{
    const url=new URL(input instanceof Request?input.url:input.toString());
-   if(url.pathname.endsWith("/rpc/p6_admin_platform_organization_registry"))return Response.json({
-    code:"PGRST202",message:"Missing p6_admin_platform_organization_registry",
-   },{status:404});
-   requests.push(url);
-   return Response.json(response,{status,headers:{"Content-Range":range}});
+   const body=typeof init?.body==="string"?JSON.parse(init.body):null;
+   requests.push({url,body,method:init?.method});
+   if(!url.pathname.endsWith("/rpc/p6_admin_platform_organization_registry"))
+    throw new Error("Company registries must never fall back to membership RLS");
+   return Response.json(response,{status});
   }},
  }) as unknown as Parameters<typeof readAdminModel>[0];
  return {database,requests};
 }
 
-test("search criteria are canonical, reject duplicate parameters and escape matching syntax",()=>{
+test("search criteria are canonical and reject duplicate parameters",()=>{
  assert.deepEqual(parsePlatformOrganizationLookup(undefined,undefined),{state:"none"});
  assert.deepEqual(parsePlatformOrganizationLookup("  ","name"),{state:"none"});
  assert.deepEqual(parsePlatformOrganizationLookup(record.id.toUpperCase(),"reference"),{state:"search",field:"reference",value:record.id});
  for(const [text,field] of [
   [["one","two"],"name"],["Nexa",["name","slug"]],["Nexa","billing"],["nexa","reference"],["x\n","name"],["x".repeat(121),"name"],
  ])assert.deepEqual(parsePlatformOrganizationLookup(text,field),{state:"invalid"});
- const escaped=literalOrganizationSearchPattern("Nexa (100%)+_*");
- assert.equal(escaped,String.raw`Nexa \(100%\)\+_\*`);
- assert.match("Synthetic Nexa (100%)+_* work",new RegExp(escaped,"i"));
- assert.doesNotMatch("Nexa 100% workaround",new RegExp(escaped,"i"));
 });
 
-test("the actual SDK filters the authorized server register before counting and paginating",async()=>{
+test("the actual SDK sends a literal filter to the administrative RPC before counting and paginating",async()=>{
  const {database,requests}=fixture();
  const read=await readAdminModel(database,platform,"organizations",1,parsePlatformOrganizationLookup(record.name,"name"));
  assert.equal(requests.length,1);
- const [url]=requests;
- assert.equal(url.pathname,"/rest/v1/organizations");
- assert.equal(url.searchParams.get("select"),"id,name,slug,type,created_at");
- assert.equal(url.searchParams.get("name"),"imatch."+literalOrganizationSearchPattern(record.name));
- assert.equal(url.searchParams.get("order"),"id.asc");
- assert.equal(url.searchParams.get("offset"),"50");
- assert.equal(url.searchParams.get("limit"),"50");
+ assert.equal(requests[0].url.pathname,"/rest/v1/rpc/p6_admin_platform_organization_registry");
+ assert.equal(requests[0].method,"POST");
+ assert.deepEqual(requests[0].body,{p_offset:50,p_field:"name",p_query:record.name});
  assert.deepEqual(read.rows,[{...record,organization:record.name}]);
  assert.equal(read.total,51);
  assert.equal(read.limited,true);
 });
 
 test("exact UUID and slug use distinct filters, and tenant or invalid criteria never reach the register",async()=>{
- const {database,requests}=fixture([record],"0-0/1",200);
+ const {database,requests}=fixture({scope:"platform",offset:0,limit:50,total:1,rows:[record]});
  const exact=parsePlatformOrganizationLookup(record.id,"reference");
  await assert.rejects(readAdminModel(database,tenant,"organizations",0,exact),/ROLE_DENIED/);
  assert.equal(requests.length,0);
@@ -69,20 +61,22 @@ test("exact UUID and slug use distinct filters, and tenant or invalid criteria n
  assert.equal(requests.length,0);
  const exactResult=await readAdminModel(database,platform,"organizations",0,exact);
  assert.equal(exactResult.total,1);
- assert.equal(requests[0].searchParams.get("id"),`eq.${record.id}`);
+ assert.deepEqual(requests[0].body,{p_offset:0,p_field:"reference",p_query:record.id});
  await readAdminModel(database,platform,"organizations",0,parsePlatformOrganizationLookup("nexa-","slug"));
- assert.equal(requests[1].searchParams.get("slug"),"imatch.nexa-");
+ assert.deepEqual(requests[1].body,{p_offset:0,p_field:"slug",p_query:"nexa-"});
 });
 
-test("failed search remains distinguishable from a successful empty result without a page fallback",async()=>{
- const first=fixture({message:"fixture failure"},"*",500);
- const search=parsePlatformOrganizationLookup("zzz","name");
- const blocked=await readAdminModel(first.database,platform,"organizations",0,search);
- assert.ok(blocked.unavailable);
- assert.deepEqual(blocked.rows,[]);
- assert.equal(first.requests.length,1);
- const second=fixture([],"*/0",200);
- const empty=await readAdminModel(second.database,platform,"organizations",0,search);
+test("a missing administrative RPC is unavailable for both the list and exact lookup",async()=>{
+ const first=fixture({code:"PGRST202",message:"Missing p6_admin_platform_organization_registry"},404);
+ for(const lookup of [undefined,parsePlatformOrganizationLookup(record.id,"reference")]){
+  const blocked=await readAdminModel(first.database,platform,"organizations",0,lookup);
+  assert.ok(blocked.unavailable);
+  assert.deepEqual(blocked.rows,[]);
+ }
+ assert.equal(first.requests.length,2);
+ assert.ok(first.requests.every(request=>request.url.pathname.endsWith("/rpc/p6_admin_platform_organization_registry")));
+ const second=fixture({scope:"platform",offset:0,limit:50,total:0,rows:[]});
+ const empty=await readAdminModel(second.database,platform,"organizations",0,parsePlatformOrganizationLookup("zzz","name"));
  assert.equal(empty.unavailable,null);
  assert.equal(empty.total,0);
  assert.deepEqual(empty.rows,[]);
@@ -106,7 +100,7 @@ test("server filters survive F5, exact drawer selection, and switching result pa
 
 test("an incompatible exact-reference receipt is treated as an unavailable source",async()=>{
  const foreign={...record,id:"b1111111-1111-4111-8111-111111111111"};
- const {database,requests}=fixture([foreign],"0-0/1",200);
+ const {database,requests}=fixture({scope:"platform",offset:0,limit:50,total:1,rows:[foreign]});
  const result=await readAdminModel(database,platform,"organizations",0,parsePlatformOrganizationLookup(record.id,"reference"));
  assert.equal(requests.length,1);
  assert.ok(result.unavailable);
@@ -114,7 +108,7 @@ test("an incompatible exact-reference receipt is treated as an unavailable sourc
  assert.equal(result.total,0);
 });
 
-test("the administrative registry calls the new RPC before legacy membership RLS, transmitting literal exact filters",async()=>{
+test("the administrative registry uses only its administrative RPC, transmitting literal exact filters",async()=>{
  const calls:unknown[]=[];
  const database={
   rpc:async(name:string,args:unknown)=>{

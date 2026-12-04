@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/AuthContext";
-import { businessNavigationRouteVisible, navigationEntryForPath, navigationModules } from "@/lib/business/navigation";
+import { recentBusinessRoute } from "@/lib/business/navigation";
 import { getShellCopy, getShellModuleLabel, getShellRecentRouteLabel, useShellLanguage } from "@/lib/p6-ui/shellCopy";
 import { useP6Tenant } from "./P6TenantContext";
 
@@ -19,28 +19,25 @@ function useHistoryKey() {
 }
 /** Actual visits only, isolated by user and tenant. No business payload or session token. */
 export function P6NavigationHistory() {
-  const path = usePathname(); const key = useHistoryKey(); const tenant = useP6Tenant();
+  const path = usePathname(); const search = useSearchParams(); const key = useHistoryKey(); const tenant = useP6Tenant();
+  const base = tenant.active ? [tenant.active.slug||tenant.active.id,tenant.active.id].map(item=>`/${encodeURIComponent(item)}`).find(prefix=>path.startsWith(`${prefix}/`)) : null;
+  const route=base ? recentBusinessRoute(path.slice(base.length),search,tenant.allowedModules,tenant.canAccessPilotageRegistry,tenant.scopedProjectNavigation) : null;
+  const href=base&&route ? base+route.href : null;
   useEffect(() => {
-    if (!key || !tenant.active) return;
-    const prefix = `/${encodeURIComponent(tenant.active.slug || tenant.active.id)}`;
-    const idPrefix = `/${tenant.active.id}`;
-    const base = path.startsWith(`${prefix}/`) ? prefix : path.startsWith(`${idPrefix}/`) ? idPrefix : null;
-    if (!base) return;
-    const relative = path.slice(base.length);
-    const entry = navigationEntryForPath(relative);
-    if (!entry || entry.key === "home" || !businessNavigationRouteVisible(relative,entry.module,navigationModules(tenant.allowedModules,tenant.scopedProjectNavigation),tenant.canAccessPilotageRegistry)) return;
-    const visit = { href: path, visitedAt: new Date().toISOString() };
+    if (!key || !href) return;
+    const visit = { href, visitedAt: new Date().toISOString() };
     try {
-      const history = visits(read(key)).filter(item => item.href !== path).map(({href,visitedAt})=>({href,visitedAt}));
+      const history = visits(read(key)).filter(item => item.href !== href).map(({href,visitedAt})=>({href,visitedAt}));
       localStorage.setItem(key, JSON.stringify([visit, ...history].slice(0, 12)));
       window.dispatchEvent(new Event(changeEvent));
     } catch { /* History is optional, never a prerequisite to navigation. */ }
-  }, [key, path, tenant.active, tenant.allowedModules, tenant.canAccessPilotageRegistry, tenant.scopedProjectNavigation]);
+  }, [key,href]);
   return null;
 }
 export function useP6RecentVisits() {
   const key = useHistoryKey(); const tenant = useP6Tenant();
-  const copy = getShellCopy(useShellLanguage());
+  const language = useShellLanguage();
+  const copy = getShellCopy(language);
   const subscribe = useCallback((notify: () => void) => { window.addEventListener(changeEvent, notify); window.addEventListener("storage", notify); return () => { window.removeEventListener(changeEvent, notify); window.removeEventListener("storage", notify); }; }, []);
   const snapshot = useCallback(() => key ? read(key) : "[]", [key]);
   const raw = useSyncExternalStore(subscribe, snapshot, () => "[]");
@@ -48,10 +45,16 @@ export function useP6RecentVisits() {
   return visits(raw).flatMap(item => {
     const base = bases.find(prefix => item.href.startsWith(prefix));
     if (!base) return [];
-    const path = item.href.slice(base.length - 1);
-    const entry = navigationEntryForPath(path);
-    if (!entry || entry.key === "home" || !businessNavigationRouteVisible(path,entry.module,navigationModules(tenant.allowedModules,tenant.scopedProjectNavigation),tenant.canAccessPilotageRegistry)) return [];
+    const relative = item.href.slice(base.length - 1);
+    const queryIndex=relative.indexOf("?");
+    const path=queryIndex<0?relative:relative.slice(0,queryIndex);
+    const search=new URLSearchParams(queryIndex<0?"":relative.slice(queryIndex+1));
+    const route=recentBusinessRoute(path,search,tenant.allowedModules,tenant.canAccessPilotageRegistry,tenant.scopedProjectNavigation);
+    if(!route)return [];
+    const {entry,scoped}=route;
     const moduleLabel = getShellModuleLabel(copy, entry.module, entry.label);
-    return [{href:item.href,visitedAt:item.visitedAt,moduleLabel,label:getShellRecentRouteLabel(copy,path,moduleLabel)}];
+    const view=scoped?.view==="critical"?(language==="EN"?"Critical path":"Chemin critique"):scoped?.view==="gantt"?"Gantt":"WBS";
+    return [{href:base.slice(0,-1)+route.href,visitedAt:item.visitedAt,moduleLabel,
+      label:scoped?`${view} · ${scoped.label}`:getShellRecentRouteLabel(copy,path,moduleLabel)}];
   });
 }

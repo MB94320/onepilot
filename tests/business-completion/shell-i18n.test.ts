@@ -133,10 +133,10 @@ test("shell consumers keep their existing authorization and routing guards", () 
     assert.match(text, /useShellLanguage/);
     assert.match(text, /getShellCopy/);
   }
-  assert.match(sidebar, /visibleBusinessNavigation\(context\.allowedModules,!simulation\?\.active&&context\.canAccessPilotageRegistry\)/);
+  assert.match(sidebar, /visibleBusinessNavigation\(context\.allowedModules,!simulation\?\.active&&context\.canAccessPilotageRegistry,simulation\?\.active\?null:context\.scopedProjectNavigation\)/);
   assert.match(sidebar, /adminNavigationTarget\(\{reference:orgId,canAdmin:context\.canAdmin,founder:context\.isFounder,[^\n]+inSimulation:simulation\?\.active\}/);
   assert.match(sidebar, /navigationSectionsForPersona/);
-  assert.match(topbar, /tenantContext\.allowedModules\.includes/);
+  assert.match(topbar, /navigationModules\(tenantContext\.allowedModules,scoped\)/);
   assert.match(topbar, /adminNavigationTarget\(\{ reference: orgId, canAdmin: tenantContext\.canAdmin, founder: tenantContext\.isFounder, inSimulation: props\.inRoleSimulation,/);
   assert.equal(topbar.match(/getShellRouteLabel\(shellCopy, chapter\.href,/g)?.length, 2);
   assert.match(localNavigation, /ctx\.allowedModules\.includes/);
@@ -214,8 +214,8 @@ test("actual visit destinations use current-locale labels without retaining reco
  assert.equal(getShellRecentRouteLabel(en,"/documents/bibliotheque","Documents"),"Library & PDF");
  assert.equal(getShellRecentRouteLabel(en,"/projects/unknown","Projects"),"Portfolio");
  const history=source("src/components/p6/P6NavigationHistory.tsx");
- assert.match(history,/getShellCopy\(useShellLanguage\(\)\)/);
- assert.match(history,/const visit = \{ href: path, visitedAt:/);
- assert.match(history,/allowedModules\.includes\(entry\.module\)/);
+ assert.match(history,/const language = useShellLanguage\(\);\s+const copy = getShellCopy\(language\)/);
+ assert.match(history,/const visit = \{ href, visitedAt:/);
+ assert.match(history,/recentBusinessRoute\(path,search,tenant\.allowedModules/);
  assert.doesNotMatch(history,/querySelector|item\.label/);
 });

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import ts from 'typescript';
-import {businessNavigationRouteVisible, PILOTAGE_ACCESS_REGISTRY_PATH, visibleBusinessNavigation} from '../../src/lib/business/navigation.ts';
+import {businessNavigationRouteVisible, PILOTAGE_ACCESS_REGISTRY_PATH, recentBusinessRoute, visibleBusinessNavigation} from '../../src/lib/business/navigation.ts';
 import {getPlatformAccessCopy,platformAccessExpiry,platformAccessState} from '../../src/components/access/platformAccessEditorCopy.ts';
 
 import * as accessRegistry from '../../src/lib/pilotage/accessRegistryRead.ts';
@@ -138,8 +138,11 @@ test('delegated navigation is also discoverable in Home and removed from recent 
   const home=readFileSync('src/components/p6/P6HomeWorkspace.tsx','utf8');
   const history=readFileSync('src/components/p6/P6NavigationHistory.tsx','utf8');
   assert.match(home,/visibleBusinessNavigation\(tenant\.allowedModules,tenant\.canAccessPilotageRegistry,/);
-  assert.match(history,/businessNavigationRouteVisible\(relative,entry\.module,navigationModules\(tenant\.allowedModules,tenant\.scopedProjectNavigation\),tenant\.canAccessPilotageRegistry\)/);
-  assert.match(history,/businessNavigationRouteVisible\(path,entry\.module,navigationModules\(tenant\.allowedModules,tenant\.scopedProjectNavigation\),tenant\.canAccessPilotageRegistry\)/);
+  assert.match(history,/recentBusinessRoute\(path\.slice\(base\.length\),search,tenant\.allowedModules,tenant\.canAccessPilotageRegistry,tenant\.scopedProjectNavigation\)/);
+  assert.match(history,/recentBusinessRoute\(path,search,tenant\.allowedModules,tenant\.canAccessPilotageRegistry,tenant\.scopedProjectNavigation\)/);
+  const search=new URLSearchParams({q:'not retained'});
+  assert.equal(recentBusinessRoute(PILOTAGE_ACCESS_REGISTRY_PATH,search,[],true,null)?.href,PILOTAGE_ACCESS_REGISTRY_PATH);
+  assert.equal(recentBusinessRoute(PILOTAGE_ACCESS_REGISTRY_PATH,search,['pilotage'],false,null),null);
 });
 test('DEMO access registry never presents a direct RLS count as authoritative coverage',()=>{
   const model=readFileSync('src/lib/server/authorization/readPilotageAccessRegistry.ts','utf8');

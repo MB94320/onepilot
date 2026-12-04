@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { createClient } from "../../supabase/server";
 import type { AdminContext, AdminSection } from "../../admin/adminContext";
-import { literalOrganizationSearchPattern,parsePlatformOrganizationRegistryPage,type PlatformOrganizationLookup } from "../../admin/platformOrganizationLookup.ts";
+import { parsePlatformOrganizationRegistryPage,type PlatformOrganizationLookup } from "../../admin/platformOrganizationLookup.ts";
 import { parseAdminPlatformFeatureCatalogue,type AdminPlatformFeature } from "../../admin/adminPlatformFeatureCatalogue.ts";
 import { parseAdminPlatformAuditPage } from "../../admin/adminPlatformAudit.ts";
 import { adminInvitationOpenWindow } from "../../admin/adminInvitationGovernance.ts";
@@ -24,7 +24,6 @@ export type AdminProductOptions = {
 type ReadDb = Awaited<ReturnType<typeof createClient>>;
 type Source = {table:string;select:string;tenantColumn?:string};
 const sources: Partial<Record<AdminSection,Source>> = {
- organizations:{table:"organizations",select:"id,name,slug,type,created_at",tenantColumn:"id"},
  identities:{table:"hr_employees",select:"id,organization_id,user_id,employee_number,first_name,last_name,professional_email,employment_status,is_active"},
  invitations:{table:"admin_user_invitations",select:"id,organization_id,email,first_name,last_name,intended_role,module_keys,status,created_at,invited_user_id,sent_at,accepted_at,revoked_at,expires_at"},
  subscriptions:{table:"platform_subscriptions",select:"id,organization_id,plan_version_id,billing_cycle,status,starts_at,renews_at,ends_at,cancel_at_period_end,is_current,platform_plan_versions(version,currency,price_monthly,price_annual,included_seats,trial_days,benefits,entitlements,quotas,platform_plans(name,code))"},
@@ -68,30 +67,12 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
   const receipt=await db.rpc("p6_admin_platform_organization_registry" as never,{
    p_offset:offset,p_field:filter?.field??null,p_query:filter?.value??null,
   } as never);
-  if(!receipt.error){
-   const projection=parsePlatformOrganizationRegistryPage(receipt.data,offset,lookup);
-   if(!projection)return unavailable;
-   const rows:AdminRow[]=projection.rows;
-   return {...base,rows,total:projection.total,limited:projection.total>pageSize};
-  }
-  // Existing versions and the SQL rollback can still read via the original membership RLS.
-  if(receipt.error.code!=="PGRST202"||!receipt.error.message.includes("p6_admin_platform_organization_registry"))return unavailable;
- }
- if(section==="organizations"&&organizationLookup&&organizationLookup.state!=="none"){
-  if(organizationLookup.state==="invalid")return {...base,rows:[] as AdminRow[]};
-  const start=page*pageSize,end=start+pageSize-1;
-  const unavailable={...base,rows:[] as AdminRow[],unavailable:"La recherche du registre des entreprises est indisponible."};
-  if(!Number.isSafeInteger(start)||start<0||!Number.isSafeInteger(end))return unavailable;
-  const source=db.from("organizations").select("id,name,slug,type,created_at",{count:"exact"});
-  const exact=organizationLookup.field==="reference";
-  const query=exact?source.eq("id",organizationLookup.value):
-   source.filter(organizationLookup.field,"imatch",literalOrganizationSearchPattern(organizationLookup.value));
-  const result=await query.order("id",{ascending:true}).range(start,end);
-  if(result.error||result.count===null||!Number.isSafeInteger(result.count)||result.count<0||
-   !Array.isArray(result.data)||result.data.length>Math.min(pageSize,Math.max(0,result.count-start))||
-   (exact&&(result.count>1||result.data.some(row=>row.id!==organizationLookup.value))))return unavailable;
-  const rows:AdminRow[]=result.data.map(row=>({...row,organization:row.name}));
-  return {...base,rows,total:result.count,limited:result.count>pageSize};
+  // Only the administrative RPC can include governed organizations without a business membership.
+  if(receipt.error)return unavailable;
+  const projection=parsePlatformOrganizationRegistryPage(receipt.data,offset,lookup);
+  if(!projection)return unavailable;
+  const rows:AdminRow[]=projection.rows;
+  return {...base,rows,total:projection.total,limited:projection.total>pageSize};
  }
  const commercial=async()=>{
   const result=await db.rpc("p6_subscription_foundation" as never,{p_scope:context.scope,p_tenant:context.activeTenantId} as never);
@@ -261,7 +242,7 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
    const plan=(row.platform_plans ?? version?.platform_plans) as {name?:string;code?:string;featured?:boolean;quote_only?:boolean}|undefined;
    const {platform_plan_versions:unusedVersion,platform_plans:unusedPlan,...projected}=row;void unusedVersion;void unusedPlan;
    const invitationWindow=source.table==="admin_user_invitations"?adminInvitationOpenWindow(row,observedAt):null;
-   return {...projected,id:String(row.id ?? row.user_id ?? row.organization_id),organization:names.get(String(row.organization_id ?? (source.table === "organizations" ? row.id : ""))) ?? context.tenantName ?? "Non disponible",...(plan ? {plan_name:plan.name,plan_code:plan.code,recommended:plan.featured,quote_only:plan.quote_only} : {}),...(version ? {plan_version:version.version,currency:version.currency,price_monthly:version.price_monthly,price_annual:version.price_annual,included_seats:version.included_seats,trial_days:version.trial_days,benefits:version.benefits,entitlements:version.entitlements,quotas:version.quotas} : {}),...(source.table === "admin_user_invitations" ? {invitation_window:invitationWindow,delivery_state:row.revoked_at ? "CANCELLED" : row.sent_at ? "SENT" : invitationWindow==="open" ? "READY_TO_SEND" : "UNAVAILABLE"} : {})};
+   return {...projected,id:String(row.id ?? row.user_id ?? row.organization_id),organization:names.get(String(row.organization_id ?? "")) ?? context.tenantName ?? "Non disponible",...(plan ? {plan_name:plan.name,plan_code:plan.code,recommended:plan.featured,quote_only:plan.quote_only} : {}),...(version ? {plan_version:version.version,currency:version.currency,price_monthly:version.price_monthly,price_annual:version.price_annual,included_seats:version.included_seats,trial_days:version.trial_days,benefits:version.benefits,entitlements:version.entitlements,quotas:version.quotas} : {}),...(source.table === "admin_user_invitations" ? {invitation_window:invitationWindow,delivery_state:row.revoked_at ? "CANCELLED" : row.sent_at ? "SENT" : invitationWindow==="open" ? "READY_TO_SEND" : "UNAVAILABLE"} : {})};
   });
   assertTenantProjection(context,rows);
   if(source.table === "canonical_audit_events")rows=await resolveAuditActors(rows);
