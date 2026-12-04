@@ -18,6 +18,7 @@ import {
   manualLicenceLifecycleIds,
   manualLicenceModulePreview,
   missingSubscriptionCapacity,
+  readCurrentManualLicencePages,
   validManualLicence,
 } from "../../src/lib/subscription/manualDemoLicence.ts";
 
@@ -205,4 +206,35 @@ test("custom licence options, request and receipt agree on the exact tenant, mod
   assert.equal(customManualLicenceReceipt({ ...receipt, seats_limit: 3 }, draft), false);
   assert.equal(customManualLicenceReceipt({ ...receipt, kind: "pilot" }, draft), false);
   assert.equal(customManualLicenceReceipt({ ...receipt, ends_at: "2026-12-11T00:00:00Z" }, draft), false);
+});
+
+test("licence operations cover all current contracts beyond the PostgREST page size", async () => {
+  const contracts = Array.from({ length: 1_201 }, (_, index) => ({
+    id: `licence-${index}`, organization_id: `tenant-${index}`, is_current: true,
+  }));
+  const offsets: number[] = [];
+  assert.deepEqual(await readCurrentManualLicencePages((offset, limit) => {
+    offsets.push(offset);
+    return Promise.resolve({ data: contracts.slice(offset, offset + limit), count: contracts.length, error: null });
+  }), contracts);
+  assert.deepEqual(offsets, [0, 500, 1000]);
+  assert.deepEqual(await readCurrentManualLicencePages(async () => ({ data: [], count: 0, error: null })), []);
+
+  await assert.rejects(readCurrentManualLicencePages(async (offset, limit) => ({
+    data: contracts.slice(offset, offset + limit), count: contracts.length + Number(offset > 0), error: null,
+  })), /CURRENT_LICENCE_COVERAGE_UNAVAILABLE/);
+  await assert.rejects(readCurrentManualLicencePages(async (offset, limit) => ({
+    data: contracts.slice(offset, offset + limit - 1), count: contracts.length, error: null,
+  })), /CURRENT_LICENCE_COVERAGE_UNAVAILABLE/);
+  await assert.rejects(readCurrentManualLicencePages(async (offset, limit) => ({
+    data: contracts.slice(offset, offset + limit).map((row, index) =>
+      offset > 0 && index === 0 ? { ...row, organization_id: contracts[0].organization_id } : row),
+    count: contracts.length, error: null,
+  })), /CURRENT_LICENCE_COVERAGE_UNAVAILABLE/);
+  await assert.rejects(readCurrentManualLicencePages(async () => ({
+    data: [{ ...contracts[0], is_current: false }], count: 1, error: null,
+  })), /CURRENT_LICENCE_COVERAGE_UNAVAILABLE/);
+
+  const workspace = readFileSync("src/components/admin/AdminSaasControlPlane.tsx", "utf8");
+  assert.match(workspace, /readCurrentManualLicencePages<Subscription>[\s\S]*?\.eq\("is_current", true\)[\s\S]*?\.order\("organization_id"\)[\s\S]*?\.range\(offset, offset\+limit-1\)/);
 });

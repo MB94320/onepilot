@@ -306,6 +306,23 @@ test("le droit d’export documentaire du module conserve le refus explicite sur
   assert.equal(audits.at(-1)?.submodule, "confidentiel");
 });
 
+test("les droits de deux adhésions actives restent séparés au niveau du sous-module", async () => {
+  const { port, audits } = makePort({
+    getMembership: async () => ({ role: "member", status: "active" }),
+    getGrants: async (id) => id === "org-a"
+      ? [{ ...baseGrant, submoduleKeys: [] }, { ...baseGrant, effect: "deny", submoduleKeys: ["performance"] }]
+      : [{ ...baseGrant, submoduleKeys: ["performance"] }],
+  });
+  const authorize = createOrganizationAccessGuard(port);
+  assert.equal((await authorize(baseRequest)).organizationId, "org-a");
+  await expectError(authorize({ ...baseRequest, submodule: "performance" }), "EXPLICIT_DENY", 403);
+  await expectError(authorize({ ...baseRequest, orgId: "tenant-b" }), "GRANT_DENIED", 403);
+  assert.equal((await authorize({ ...baseRequest, orgId: "tenant-b", submodule: "performance" })).organizationId, "org-b");
+  assert.deepEqual(audits.map(({ organizationId, decision }) => [organizationId, decision]), [
+    ["org-a", "allow"], ["org-a", "deny"], ["org-b", "deny"], ["org-b", "allow"],
+  ]);
+});
+
 test("Finance tenant grants come from the exact canonical decision and keep local vetoes", async () => {
   const request = {orgId:"tenant-a", module:"finance", submodule:"finance.margins", action:"edit",
     requireMembership:true, allowPlatformSuperadmin:false} as const;

@@ -10,7 +10,7 @@ import {validAuditReason} from "@/lib/p6-ui/reason";
 import {formatP6DateTime} from "@/lib/p6-ui/formatters";
 import {delegatedWbsPath} from "@/lib/projects/planningWorkspaceNavigation";
 import {
- adminAccessDelegationRule,adminProjectDelegationOffers,isAdminProjectDelegationOption,isAdminProjectDelegationScope,sameDelegationOption,validAdminAccessDelegationPayload,
+ adminAccessDelegationRule,adminDelegationExpiry,adminProjectDelegationOffers,isAdminProjectDelegationOption,isAdminProjectDelegationScope,sameDelegationOption,validAdminAccessDelegationPayload,
  type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminAccessDelegationRule,type AdminProjectDelegationOffer,
 } from "@/lib/admin/adminAccessDelegation";
 
@@ -20,6 +20,7 @@ type Project={id:string;organization_id:string;name:string};
 const fr={
  title:"Gérer les délégations",recipient:"Compte",operation:"Action",create:"Attribuer",extend:"Prolonger",revoke:"Révoquer",
  module:"Module",permission:"Permission",scope:"Périmètre",project:"Projet",planning:"Planification WBS du projet",planningRead:"Lecture des tâches et dépendances du WBS pour ce projet.",rule:"Délégation",start:"Début (facultatif)",end:"Échéance",
+ duration:"Durée",temporary:"Temporaire",permanent:"Permanente",recordedEnd:"Échéance sélectionnée",
  noEnd:"Sans échéance",select:"Sélectionner",current:"Échéance actuelle",unavailable:"Les délégations autorisées ne sont pas disponibles.",
  retry:"Fermez la fenêtre puis réessayez depuis la fiche utilisateur.",localDates:"Les dates saisies utilisent le fuseau horaire de votre navigateur.",
  loading:"Lecture des délégations…",noOptions:"Aucune attribution disponible pour ce compte.",
@@ -34,6 +35,7 @@ const fr={
 const en:typeof fr={
  title:"Manage delegations",recipient:"Account",operation:"Action",create:"Grant",extend:"Extend",revoke:"Revoke",
  module:"Module",permission:"Permission",scope:"Scope",project:"Project",planning:"Project WBS planning",planningRead:"Read WBS tasks and dependencies for this project.",rule:"Delegation",start:"Start (optional)",end:"Expiry",
+ duration:"Duration",temporary:"Temporary",permanent:"Permanent",recordedEnd:"Selected expiry",
  noEnd:"No expiry",select:"Select",current:"Current expiry",unavailable:"Authorized delegations are unavailable.",
  retry:"Close this window and retry from the user record.",localDates:"Entered dates use your browser time zone.",
  loading:"Loading delegations…",noOptions:"No assignment is available for this account.",
@@ -70,6 +72,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  const [projectOffers,setProjectOffers]=useState<{key:string;offers:AdminProjectDelegationOffer[]|null}|null>(null);
  const [startsAt,setStartsAt]=useState("");
  const [endsAt,setEndsAt]=useState("");
+ const [duration,setDuration]=useState<""|"temporary"|"permanent">("");
  const [reason,setReason]=useState("");
  const [saving,setSaving]=useState(false);
  const submitted=useRef(false);
@@ -126,15 +129,17 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  const availableRules=operation==="extend"?extendable:rows??[];
  const selectedRule=availableRules.find(rule=>rule.id===grantId);
  const start=instant(startsAt);
- const end=instant(endsAt);
  const maxEnd=permittedOffer?.max_ends_at??null;
- const projectAllowsCreation=Boolean(projectKey&&permittedOffer&&(maxEnd===null||(end&&Date.parse(end)<=Date.parse(maxEnd))));
+ const needsExpiry=maxEnd!==null||duration==="temporary";
+ const creationEnd=adminDelegationExpiry(duration,endsAt,maxEnd,openedAt);
+ const end=operation==="extend"?instant(endsAt):creationEnd;
+ const projectAllowsCreation=Boolean(projectKey&&permittedOffer&&creationEnd!==undefined);
  const action:AdminAccessDelegationAction=operation==="extend"?"extend_access_delegation"
   :operation==="revoke"?"revoke_access_delegation":"create_access_delegation";
  const patch:Record<string,unknown>=operation==="create"
   ?{...selected,scope_id:projectId,starts_at:start,ends_at:end}:operation==="extend"?{ends_at:end}:{};
  const valid=rows!==null&&!saving&&validAuditReason(reason)&&reason.trim().length>=8&&validAdminAccessDelegationPayload(action,patch)&&
-  (operation==="create"?Boolean(projectAllowsCreation&&selected&&eligibleProjects.some(project=>project.id===projectId)&&(!startsAt||(start&&Date.parse(start)>=openedAt))&&(!endsAt||(end&&Date.parse(end)>openedAt)))
+  (operation==="create"?Boolean(projectAllowsCreation&&selected&&eligibleProjects.some(project=>project.id===projectId)&&(!startsAt||(start&&Date.parse(start)>=openedAt)))
    :Boolean(selectedRule&&(operation==="revoke"||(end&&Date.parse(end)>Date.parse(selectedRule.ends_at??"")))));
  const date=(value:string)=>formatP6DateTime(value,{locale,timeZone:"UTC"});
  const scopeTitle=(scope:string)=>scope==="projects.planning"?copy.planning:scope==="project"?copy.project:scope;
@@ -174,7 +179,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
    </section>
    {Boolean(selectableOptions.length||rows.length)&&<label className="grid gap-1 text-sm">
     {copy.operation}<select value={operation} disabled={saving} className={goldenInputClassName}
-     onChange={event=>{const value=event.target.value;if(value==="create"||value==="extend"||value==="revoke"){setOperation(value);setGrantId("");setEndsAt("");setError("");}}}>
+     onChange={event=>{const value=event.target.value;if(value==="create"||value==="extend"||value==="revoke"){setOperation(value);setGrantId("");setEndsAt("");setDuration("");setError("");}}}>
      <option value="create" disabled={!selectableOptions.length}>{copy.create}</option>
      {extendable.length>0&&<option value="extend">{copy.extend}</option>}
      {rows.length>0&&<option value="revoke">{copy.revoke}</option>}
@@ -206,10 +211,22 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
      :checkedProject.offers===null?<p role="alert" className="text-xs sm:col-span-2">{copy.projectUnavailable}</p>
      :!permittedOffer?<p role="status" className="text-xs sm:col-span-2">{copy.projectDenied}</p>:null)}
     <label className="grid gap-1 text-sm">{copy.start}<input className={goldenInputClassName} type="datetime-local" value={startsAt} disabled={saving} onChange={event=>setStartsAt(event.target.value)}/></label>
-    <label className="grid gap-1 text-sm">{copy.end}
-     {maxEnd?<span className="text-xs">{copy.finishBy} · {date(maxEnd)} UTC</span>
-      :(!projectKey||permittedOffer)&&<span className="text-xs">{copy.noEnd}</span>}
-     <input className={goldenInputClassName} type="datetime-local" value={endsAt} disabled={saving} onChange={event=>setEndsAt(event.target.value)}/></label>
+    {permittedOffer&&maxEnd===null&&<label className="grid gap-1 text-sm">{copy.duration}
+     <select className={goldenInputClassName} value={duration} disabled={saving} onChange={event=>{
+      const value=event.currentTarget.value;
+      setDuration(value==="temporary"||value==="permanent"?value:"");
+      if(value!=="temporary")setEndsAt("");
+     }}>
+      <option value="">{copy.select}</option>
+      <option value="temporary">{copy.temporary}</option>
+      <option value="permanent">{copy.permanent}</option>
+     </select>
+    </label>}
+    {permittedOffer&&needsExpiry&&<label className="grid gap-1 text-sm">{copy.end}
+     <input className={goldenInputClassName} type="datetime-local" value={endsAt} disabled={saving} required
+      onChange={event=>setEndsAt(event.currentTarget.value)}/>
+    </label>}
+    {maxEnd&&<p className="text-xs sm:col-span-2">{copy.finishBy} · {date(maxEnd)} UTC</p>}
    </div>:<p className="text-sm">{copy.noOptions}</p>)}
    {operation!=="create"&&<label className="grid gap-1 text-sm">{copy.rule}
     <select className={goldenInputClassName} value={grantId} disabled={saving} onChange={event=>setGrantId(event.target.value)}>
@@ -222,6 +239,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
    </label>}
    {(operation==="extend"||(operation==="create"&&selectableOptions.length>0))&&<p className="text-xs">{copy.localDates}</p>}
    {Boolean(selectableOptions.length||rows.length)&&<P6ReasonField value={reason} onChange={setReason} disabled={saving}/>}
+   {end&&operation!=="revoke"&&<p role="status" className="text-xs">{copy.recordedEnd} · {date(end)} UTC</p>}
    {error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
   </>}
  </P6Modal>;

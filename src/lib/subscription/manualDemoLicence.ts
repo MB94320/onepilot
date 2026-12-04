@@ -179,6 +179,42 @@ export function manualLicenceModulePreview(
   };
 }
 
+const currentLicencePageSize = 500;
+
+type CurrentLicenceRow = { id: string; organization_id: string; is_current: boolean };
+
+export async function readCurrentManualLicencePages<Row extends CurrentLicenceRow>(
+  readPage: (offset: number, limit: number) => PromiseLike<{
+    data: Row[] | null; count: number | null; error: { message: string } | null;
+  }>,
+): Promise<Row[]> {
+  const rows: Row[] = [];
+  const organizations = new Set<string>();
+  const ids = new Set<string>();
+  let total: number | undefined;
+  do {
+    const { data, count, error } = await readPage(rows.length, currentLicencePageSize);
+    if (error) throw new Error(error.message);
+    if (count === null || !Number.isSafeInteger(count) || count < 0 ||
+        (total !== undefined && count !== total) || !Array.isArray(data) ||
+        data.length !== Math.min(currentLicencePageSize, count - rows.length)) {
+      throw new Error("CURRENT_LICENCE_COVERAGE_UNAVAILABLE");
+    }
+    total = count;
+    for (const row of data) {
+      if (!row?.is_current || typeof row.id !== "string" || !row.id ||
+          typeof row.organization_id !== "string" || !row.organization_id ||
+          ids.has(row.id) || organizations.has(row.organization_id)) {
+        throw new Error("CURRENT_LICENCE_COVERAGE_UNAVAILABLE");
+      }
+      ids.add(row.id);
+      organizations.add(row.organization_id);
+      rows.push(row);
+    }
+  } while (rows.length < total);
+  return rows;
+}
+
 export const manualLicenceHistoryPageSize = 10;
 
 const manualLicenceStates = [

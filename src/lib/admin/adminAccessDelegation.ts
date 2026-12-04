@@ -91,6 +91,15 @@ export function adminAccessDelegationRule(value:unknown,tenant:string):AdminAcce
  return {...identity,id:row.id,organization_id:tenant,user_id:row.user_id,scope_id:row.scope_id,
   starts_at:row.starts_at,ends_at:row.ends_at,revoked_at:row.revoked_at};
 }
+export function adminDelegationExpiry(
+ duration:""|"temporary"|"permanent", localEnd:string, maxEnd:string|null, now:number,
+):string|null|undefined {
+ if(maxEnd===null&&duration!=="temporary")return duration==="permanent"?null:undefined;
+ const end=Date.parse(localEnd);
+ if(!Number.isFinite(end)||end<=now||(maxEnd!==null&&end>Date.parse(maxEnd)))return undefined;
+ return new Date(end).toISOString();
+}
+
 export function validAdminAccessDelegationPayload(action:AdminAccessDelegationAction,patch:Record<string,unknown>){
  if(action==="revoke_access_delegation")return Object.keys(patch).length===0;
  if(action==="extend_access_delegation")return Object.keys(patch).length===1&&adminAccessDelegationTimestamp(patch.ends_at);

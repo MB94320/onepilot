@@ -38,7 +38,7 @@ import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {
   assignableManualLicencePlans, customManualLicenceKinds, customManualLicenceOptions, customManualLicencePlanKind, customManualLicenceReceipt,
   manualDemoLicenceEnvironment, manualLicenceActions, manualLicenceExtension, validCustomManualLicence,
-  manualLicenceFailure, manualLicenceLifecycleIds, manualLicenceModulePreview, manualLicenceOrganizations, manualLicenceTargets, missingSubscriptionCapacity, validManualLicence,
+  manualLicenceFailure, manualLicenceLifecycleIds, manualLicenceModulePreview, manualLicenceOrganizations, manualLicenceTargets, missingSubscriptionCapacity, readCurrentManualLicencePages, validManualLicence,
   type CustomManualLicenceKind, type ManualLicenceAction,
 } from "@/lib/subscription/manualDemoLicence";
 
@@ -104,8 +104,17 @@ const licenceTransitionCopy = {
 type RetentionDraft = { id: string | null; organizationId: string | null; dataCategory: string; legalBasis: string; retentionMonths: string; actionAfterExpiry: string; status: string; reason: string };
 const emptyRetention = (): RetentionDraft => ({ id: null, organizationId: null, dataCategory: "", legalBasis: "", retentionMonths: "12", actionAfterExpiry: "review", status: "draft", reason: "" });
 
+const subscriptionColumns = "id,organization_id,plan_version_id,billing_cycle,status,starts_at,renews_at,ends_at,is_current,source";
+
 async function loadSaasControlPlane(operationsOnly: boolean) {
   const unused = Promise.resolve({ data: null, error: null });
+  const readSubscriptions = operationsOnly
+    ? readCurrentManualLicencePages<Subscription>((offset,limit) => supabase.from("platform_subscriptions")
+      .select(subscriptionColumns, { count: "exact" })
+      .eq("is_current", true)
+      .order("organization_id")
+      .range(offset, offset+limit-1)).then((data) => ({ data, error: null }))
+    : supabase.from("platform_subscriptions").select(subscriptionColumns);
   const [founder, corePlans, catalogPlans, coreVersions, enrichedVersions, organizations, subscriptions, capacities, retentionPolicies, controlPlane] = await Promise.all([
     supabase.rpc("is_platform_superadmin"),
     supabase.from("platform_plans").select("id,code,name,description,status,featured,display_order").order("display_order"),
@@ -113,7 +122,7 @@ async function loadSaasControlPlane(operationsOnly: boolean) {
     supabase.from("platform_plan_versions").select("id,plan_id,version,currency,price_monthly,price_annual,included_seats,trial_days,entitlements,quotas,effective_from,effective_to").order("version", { ascending: false }),
     operationsOnly ? unused : supabase.from("platform_plan_versions").select("id,benefits").order("version", { ascending: false }),
     supabase.from("organizations").select("id,name,slug").order("name"),
-    supabase.from("platform_subscriptions").select("id,organization_id,plan_version_id,billing_cycle,status,starts_at,renews_at,ends_at,is_current,source"),
+    readSubscriptions,
     operationsOnly ? unused : supabase.from("organization_admin_capacity").select("organization_id,seats_limit"),
     operationsOnly ? unused : supabase.from("privacy_retention_policies").select("id,organization_id,data_category,legal_basis,retention_months,action_after_expiry,status").order("data_category"),
     operationsOnly ? unused : supabase.rpc("get_platform_admin_control_plane"),

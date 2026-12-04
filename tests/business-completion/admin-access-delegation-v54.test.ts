@@ -98,6 +98,21 @@ test("the same offer route checks the exact Planning scope and never reuses a pa
  assert.match(route,/scopes.length>1.*!isAdminProjectDelegationScope\(scope\)/);
 });
 
+test("draft delegation cannot fall back to permanent access when an expiry is missing or invalid",()=>{
+ const now=Date.parse(start);
+ assert.equal(contract.adminDelegationExpiry("","",null,now),undefined);
+ assert.equal(contract.adminDelegationExpiry("temporary","",null,now),undefined);
+ assert.equal(contract.adminDelegationExpiry("temporary",start,null,now),undefined);
+ assert.equal(contract.adminDelegationExpiry("temporary","bad-date",null,now),undefined);
+ assert.equal(contract.adminDelegationExpiry("temporary",end,null,now),new Date(end).toISOString());
+ assert.equal(contract.adminDelegationExpiry("permanent","",null,now),null);
+ assert.equal(contract.adminDelegationExpiry("permanent","",end,now),undefined);
+ assert.equal(contract.adminDelegationExpiry("",end,end,now),new Date(end).toISOString());
+ assert.equal(contract.adminDelegationExpiry("", "2026-12-05T08:00:00Z",end,now),undefined);
+ const local="2026-12-04T09:30";
+ assert.equal(contract.adminDelegationExpiry("temporary",local,null,now),new Date(local).toISOString());
+});
+
 test("generic delegation validations isolate action fields, tenant and reason",()=>{
  const input={action:"create_access_delegation",tenantId:tenant,targetId:user,reason,payload:{...option,scope_id:project,starts_at:start,ends_at:end}};
  assert.equal(parseAdminCommand(context,input).targetId,user);
