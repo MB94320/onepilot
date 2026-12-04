@@ -17,6 +17,7 @@ const scenarios={
  contributor:{tenant:tenants.asteria,actor:"writer",role:"member",expected:"visible",other:tenants.nexa},
  "contributor-external":{tenant:tenants.asteria,actor:"writer",role:"external",expected:"denied",other:tenants.nexa},
  external:{tenant:tenants.orion,actor:"reader",role:"external",expected:"denied",other:tenants.asteria},
+ "staffing-writer":{tenant:tenants.nexa,actor:"writer",role:"member",expected:"visible",other:tenants.orion},
 };
 
 const actorEmail=({tenant,actor})=>tenant.slug+"."+actor+"@demo360.example.test";
@@ -24,6 +25,7 @@ const [, ,build,scenarioKey,...flags]=process.argv;
 const useVault=flags.includes("--synthetic-vault-stdin");
 const verifyInvitationReference=flags.includes("--invitation-reference");
 const verifyPlanning=flags.includes("--planning-representations");
+const verifyStaffing=flags.includes("--staffing-read-only");
 const planningProject=flags.find(flag=>flag.startsWith("--planning-project="))?.slice("--planning-project=".length);
 const otherProject=flags.find(flag=>flag.startsWith("--other-project="))?.slice("--other-project=".length);
 const planningTask=flags.find(flag=>flag.startsWith("--planning-task="))?.slice("--planning-task=".length);
@@ -36,7 +38,7 @@ if(build==="--list"&&process.argv.length===3){
 }
 assert.match(build??"",/^[A-Za-z0-9_-]+$/,"Pass the exact hosted Next.js build ID.");
 assert.ok(Object.hasOwn(scenarios,scenarioKey??""),"Choose a supported scenario. Use --list to see the actors.");
-const recipeOptions=["--expect-visible","--expect-denied","--synthetic-vault-stdin","--invitation-reference","--planning-representations"];
+const recipeOptions=["--expect-visible","--expect-denied","--synthetic-vault-stdin","--invitation-reference","--planning-representations","--staffing-read-only"];
 const planningOptions=["--planning-project", "--other-project", "--planning-task"];
 const optionNames=flags.map(flag=>flag.split("=",1)[0]);
 assert.ok(optionNames.length===new Set(optionNames).size&&flags.every((flag,index)=>recipeOptions.includes(flag)||
@@ -46,6 +48,9 @@ assert.ok(optionNames.length===new Set(optionNames).size&&flags.every((flag,inde
 if(verifyInvitationReference&&!useVault)throw new Error("Synthetic vault input is required to verify the exact account reference.");
 const scenario=scenarios[scenarioKey];
 const expected=expectedOverride?.slice("--expect-".length)??scenario.expected;
+if(verifyStaffing)assert.ok(useVault&&["staffing-writer","external"].includes(scenarioKey)&&!verifyPlanning&&!verifyInvitationReference&&!expectedOverride,
+ "Staffing requires its dedicated synthetic actor and the protected credential input.");
+else assert.notEqual(scenarioKey,"staffing-writer","Use the dedicated Staffing recipe.");
 if(verifyPlanning){
  const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
  assert.ok(expectedOverride&&scenarioKey!=="administrator"&&!verifyInvitationReference,"Select an actor and an explicit planning expectation.");
@@ -269,6 +274,74 @@ async function observeScopedPlanning(page,scenario){
  console.log("ADM20_PLANNING_REPRESENTATIONS",{scenario:scenarioKey,expected,project:planningProject,views,f5:true,alertCount,otherProjectDenied:true,foreignTenantDenied:true});
 }
 
+async function observeStaffing(page,scenario){
+ const nexaProject="0678dde3-ffd2-4134-b06c-e4d64391151d";
+ const standard=scenarioKey==="staffing-writer";
+ const project=standard?nexaProject:tenants.orion.project;
+ const {slug}=scenario.tenant;
+ const from="2027-03-01",to="2027-03-05";
+ const capacityPath=(organization,id)=>`/api/organizations/${organization}/projects/${id}/staffing?view=capacity-totals&from=${from}&to=${to}`;
+ const responseUrls=new Set([slug,scenario.tenant.id].map(organization=>origin+capacityPath(organization,project)));
+ const pagePath=standard
+  ? `/${slug}/projects/${project}/ressources?resource_summary=staffing&capacity_from=${from}&capacity_to=${to}`
+  : `/${slug}/projects/staffing/${project}?from=${from}&to=${to}`;
+ const captures=[];
+ for(const reload of [false,true]){
+  const capacity=page.waitForResponse(response=>response.request().method()==="GET"&&responseUrls.has(response.url()),{timeout:20000});
+  const [,observed]=await Promise.all([
+   reload?page.reload({waitUntil:"domcontentloaded",timeout:20000}):page.goto(origin+pagePath,{waitUntil:"domcontentloaded",timeout:20000}),
+   capacity,
+  ]);
+  console.log("ADM_STAFFING_CAPACITY_HTTP",{scenario:scenarioKey,reload,status:observed.status()});
+  assert.equal(page.url(),origin+pagePath);
+  const {status,cache,keys,periodStart,periodEnd,netHours,assignedHours,undercoverageHours,error}=await page.evaluate(async path=>{
+   const response=await fetch(path,{cache:"no-store",signal:AbortSignal.timeout(10000)});
+   const body=await response.json();
+   return {status:response.status,cache:response.headers.get("cache-control"),keys:Object.keys(body).sort(),
+    periodStart:body.periodStart,periodEnd:body.periodEnd,netHours:body.netHours,assignedHours:body.assignedHours,
+    undercoverageHours:body.undercoverageHours,error:body.error};
+  },capacityPath(slug,project));
+  assert.equal(observed.status(),status);
+  assert.match(cache??"",/private.*no-store/);
+  if(standard){
+   assert.equal(status,200);
+   assert.deepEqual(keys,["absenceHours","assignedHours","availableHours","contractualHours","netHours","periodEnd","periodStart","status","undercoverageHours"]);
+   assert.deepEqual([periodStart,periodEnd,netHours,assignedHours,undercoverageHours],[from,to,24,8,8]);
+   await page.getByText(/^(Capacité Staffing sur la période|Staffing capacity for the period)$/).first().waitFor({timeout:15000});
+   for(const [label,hours] of [
+    [/^(Capacité nette|Net capacity)$/,24],
+    [/^(Charge affectée|Assigned workload)$/,8],
+    [/^(Besoin non couvert|Unfilled demand)$/,8],
+   ]){
+    await page.locator("dl > div").filter({has:page.locator("dt").filter({hasText:label})})
+     .locator("dd").filter({hasText:new RegExp(`^${hours}\\s*h$`)}).first().waitFor({timeout:15000});
+   }
+   captures.push({status,netHours,assignedHours,undercoverageHours});
+  }else{
+   assert.deepEqual([status,error,keys],[403,"RESOURCE_READ_DENIED",["error"]]);
+   await page.getByText(/^(Accès restreint|Access restricted)$/).first().waitFor({timeout:15000});
+   captures.push({status,metrics:false});
+  }
+ }
+ const foreign=standard?capacityPath(tenants.orion.slug,tenants.orion.project):capacityPath(tenants.nexa.slug,nexaProject);
+ const outside=await page.evaluate(async path=>{
+  const response=await fetch(path,{cache:"no-store",signal:AbortSignal.timeout(10000)});
+  const body=await response.json();
+  return {status:response.status,keys:Object.keys(body).sort()};
+ },foreign);
+ assert.equal(outside.status,403);
+ assert.ok(outside.keys.every(key=>["error","message"].includes(key)));
+ const governance=standard?null:await page.evaluate(async path=>{
+  const response=await fetch(path,{cache:"no-store",signal:AbortSignal.timeout(10000)});
+  const body=await response.json();
+  return {status:response.status,people:Array.isArray(body.people)?body.people.length:null};
+ },`/api/organizations/${slug}/projects/${project}/governance`);
+ if(governance)assert.ok(governance.status===200&&governance.people===0||
+  [403,404].includes(governance.status)&&governance.people===null,"The external governance path must not expose named people.");
+ await assertQaBuild(page,build);
+ console.log("ADM_STAFFING_READ_ONLY",{build,scenario:scenarioKey,project,from,to,initial:captures[0],afterF5:captures[1],outside:outside.status,governance});
+}
+
 const email=actorEmail(scenario);
 const credential=useVault?await readSyntheticCredential(email):null;
 const browser=await chromium.launch({
@@ -287,7 +360,9 @@ try{
  await waitForActor(page,{tenant:scenario.tenant.id,role:scenario.role,email});
  console.log("ADM20_AUTHENTICATED_ACTOR",{scenario:scenarioKey,role:scenario.role,aal:"aal2"});
 
- if(verifyPlanning){
+ if(verifyStaffing){
+  await observeStaffing(page,scenario);
+ }else if(verifyPlanning){
   await observeScopedPlanning(page,scenario);
  }else{
  if(verifyInvitationReference){

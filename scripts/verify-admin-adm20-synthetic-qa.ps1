@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
  [Parameter(Mandatory=$true)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Build,
- [ValidateSet('administrator','director','lead','contributor','contributor-external','external')][string[]]$Scenario=@('administrator','director','lead','contributor','external'),
+ [ValidateSet('administrator','director','lead','contributor','contributor-external','external','staffing-writer')][string[]]$Scenario=@('administrator','director','lead','contributor','external'),
  [switch]$VerifyInvitationReference,
  [ValidateSet('visible','denied')][string]$Expected,
  [switch]$VerifyPlanningRepresentations,
@@ -10,7 +10,8 @@ param(
  [string]$PlanningTask,
  [ValidateSet('active','denied')][string]$PersonalRegistry,
  [guid]$PersonalRegistryGrant,
- [ValidateSet('active','denied')][string]$PublishedOrder
+ [ValidateSet('active','denied')][string]$PublishedOrder,
+ [switch]$VerifyStaffing
 )
 
 $ErrorActionPreference='Stop'
@@ -24,6 +25,7 @@ $scenarios=@{
  contributor=@('asteria-industries','writer','actors-asteria-industries-workflow-totp.dpapi.json')
  'contributor-external'=@('asteria-industries','writer','actors-asteria-industries-workflow-totp.dpapi.json')
  external=@('orion-freelance','reader','actors-orion-totp.dpapi.json')
+ 'staffing-writer'=@('nexa-conseil','writer','actors-nexa-conseil-workflow-totp.dpapi.json')
 }
 function Unprotect-SyntheticValue([string]$Encrypted){
  if([string]::IsNullOrWhiteSpace($Encrypted)){throw 'Identifiant synthétique indisponible dans le coffre.'}
@@ -46,6 +48,11 @@ if($PublishedOrder -and ($Scenario.Count -ne 1 -or $Scenario[0] -ne 'external' -
  throw 'La recette Commandes requiert le seul lecteur synthétique ORION et une phase explicite.'
 }
 $planningFlags=@()
+if($VerifyStaffing -and ($Scenario | Where-Object {$_ -notin @('staffing-writer','external')})){
+ throw 'La recette Staffing utilise uniquement les acteurs synthétiques NEXA writer et ORION reader.'
+}
+if(($VerifyStaffing -and ($Expected -or $VerifyInvitationReference -or $VerifyPlanningRepresentations -or $PersonalRegistry -or $PublishedOrder)) -or
+ (!$VerifyStaffing -and 'staffing-writer' -in $Scenario)){throw 'Sélectionner un parcours de recette Staffing dédié.'}
 if($VerifyPlanningRepresentations){
  if(-not $Expected -or -not $PSBoundParameters.ContainsKey('PlanningProject') -or -not $PSBoundParameters.ContainsKey('OtherProject') -or
     $PlanningProject -eq [guid]::Empty -or $OtherProject -eq [guid]::Empty -or $PlanningProject -eq $OtherProject -or $VerifyInvitationReference){
@@ -77,6 +84,7 @@ foreach($name in $Scenario){
    totp=Unprotect-SyntheticValue $factors.actorFactors.$actor.secret
   }
   $flags=@('--synthetic-vault-stdin')
+  if($VerifyStaffing){$flags+=@('--staffing-read-only')}
   if($VerifyInvitationReference){$flags+=@('--invitation-reference')}
   if($Expected){$flags+=@("--expect-$Expected")}
   $flags+=$planningFlags
