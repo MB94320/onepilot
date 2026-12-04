@@ -34,7 +34,7 @@ for (const path of ['/services/tdcha9ihed4tvhjku41mg9dp', '/services/2mazuffo0jv
   assert.ok([403, 404].includes(denied.status), 'The token must neither read private QA nor access the separate ingress');
 }
 
-// Coolify v4.7.9 authorizes deploy on this GET route, then rejects the method without starting anything.
-const deploy = await request('/applications/' + application + '/start');
-assert.equal(deploy.status, profile === 'read' ? 403 : 405, 'Unexpected deployment permission for this token');
+// Confirm the token cannot reach instance-level administration.
+const instance = await request('/servers');
+assert.equal(instance.status, 403, 'The Coolify token must be restricted to selected resources');
 console.log('DEMO_COOLIFY_SCOPE_PASS=' + profile);
