@@ -3,7 +3,7 @@
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, Building2, CalendarClock, CreditCard, Pause, Play, Plus, Search, ShieldCheck, Tags, Users } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
@@ -38,7 +38,7 @@ import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {
   assignableManualLicencePlans, customManualLicenceKinds, customManualLicenceOptions, customManualLicencePlanKind, customManualLicenceReceipt,
   manualDemoLicenceEnvironment, manualLicenceActions, manualLicenceExtension, validCustomManualLicence,
-  manualLicenceFailure, manualLicenceLifecycleIds, manualLicenceModulePreview, manualLicenceOrganizations, manualLicenceTargets, missingSubscriptionCapacity, readCurrentManualLicencePages, validManualLicence,
+  manualLicenceFailure, manualLicenceLifecycleIds, manualLicenceModulePreview, manualLicenceOrganizations, manualLicenceTargets, missingSubscriptionCapacity, readCurrentManualLicencePages, readManualLicenceOrganization, validManualLicence,
   type CustomManualLicenceKind, type ManualLicenceAction,
 } from "@/lib/subscription/manualDemoLicence";
 
@@ -227,8 +227,26 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
   );
   const subscriptions = useMemo(() => query.data?.subscriptions || [], [query.data?.subscriptions]);
   const organizations = query.data?.organizations ?? [];
+  const lifecycleRows = lifecycleTargets.isFetching ? [] : subscriptions.filter((row) => lifecycleTargets.data?.ids.includes(row.id));
+  const verifiedAssignmentIds = licenceTargets.data?.ids ?? [];
+  const knownOrganizationIds = new Set(organizations.map(({ id }) => id));
+  const missingLabelIds = demoLicence && view === "subscriptions" && query.data?.founder
+    ? [...new Set([...verifiedAssignmentIds, ...lifecycleRows.map(({ organization_id }) => organization_id)])]
+      .filter((id) => !knownOrganizationIds.has(id))
+    : [];
+  const registryOrganizations = useQueries({ queries: missingLabelIds.map((id) => ({
+    queryKey: ["admin-manual-licence-organization-label", actorId, id],
+    queryFn: () => readManualLicenceOrganization(id, (field, reference) => supabase.rpc("p6_admin_platform_organization_registry" as never, {
+      p_offset: 0, p_field: field, p_query: reference,
+    } as never)),
+    staleTime: 60_000,
+  })) }).flatMap(({ data }) => data ? [data] : []);
+  const referenceLabel = english ? "Reference" : "Référence";
+  const availableOrganizationLabels = [...organizations, ...registryOrganizations];
+  const manualOrganizationLabel = (id: string) =>
+    availableOrganizationLabels.find((organization) => organization.id === id)?.name ?? `${referenceLabel} ${id}`;
   const assignmentOrganizations = demoLicence
-    ? manualLicenceOrganizations(organizations, licenceTargets.data?.ids ?? [], english ? "Reference" : "Référence")
+    ? manualLicenceOrganizations(availableOrganizationLabels, verifiedAssignmentIds, referenceLabel)
     : organizations;
   const assignmentPlans = assignableManualLicencePlans(plans.filter((plan) => !customManualLicencePlanKind(plan.code)), query.data?.versions ?? []);
   const targetVersionId = assignment?.kind === "plan" ? assignment.planVersionId || null : null;
@@ -507,7 +525,7 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
   const licenceDrawers = <>
     {licenceTransition && <GoldenDrawer
       title={licenceTransitionCopy[licenceTransition.action][english ? "en" : "fr"]}
-      subtitle={licenceTransition.subscription.organization}
+      subtitle={manualOrganizationLabel(licenceTransition.subscription.organization_id)}
       onClose={() => { if (!pending) setLicenceTransition(null); }}
       footer={<div className="flex justify-end gap-2">
         <button type="button" className={goldenSecondaryButtonClassName} disabled={pending}
@@ -607,7 +625,6 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
 
   if (operationsOnly) {
     if (!query.data.founder) return null;
-    const lifecycleRows = lifecycleTargets.isFetching ? [] : subscriptions.filter((row) => lifecycleTargets.data?.ids.includes(row.id));
     const selected = lifecycleRows.find((row) => row.id === selectedLicenceId);
     const historyReady = !licenceTargets.isFetching && licenceTargets.data?.state === "available" &&
       assignmentOrganizations.length > 0;
@@ -625,7 +642,7 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
           <select className={goldenInputClassName} value={selectedLicenceId} disabled={pending}
             onChange={(event) => setSelectedLicenceId(event.target.value)}>
             <option value="">{english ? "Select a licence" : "Choisir une licence"}</option>
-            {lifecycleRows.map((row) => <option key={row.id} value={row.id}>{row.organization} · {row.plan}</option>)}
+            {lifecycleRows.map((row) => <option key={row.id} value={row.id}>{manualOrganizationLabel(row.organization_id)} · {row.plan}</option>)}
           </select>
         </label>}
         {selected && manualLicenceActions(selected, lifecycleTargets.data?.ids ?? []).map((action) => (

@@ -11,7 +11,7 @@ import {useSearchParams} from 'next/navigation';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {activeAdminMembership,adminMembershipDisplayStatus,type AdminContext,type AdminMembership} from '@/lib/admin/adminContext';
 import {adminUserScopedRows,adminUsersCopy,adminUserValue} from '@/lib/admin/adminUsersCopy';
-import {adminUserAccessModules,adminUserGrantWindowState} from '@/lib/admin/adminUserAccessScope';
+import {adminUserAccessModules,adminUserGrantWindowState,adminUserRulePresentation} from '@/lib/admin/adminUserAccessScope';
 import {adminUserDetailFilters,adminUserDetailFilterSelection,adminUserGrantStates} from '@/lib/admin/adminUsersWorkspace';
 import type {AdminProductOptions,AdminRow} from '@/lib/server/admin/readModelCore';
 import {formatP6DateTime} from '@/lib/p6-ui/formatters';
@@ -130,6 +130,8 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
   {tenantMembership&&accessSources&&<section aria-label={copy.accessSources} className="space-y-2">
    <h3 className="text-sm font-semibold">{copy.accessSources}</h3>
    <p className="text-xs text-slate-600 dark:text-slate-300">{copy.accessSourceCoverage}</p>
+   {(row.membership_status==='revoked'||!activeAdminMembership(tenantMembership))&&
+    <P6CoverageNotice title={copy.accessSourceInactiveMembership} tone="warning">{copy.accessSourceCoverage}</P6CoverageNotice>}
    {(accessSources.rules===null||accessSources.rolePermissions===null)&&<P6CoverageNotice title={copy.accessSourceUnavailable} tone="warning">{copy.accessSourceCoverage}</P6CoverageNotice>}
    {accessSources.truncated&&<p role="status" className="text-xs text-slate-600 dark:text-slate-300">{copy.accessSourceTruncated}</p>}
    {accessModules.length===0&&accessSources.rules!==null&&accessSources.rolePermissions!==null&&!accessSources.truncated&&<P6EmptyState title={copy.accessSourceEmpty}/>}
@@ -151,15 +153,15 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
      <dt className="font-semibold">{copy.accessSourceRole}</dt>
      <dd>{group.rolePermissions.join(', ')}</dd>
     </dl>}
-    {group.rules.length>0&&<ul className="mt-2 divide-y divide-slate-200 dark:divide-slate-700">{group.rules.map(rule=>{
-     const state=adminUserGrantWindowState(rule);
+    {group.rules.length>0&&<ul className="mt-2 divide-y divide-slate-200 dark:divide-slate-700">{adminUserRulePresentation(group.rules).map(({rule,windowState:state,exactRestrictionLoaded})=>{
      const subject=options?.projects.find(project=>rule.scope_key==='project'&&project.organization_id===rule.organization_id&&project.id===rule.scope_id);
      return <li key={rule.id} className="space-y-1 py-2">
       <div className="flex flex-wrap items-center gap-2">
        <span className="font-semibold">{copy.accessSourceRule}</span>
-       <P6SemanticBadge label={copy[rule.effect]} semanticValue={rule.effect} tone={rule.effect==='allow'?'success':'danger'}/>
+       <P6SemanticBadge label={copy[rule.effect]} semanticValue={rule.effect} tone={rule.effect==='deny'&&state==='current'?'danger':'neutral'}/>
        <P6SemanticBadge label={copy.grantStates[state]} semanticValue={state} tone={state==='current'?'info':state==='invalid'?'warning':state==='revoked'?'danger':'neutral'}/>
       </div>
+      {exactRestrictionLoaded&&<p className="text-xs text-slate-700 dark:text-slate-200">{copy.accessSourceExactRestriction}</p>}
       <dl className="grid gap-1 break-words sm:grid-cols-2">
        <div><dt>{copy.accessSourceActions}</dt><dd>{rule.permission_key}</dd></div>
        <div><dt>{copy.accessSourceScope}</dt><dd>{rule.scope_key}{rule.scope_id&&rule.scope_id!==rule.organization_id?' · '+(subject?.name??rule.scope_id):''}</dd></div>
@@ -182,7 +184,7 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
       return <li key={grant.id} className="space-y-2 py-2 text-sm"><div className="flex flex-wrap items-center gap-2">
        <span>{project?.name??copy.projectUnknown}</span>
        {context.scope==='platform'&&<span className="text-slate-600 dark:text-slate-300">{organization?.name??copy.unknown}</span>}
-       <P6SemanticBadge label={effect?copy[effect]:copy.unknown} semanticValue={effect??'unknown'} tone={effect==='allow'?'success':effect==='deny'?'danger':'neutral'}/>
+       <P6SemanticBadge label={effect?copy[effect]:copy.unknown} semanticValue={effect??'unknown'} tone={effect==='deny'&&windowState==='current'?'danger':'neutral'}/>
        <span className="sr-only">{copy.ruleValidity}:</span>
        <P6SemanticBadge label={copy.grantStates[windowState]} semanticValue={windowState} tone={windowState==='current'?'info':windowState==='invalid'?'warning':windowState==='revoked'?'danger':'neutral'}/>
       </div><dl className="grid gap-2 text-xs sm:grid-cols-3">

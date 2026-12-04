@@ -35,6 +35,19 @@ export type AdminUserExplicitRule = AdminUserGrantWindow & {
  effect:'allow'|'deny';
 };
 
+export function adminUserRulePresentation(rules:readonly AdminUserExplicitRule[],now=Date.now()) {
+ const scope = (rule:AdminUserExplicitRule) => JSON.stringify([
+  rule.organization_id, rule.user_id, rule.module_key, rule.permission_key, rule.scope_key, rule.scope_id,
+ ]);
+ const rows = rules.map(rule=>({rule,windowState:adminUserGrantWindowState(rule,now)}));
+ const currentRestrictions = new Set(rows.filter(({rule,windowState})=>rule.effect==='deny'&&windowState==='current')
+  .map(({rule})=>scope(rule)));
+ return rows.map(({rule,windowState})=>({
+  rule,windowState,
+  exactRestrictionLoaded:rule.effect==='allow'&&windowState==='current'&&currentRestrictions.has(scope(rule)),
+ }));
+}
+
 export type AdminUserRolePermission = {role_key:string;module_key:string;permission_key:string};
 export type AdminUserAccessSources = {
  rules:readonly AdminUserExplicitRule[]|null;

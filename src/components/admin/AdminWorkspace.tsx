@@ -44,12 +44,11 @@ import {canOfferAdminInvitationAction} from '@/lib/admin/adminInvitationCommandR
 import {adminInvitationExplanation} from '@/lib/admin/adminInvitationGovernance';
 import {adminInvitationCopy,adminMetricsCopy,adminSeatRegistryCopy,adminSectionLabelsEn,invitationDelivery,invitationValueLabel} from '@/lib/admin/adminInvitationWorkspaceCopy';
 import {domainLabel} from '@/lib/p6-ui/domainLabels';
-import {adminRequestedSubscriptionComparison,adminSubscriptionComparison,adminSubscriptionComparisonCopy,adminSubscriptionPaginationSearch,adminSubscriptionSelection,adminSubscriptionWorkspaceDefaults} from '@/lib/admin/subscriptionComparison';
+import {adminRequestedSubscriptionComparison,adminSubscriptionComparison,adminSubscriptionComparisonCopy,adminSubscriptionPaginationSearch,adminSubscriptionSelection,adminSubscriptionStatus,adminSubscriptionValue,adminSubscriptionWorkspaceDefaults} from '@/lib/admin/subscriptionComparison';
 import { AdminPlatformSectionSelector, adminPlatformHelp, adminPlatformOverviewLabel } from "./AdminPlatformNavigation";
 
 type ReadModel=Awaited<ReturnType<typeof readAdminSection>>;
 const fields:Partial<Record<AdminSection,Array<[string,string,ColumnFilter["kind"]?]>>>={
- subscriptions:[["plan_name","Plan actuel","plan"],["plan_version","Version","number"],["billing_cycle","Cycle","status"],["status","État","status"],["starts_at","Début","date"],["ends_at","Échéance","date"]],
  plans:[["plan_name","Plan","plan"],["version","Version","number"],["price_monthly","Mensuel","number"],["price_annual","Annuel","number"],["recommended","Recommandé","status"],["benefits","Bénéfices métier","text"],["included_seats","Limite technique","number"],["trial_days","Essai (jours)","number"],["effective_to","Fin de version","date"]],
  settings:[["name","Organisation","text"],["slug","Identifiant","text"]],
 };
@@ -198,9 +197,13 @@ export function AdminWorkspace({context,section,model,organizationLookup,organiz
  const alertFields:NonNullable<(typeof fields)[AdminSection]>=[
   ['full_name',alertsCopy.account,'text'],['attention',alertsCopy.attention,'text'],['priority',alertsCopy.priority,'status'],['status',alertsCopy.status,'status'],
  ];
+ const subscriptionFields:NonNullable<(typeof fields)[AdminSection]>=[
+  ["plan_name",copy.plan,"plan"],["plan_version",copy.version,"number"],["billing_cycle",copy.cycle,"status"],
+  ["status",copy.state,"status"],["starts_at",copy.start,"date"],["ends_at",copy.end,"date"],
+ ];
  const seatFields:NonNullable<(typeof fields)[AdminSection]>=[["plan_code",seatCopy.plan,"plan"],["seats_limit",seatCopy.limit,"number"],
   ["seats_reserved",seatCopy.reserved,"number"],["seats_used",seatCopy.used,"number"],["seats_available",seatCopy.available,"number"]];
- const entries=section === "analytics" ? [] : [...(context.scope === "platform" && !["plans","organizations"].includes(section) ? [["organization",invitationCopy.organization,"organization"] as [string,string,ColumnFilter["kind"]]] : []),...(isInvitation?invitationFields:isAudit?auditFields:isUsers?userFields:isSessions?sessionFields:isPrivacy?privacyFields:isOrganizations?organizationFields:isSecurity?securityFields:isIdentity?identityFields:isAlert?alertFields:isSeatRegister?seatFields:fields[section] ?? [])];
+ const entries=section === "analytics" ? [] : [...(context.scope === "platform" && !["plans","organizations"].includes(section) ? [["organization",invitationCopy.organization,"organization"] as [string,string,ColumnFilter["kind"]]] : []),...(isInvitation?invitationFields:isAudit?auditFields:isUsers?userFields:isSessions?sessionFields:isPrivacy?privacyFields:isOrganizations?organizationFields:isSecurity?securityFields:isIdentity?identityFields:isAlert?alertFields:isSeatRegister?seatFields:isSubscription?subscriptionFields:fields[section] ?? [])];
  const presentation=(key:string,row:AdminRow)=>key === "benefits" ? row.effective_to ? "Version historique — bénéfices conservés" : Array.isArray(row.benefits) ? row.benefits.map(String).join(" · ") : "Non renseigné" : row.quote_only && key.startsWith("price_") ? "Sur devis" : adminDisplay(key,row[key]) ?? "Non renseigné";
  const seatNumber=(value:unknown)=>{
   const number=typeof value==="number"||typeof value==="string"&&/^[0-9]+$/.test(value)?Number(value):NaN;
@@ -211,6 +214,7 @@ export function AdminWorkspace({context,section,model,organizationLookup,organiz
    if(key.startsWith("seats_"))return formatP6Number(seatNumber(row[key]),{locale,fallback:metricsLabels.unavailable});
    return adminDisplay(key,row[key])??metricsLabels.unavailable;
   }
+  if(isSubscription)return adminSubscriptionValue(key,row[key],language);
   if(isAudit)return adminAuditDisplay(key,row[key],language);
   if(isSessions)return adminSessionValue(key,row[key],language);
   if(isPrivacy)return adminPrivacyValue(key,row[key],language);
@@ -247,12 +251,13 @@ export function AdminWorkspace({context,section,model,organizationLookup,organiz
   const securityFacet=isSecurity&&['role','status','mfa'].includes(key);
   const identityFacet=isIdentity&&['employment_status','user_id'].includes(key);
   const alertFacet=isAlert&&['priority','status'].includes(key);
-  const facet=invitationFacet||auditFacet||userFacet||sessionFacet||privacyFacet||organizationFacet||securityFacet||identityFacet||alertFacet;
+  const subscriptionFacet=isSubscription&&['status','billing_cycle'].includes(key);
+  const facet=subscriptionFacet||invitationFacet||auditFacet||userFacet||sessionFacet||privacyFacet||organizationFacet||securityFacet||identityFacet||alertFacet;
   const stableValue=(row:AdminRow)=>invitationFacet?filterValue(key,row):organizationFacet?adminOrganizationType(row[key]):securityFacet?adminSecurityFacet(key,row[key]):identityFacet&&key==='user_id'?(row.user_id===null?'unlinked':typeof row.user_id==='string'&&row.user_id?'linked':'unknown'):isAlert&&key==='priority'?(adminAlertKind(row)??'unknown'):String(row[key]??'unknown');
   const options=facet?[...new Map(model.rows.map(row=>[stableValue(row),{value:stableValue(row),label:String(displayValue(key,row))}])).values()]:undefined;
   return {key,label,cellClassName:key === "modules" || key === "module_keys" ? "min-w-[160px]" : undefined,
    value:(row:AdminRow)=>isSeatRegister&&kind==="number"?seatNumber(row[key]):scalar(facet?stableValue(row):kind==='date'||kind==='number'?row[key]:displayValue(key,row)),
-   displayValue:isSeatRegister||isInvitation||isAudit||isUsers||isSessions||isPrivacy||isOrganizations||isSecurity||isIdentity||isAlert?(row:AdminRow)=>displayValue(key,row):undefined,
+   displayValue:isSubscription||isSeatRegister||isInvitation||isAudit||isUsers||isSessions||isPrivacy||isOrganizations||isSecurity||isIdentity||isAlert?(row:AdminRow)=>displayValue(key,row):undefined,
    filter:kind?{kind,options}:undefined,render:(row:AdminRow)=>{
   if (key === 'modules' && isUsers && (row[key] == null || row[key] === 'Non renseigné')) return userCopy.unknown;
   if(key==='modules'||key==='module_keys')return <P6Domains domains={moduleKeys(row[key]).filter(key=>key!=='Non renseigné')}/>;
@@ -263,6 +268,10 @@ export function AdminWorkspace({context,section,model,organizationLookup,organiz
    const knownStatus=Object.hasOwn(invitationStatusTones,status);
    const tone=key==='delivery_state'?invitationDeliveryTones[delivery]:knownStatus?invitationStatusTones[status as keyof typeof invitationStatusTones]:'neutral';
    return <P6SemanticBadge label={String(displayValue(key,row))} semanticValue={key==='delivery_state'?delivery:knownStatus?status:'unknown'} tone={tone}/>;
+  }
+  if(isSubscription&&key==='status'){
+   const status=adminSubscriptionStatus(row[key],language);
+   return <P6SemanticBadge label={status.label} semanticValue={String(row[key]??'unknown')} tone={status.tone}/>;
   }
   return key==='status'&&canonicalStatus(row[key])?<P6StatusBadge status={canonicalStatus(row[key])}/>:<span>{displayValue(key,row)}</span>;
   }};
@@ -357,10 +366,10 @@ export function AdminWorkspace({context,section,model,organizationLookup,organiz
    {isInvitation && productOptions && canOfferAdminInvitationAction(context,"create_invitation") && <AdminInvitationCreateAction context={context} options={productOptions}/>}
    {isInvitation&&context.scope==="tenant"&&!canOfferAdminInvitationAction(context,"create_invitation")&&<p className="text-sm text-slate-600 dark:text-slate-300">{invitationCopy.commandUnavailable}</p>}
    {demoLicenceOperations&&<AdminSaasControlPlane view="subscriptions" operationsOnly actorId={context.actorId}/>}
-   <P6DataTable<AdminRow> contextKey={`admin-${section}`} label={tableLabel} rows={model.rows} columns={columns} selectedId={(selectedInvitation??selectedAudit??selectedUser??selectedSession??selectedPrivacy??selectedOrganization??selectedSecurity??selectedIdentity??selectedAlert??selectedSubscription)?.id} emptyTitle={isInvitation?invitationCopy.noRows:isAudit?auditCopy.empty:isUsers?userCopy.noUsers:isSessions?sessionCopy.empty:isPrivacy?privacyCopy.empty:isOrganizations?organizationCopy.empty:isSecurity?securityCopy.empty:isIdentity?identityCopy.empty:isAlert?alertsCopy.empty:undefined} emptyDescription={isInvitation?invitationCopy.noRowsDescription:isAlert?alertsCopy.emptyDetail:undefined}
+   <P6DataTable<AdminRow> contextKey={`admin-${section}`} label={tableLabel} rows={model.rows} columns={columns} selectedId={(selectedInvitation??selectedAudit??selectedUser??selectedSession??selectedPrivacy??selectedOrganization??selectedSecurity??selectedIdentity??selectedAlert??selectedSubscription)?.id} emptyTitle={isSubscription?copy.empty:isInvitation?invitationCopy.noRows:isAudit?auditCopy.empty:isUsers?userCopy.noUsers:isSessions?sessionCopy.empty:isPrivacy?privacyCopy.empty:isOrganizations?organizationCopy.empty:isSecurity?securityCopy.empty:isIdentity?identityCopy.empty:isAlert?alertsCopy.empty:undefined} emptyDescription={isInvitation?invitationCopy.noRowsDescription:isAlert?alertsCopy.emptyDetail:undefined}
     canExport={!isInvitation} canCopy={!isInvitation||context.permissions.includes('READ')} copyMode={isInvitation?'data':'visual'} legend={isInvitation?invitationCopy.consultationScope:isPrivacy?privacyCopy.scope:undefined}
     selectablePageSize={!model.limited&&model.page===0}
-    exportConfig={{fileName:`p6one-admin-${section}`,columns:isInvitation||isAudit||isUsers||isSessions||isPrivacy||isOrganizations||isSecurity||isIdentity||isAlert?entries.map(([key,label])=>({key,label,value:row=>displayValue(key,row)})):undefined}} onSelect={setDetail} actions={row=>section === "users" && productOptions ? <AdminUserProductActions context={context} row={row} options={productOptions} onView={()=>setDetail(row)}/> : section === "identities"&&productOptions&&context.membershipLifecycleActions===undefined ? <AdminIdentityActions context={context} row={row} options={productOptions} onView={()=>setDetail(row)}/> : isInvitation ? <AdminInvitationRowActions context={context} row={row} onView={()=>setDetail(row)}/> : section === "privacy"&&context.membershipLifecycleActions===undefined ? <AdminPrivacyRowActions context={context} row={row} onView={()=>setDetail(row)}/> : isSubscription && !demoLicenceOperations && "planChoices" in model && context.membershipLifecycleActions===undefined ? <AdminSubscriptionActions context={context} row={row} choices={model.planChoices} onView={()=>setDetail(row)}/> : <P6ActionMenu label={isAudit?String(displayValue('action_key',row)):isSessions?`${displayValue('account_name',row)} · ${displayValue('created_at',row)}`:isOrganizations?adminOrganizationValue("name",row.name,language):isSecurity||isAlert?adminSecurityValue("full_name",row.full_name,language):String(row.full_name ?? row.name ?? (isSeatRegister?seatCopy.row:"ligne"))} onView={()=>setDetail(row)}/>}/>
+    exportConfig={{fileName:`p6one-admin-${section}`,columns:isSubscription||isInvitation||isAudit||isUsers||isSessions||isPrivacy||isOrganizations||isSecurity||isIdentity||isAlert?entries.map(([key,label])=>({key,label,value:row=>displayValue(key,row)})):undefined}} onSelect={setDetail} actions={row=>section === "users" && productOptions ? <AdminUserProductActions context={context} row={row} options={productOptions} onView={()=>setDetail(row)}/> : section === "identities"&&productOptions&&context.membershipLifecycleActions===undefined ? <AdminIdentityActions context={context} row={row} options={productOptions} onView={()=>setDetail(row)}/> : isInvitation ? <AdminInvitationRowActions context={context} row={row} onView={()=>setDetail(row)}/> : section === "privacy"&&context.membershipLifecycleActions===undefined ? <AdminPrivacyRowActions context={context} row={row} onView={()=>setDetail(row)}/> : isSubscription && !demoLicenceOperations && "planChoices" in model && context.membershipLifecycleActions===undefined ? <AdminSubscriptionActions context={context} row={row} choices={model.planChoices} onView={()=>setDetail(row)}/> : <P6ActionMenu label={isAudit?String(displayValue('action_key',row)):isSessions?`${displayValue('account_name',row)} · ${displayValue('created_at',row)}`:isOrganizations?adminOrganizationValue("name",row.name,language):isSecurity||isAlert?adminSecurityValue("full_name",row.full_name,language):String(row.full_name ?? row.name ?? (isSeatRegister?seatCopy.row:"ligne"))} onView={()=>setDetail(row)}/>}/>
    {isAlert&&<p role="status" className="text-xs">{adminAlertCount(language,model.rows.length,model.limited?model.total:null,model.page+1)}. {alertsCopy.scope}</p>}
    {(model.limited||model.page>0) && <nav aria-label={pagination.label} className="flex flex-wrap items-center justify-between gap-2 text-xs">
      {!isAlert&&<p>{pagination.page(model.total,model.page+1)} {!isInvitation&&!isPrivacy&&pagination.scope}</p>}

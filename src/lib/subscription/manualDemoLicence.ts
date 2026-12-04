@@ -1,3 +1,5 @@
+import { parsePlatformOrganizationLookup, parsePlatformOrganizationRegistryPage } from "../admin/platformOrganizationLookup.ts";
+
 export const manualDemoLicenceEnvironment = (url: string | undefined) => url === "https://rstazhtzkfftspusooqc.supabase.co";
 
 export function missingSubscriptionCapacity(error: { code?: string; message: string } | null) {
@@ -97,6 +99,23 @@ export function manualLicenceOrganizations(
   const available = new Set(verifiedIds);
   const known = organizations.filter(({ id }) => available.delete(id));
   return [...known, ...Array.from(available, (id) => ({ id, name: referenceLabel + " " + id }))];
+}
+
+export async function readManualLicenceOrganization(
+  id: string,
+  readRegistry: (field: "registry_reference" | "reference", id: string) => PromiseLike<{
+    data: unknown; error: { code?: string; message: string } | null;
+  }>,
+) {
+  const lookup = parsePlatformOrganizationLookup(id, "reference");
+  if (lookup.state !== "search" || lookup.value !== id) return null;
+  let result = await readRegistry("registry_reference", id);
+  if (result.error?.code === "22023" && result.error.message === "VALIDATION_ERROR") {
+    result = await readRegistry("reference", id);
+  }
+  if (result.error) return null;
+  const row = parsePlatformOrganizationRegistryPage(result.data, 0, lookup)?.rows[0];
+  return row ? { id: row.id, name: row.name } : null;
 }
 
 export type ManualLicenceAction = "extend" | "suspend" | "reactivate" | "revoke";

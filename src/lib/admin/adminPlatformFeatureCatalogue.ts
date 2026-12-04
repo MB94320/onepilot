@@ -7,6 +7,12 @@ export type AdminPlatformFeature=CommercialFeature & {
  module_active:boolean|null;
 };
 
+export const adminFeatureCatalogueWorkspaceDefaults={admin_feature:""};
+
+export function adminPlatformFeatureSelection(features:readonly AdminPlatformFeature[],references:readonly string[]){
+ return references.length===1&&references[0]?features.find(feature=>feature.feature_key===references[0])??null:null;
+}
+
 const availability=["AVAILABLE","PLANNED","CONTRACT"] as const;
 const isRecord=(value:unknown):value is Record<string,unknown>=>Boolean(value)&&typeof value==="object"&&!Array.isArray(value);
 const nonempty=(value:unknown):value is string=>typeof value==="string"&&value.trim()!=="";

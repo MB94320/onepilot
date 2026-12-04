@@ -9,10 +9,16 @@ const states:Record<SubscriptionState,{label:string;semantic:string;tone:Busines
  cancel_at_period_end:{label:'Résiliation en fin de période',semantic:'pending',tone:'warning'},
  cancelled:{label:'Résilié',semantic:'cancelled',tone:'neutral'},expired:{label:'Expiré',semantic:'blocked',tone:'danger'},
 };
-export function subscriptionStatePresentation(value:string){
+const englishStates:Record<SubscriptionState,string>={
+ trialing:'Trial',active:'Active',past_due:'Past due',suspended:'Suspended',
+ cancel_at_period_end:'Cancels at period end',cancelled:'Cancelled',expired:'Expired',
+};
+export function subscriptionStatePresentation(value:string,locale:'fr'|'en'='fr'){
  const entry=Object.hasOwn(states,value)?states[value as SubscriptionState]:null;
- return {label:entry?.label??'Statut non reconnu',tone:entry?.tone??'neutral',color:p6ChartCategoryColor('status',entry?.semantic??'unknown')};
+ const label=entry?(locale==='en'?englishStates[value as SubscriptionState]:entry.label):(locale==='en'?'Unknown status':'Statut non reconnu');
+ return {label,tone:entry?.tone??'neutral',color:p6ChartCategoryColor('status',entry?.semantic??'unknown')};
 }
-export function subscriptionCycleLabel(value:string){
- return ({monthly:'Mensuel',annual:'Annuel',manual:'Manuel'} as Record<string,string>)[value]??'Cycle non reconnu';
+export function subscriptionCycleLabel(value:string,locale:'fr'|'en'='fr'){
+ const cycles=locale==='en'?{monthly:'Monthly',annual:'Annual',manual:'Manual'}:{monthly:'Mensuel',annual:'Annuel',manual:'Manuel'};
+ return Object.hasOwn(cycles,value)?cycles[value as keyof typeof cycles]:locale==='en'?'Unknown billing cycle':'Cycle non reconnu';
 }

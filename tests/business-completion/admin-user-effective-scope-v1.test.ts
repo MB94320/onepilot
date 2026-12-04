@@ -8,6 +8,7 @@ import ts from 'typescript';
 import * as rulePage from '../../src/lib/admin/adminAccessRulePage.ts';
 import * as windows from '../../src/lib/admin/adminUserAccessScope.ts';
 import * as userCopy from '../../src/lib/admin/adminUsersCopy.ts';
+import * as adminContext from '../../src/lib/admin/adminContext.ts';
 import * as workspace from '../../src/lib/admin/adminUsersWorkspace.ts';
 import {formatP6DateTime} from '../../src/lib/p6-ui/formatters.ts';
 const {adminUserAccessModules,adminUserGrantWindowState}=windows;
@@ -34,21 +35,23 @@ test('tenant User details show only permitted rule dates and restore the validit
  const compiled=ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX},reportDiagnostics:true});
  assert.equal(compiled.diagnostics?.length,0);
  const fallback=createRequire(import.meta.url);
- function render(language:'FR'|'EN',scope:'tenant'|'platform',search='',access?:windows.AdminUserAccessSources){
+ function render(language:'FR'|'EN',scope:'tenant'|'platform',search='',access?:windows.AdminUserAccessSources,membershipEndsAt?:string){
   const address=new URL('http://localhost/admin?'+search);
   const dependencies:Record<string,unknown>={
    './AdminProjectRoles':{AdminProjectRoles:()=>null},
    './AdminMembershipHistory':{AdminMembershipHistory:()=>null},
+   './AdminMembershipArchive':{AdminMembershipArchive:()=>null},
+   './AdminProductActions':{AdminMembershipRevocationAction:()=>null},
    'next/navigation':{useSearchParams:()=>new URLSearchParams(address.searchParams.toString())},
    '@/components/p6/useWorkspaceQuery':{useWorkspaceQuery:()=>[{},()=>{}]},
    '@/components/p6/P6Domains':{P6Domains:()=>null},'@/components/golden/GoldenPage':{},
-   '@/components/p6/P6Primitives':{P6Button:'button',P6SemanticBadge:({label}:{label:string})=>React.createElement('span',null,label),
+   '@/components/p6/P6Primitives':{P6Button:'button',P6SemanticBadge:({label,tone}:{label:string;tone:string})=>React.createElement('span',{'data-tone':tone},label),
     P6CoverageNotice:({title}:{title:string})=>React.createElement('p',null,title),P6EmptyState:({title}:{title:string})=>React.createElement('p',null,title)},
-   '@/lib/admin/adminUsersCopy':userCopy,'@/lib/admin/adminUsersWorkspace':workspace,'@/lib/admin/adminAccessRulePage':rulePage,'@/lib/admin/adminUserAccessScope':windows,'@/lib/p6-ui/formatters':{formatP6DateTime},
+   '@/lib/admin/adminUsersCopy':userCopy,'@/lib/admin/adminUsersWorkspace':workspace,'@/lib/admin/adminAccessRulePage':rulePage,'@/lib/admin/adminUserAccessScope':windows,'@/lib/admin/adminContext':adminContext,'@/lib/p6-ui/formatters':{formatP6DateTime},
   };
   const shipped={} as {AdminUserDetails:React.ComponentType<Record<string,unknown>>};
   new Function('require','exports',compiled.outputText)((id:string)=>dependencies[id]??fallback(id),shipped);
-  return renderToStaticMarkup(React.createElement(shipped.AdminUserDetails,{row:{id:user,memberships:access?[{organization_id:tenant,organization:'Asteria',role:'member',status:'active'}]:[]},context:{scope,activeTenantId:tenant},
+  return renderToStaticMarkup(React.createElement(shipped.AdminUserDetails,{row:{id:user,memberships:access?[{organization_id:tenant,organization:'Asteria',role:'member',status:'active',ends_at:membershipEndsAt}]:[]},context:{scope,activeTenantId:tenant},
    options:{grants,projects,modules:[{key:'finance',label:'Finance'}],tenantUserAccess:access,organizations:[{id:tenant,name:'Asteria'},{id:foreign,name:'Orion'}]},language}));
  }
  const restored=render('EN','tenant','admin_user_rule=deny&admin_user_rule_state=expired');
@@ -67,7 +70,7 @@ test('tenant User details show only permitted rule dates and restore the validit
  assert.match(wrongScope,/Un filtre de cette fiche n’est plus disponible/);
  assert.doesNotMatch(wrongScope,/Project [12345]/);
  const delegated:windows.AdminUserExplicitRule={
-  ...grant(),id:'finance-rule',organization_id:tenant,user_id:user,module_key:'finance',scope_key:'finance.billing',
+  ...grant({starts_at:'2000-01-01T10:00:00Z'}),id:'finance-rule',organization_id:tenant,user_id:user,module_key:'finance',scope_key:'finance.billing',
   scope_id:tenant,permission_key:'READ',effect:'allow',
  };
  const access:windows.AdminUserAccessSources={rules:[delegated],rolePermissions:[
@@ -81,7 +84,17 @@ test('tenant User details show only permitted rule dates and restore the validit
  assert.match(tree,/Règle explicite/);
  assert.match(tree,/finance\.billing/);
  assert.match(tree,/Le serveur vérifie les droits effectifs/);
+ assert.match(tree,/data-tone="neutral">Autorisation<\/span>/);
+ assert.match(tree,/Dans sa période/);
+ assert.doesNotMatch(tree,/Applicable maintenant|Adhésion inactive|Un refus en cours/);
  assert.doesNotMatch(tree,new RegExp(tenant));
+ const restricted={...access,rules:[delegated,{...delegated,id:'finance-denial',effect:'deny' as const}]};
+ const restrictedTree=render('FR','tenant','',restricted);
+ assert.match(restrictedTree,/Un refus en cours est enregistré pour cette action et ce périmètre/);
+ assert.match(restrictedTree,/data-tone="danger">Refus<\/span>/);
+ const expiredMembership=render('EN','tenant','',restricted,'2001-01-01T17:00:00Z');
+ assert.match(expiredMembership,/Membership is inactive at the time of review/);
+ assert.match(expiredMembership,/A current denial is recorded for this action and scope/);
  const notLoaded=render('EN','tenant','',{...access,rules:null});
  assert.match(notLoaded,/An access source is unavailable/);
  assert.doesNotMatch(notLoaded,/No role permission or explicit rule|finance\.billing/);
@@ -89,6 +102,24 @@ test('tenant User details show only permitted rule dates and restore the validit
  assert.match(partial,/Older rules may exist/);
  assert.doesNotMatch(partial,/No role permission or explicit rule/);
  assert.doesNotMatch(render('FR','platform','',access),/Sources des droits d’accès|finance\.billing/);
+});
+
+test('a loaded restriction is flagged only for a current allow on the same tenant, user, action and object',()=>{
+ const allow:windows.AdminUserExplicitRule={
+  ...grant(),id:'allow',organization_id:'tenant-a',user_id:'recipient',module_key:'projects',
+  permission_key:'READ',scope_key:'projects.planning',scope_id:'project-a',effect:'allow',
+ };
+ const deny={...allow,id:'deny',effect:'deny' as const};
+ for(const unrelated of [
+  {...deny,organization_id:'tenant-b'}, {...deny,user_id:'another-recipient'}, {...deny,module_key:'finance'},
+  {...deny,permission_key:'WRITE'}, {...deny,scope_key:'project'}, {...deny,scope_id:'project-b'},
+  {...deny,ends_at:new Date(now).toISOString()}, {...deny,revoked_at:new Date(now).toISOString()},
+ ])assert.equal(windows.adminUserRulePresentation([allow,unrelated],now)[0].exactRestrictionLoaded,false);
+ const [allowed,restriction]=windows.adminUserRulePresentation([allow,deny],now);
+ assert.equal(allowed.exactRestrictionLoaded,true);
+ assert.equal(restriction.exactRestrictionLoaded,false);
+ const expired={...allow,ends_at:new Date(now).toISOString()};
+ assert.equal(windows.adminUserRulePresentation([expired,deny],now)[0].exactRestrictionLoaded,false);
 });
 
 test('Project grant windows mirror canonical start, end and revocation boundaries without granting authority',()=>{

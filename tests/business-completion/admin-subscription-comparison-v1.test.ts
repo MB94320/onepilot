@@ -5,7 +5,7 @@ import {test} from 'node:test';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
-import {adminCataloguePlanSelection,adminRequestedSubscriptionComparison,adminSubscriptionComparison,adminSubscriptionComparisonCopy,adminSubscriptionSelection,adminSubscriptionWorkspaceDefaults} from '../../src/lib/admin/subscriptionComparison.ts';
+import {adminCataloguePlanSelection,adminRequestedSubscriptionComparison,adminSubscriptionComparison,adminSubscriptionComparisonCopy,adminSubscriptionSelection,adminSubscriptionValue,adminSubscriptionWorkspaceDefaults} from '../../src/lib/admin/subscriptionComparison.ts';
 import * as comparison from '../../src/lib/admin/subscriptionComparison.ts';
 import * as adminContext from '../../src/lib/admin/adminContext.ts';
 import * as invitations from '../../src/lib/admin/adminInvitationWorkspaceCopy.ts';
@@ -22,6 +22,17 @@ const catalogue:CommercialCatalogue={
  plans:[plan(currentId,'ACTIVE',2),plan(historicalId,'RETIRED',1)],features:[],delivery_note:'Test catalogue',
  education_offer:{offer_key:'education',price_cents:0,currency:'EUR',status:'DRAFT',tax_basis:'TTC'},
 };
+
+test('subscription table and export share locale-aware state, cycle and UTC expiry',()=>{
+ const end='2026-12-05T00:00:00Z';
+ assert.equal(adminSubscriptionValue('status','trialing','FR'),'Essai');
+ assert.equal(adminSubscriptionValue('status','trialing','EN'),'Trial');
+ assert.equal(adminSubscriptionValue('billing_cycle','manual','EN'),'Manual');
+ assert.equal(adminSubscriptionValue('ends_at',end,'FR'),'05/12/2026 · 00:00');
+ assert.equal(adminSubscriptionValue('ends_at',end,'EN'),'2026/12/05 · 00:00');
+ assert.equal(adminSubscriptionValue('ends_at',null,'EN'),'Not provided');
+ assert.equal(adminSubscriptionComparisonCopy.EN.end,'Expiry (UTC)');
+});
 
 test('subscription comparison uses the exact current LIVE plan version only',()=>{
  assert.deepEqual(adminSubscriptionComparison({plan_version_id:currentId},catalogue,'LIVE'),{state:'available',planId:currentId});

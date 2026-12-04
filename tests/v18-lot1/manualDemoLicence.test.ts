@@ -19,6 +19,7 @@ import {
   manualLicenceModulePreview,
   missingSubscriptionCapacity,
   readCurrentManualLicencePages,
+  readManualLicenceOrganization,
   validManualLicence,
 } from "../../src/lib/subscription/manualDemoLicence.ts";
 
@@ -64,6 +65,35 @@ test("the licence selector keeps authoritative targets outside the membership re
   assert.deepEqual(manualLicenceOrganizations(listed, [], "Référence"), []);
 });
 
+test("an exact platform registry result labels an eligible licence target without replacing its UUID", async () => {
+  const id = "10000000-0000-4000-8000-000000000001";
+  const other = "10000000-0000-4000-8000-000000000002";
+  const row = { id, name: "Synthetic company", slug: "qa-synthetic", type: "company", created_at: "2026-12-03T10:00:00Z" };
+  const page = { scope: "platform", offset: 0, limit: 50, total: 1, rows: [row] };
+  const lookups: string[] = [];
+  const named = await readManualLicenceOrganization(id, async (field, reference) => {
+    lookups.push(field);
+    assert.equal(reference, id);
+    return field === "registry_reference"
+      ? { data: null, error: { code: "22023", message: "VALIDATION_ERROR" } }
+      : { data: page, error: null };
+  });
+  assert.deepEqual(lookups, ["registry_reference", "reference"]);
+  assert.deepEqual(named, { id, name: row.name });
+  assert.deepEqual(manualLicenceOrganizations(named ? [named] : [], [id], "Référence"), [named]);
+  assert.deepEqual(manualLicenceOrganizations(named ? [named] : [], [], "Référence"), []);
+  for (const invalid of [{ ...page, scope: "tenant" }, { ...page, rows: [{ ...row, id: other }] }]) {
+    const result = await readManualLicenceOrganization(id, async () => ({ data: invalid, error: null }));
+    assert.equal(result, null);
+    assert.deepEqual(manualLicenceOrganizations([], [id], "Référence"), [{ id, name: `Référence ${id}` }]);
+  }
+  const denied = await readManualLicenceOrganization(id, async (field) => {
+    assert.equal(field, "registry_reference");
+    return { data: null, error: { code: "42501", message: "ROLE_DENIED" } };
+  });
+  assert.equal(denied, null);
+});
+
 test("only the hosted DEMO tolerates a known missing historical capacity projection", () => {
   assert.equal(manualDemoLicenceEnvironment("https://rstazhtzkfftspusooqc.supabase.co"), true);
   assert.equal(manualDemoLicenceEnvironment("https://other.supabase.co"), false);
@@ -103,7 +133,8 @@ test("the mounted platform subscription register embeds manual operations on hos
   assert.match(embedded, /return <section/);
   assert.match(operations, /queryKey: \["admin-manual-subscription-lifecycle-targets", actorId\]/);
   assert.match(embedded, /disabled=\{pending \|\| Boolean\(licenceUnavailable\)/);
-  assert.match(embedded, /lifecycleTargets\.data\?\.ids\.includes\(row\.id\)/);
+  assert.match(operations, /const lifecycleRows = lifecycleTargets\.isFetching \? \[\] : subscriptions\.filter\(\(row\) => lifecycleTargets\.data\?\.ids\.includes\(row\.id\)\)/);
+  assert.match(embedded, /lifecycleRows\.map\(\(row\) => <option key=\{row\.id\} value=\{row\.id\}>\{manualOrganizationLabel\(row\.organization_id\)\}/);
   assert.match(embedded, /lifecycleTargets\.isPending \|\| lifecycleTargets\.isFetching \|\| lifecycleTargets\.data\?\.unavailable/);
   assert.doesNotMatch(embedded, /GoldenTable|P6DataTable/);
   const assignment = operations.slice(operations.indexOf("  const saveAssignment"), operations.indexOf("  const licenceExtension"));

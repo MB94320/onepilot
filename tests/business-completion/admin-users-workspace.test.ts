@@ -101,6 +101,6 @@ test('the authorized detail only joins project names inside the grant tenant and
  assert.match(detail,/adminUserGrantWindowState\(grant\)/);
  assert.match(detail,/copy\.grantStates\[windowState\]/);
  assert.match(detail,/project\.id===grant\.scope_id&&project\.organization_id===grant\.organization_id/);
- assert.match(detail,/effect==='allow'\?'success':effect==='deny'\?'danger':'neutral'/);
+ assert.match(detail,/effect==='deny'&&windowState==='current'\?'danger':'neutral'/);
  assert.doesNotMatch(detail,/fetch\(|useQuery|runCommand/);
 });

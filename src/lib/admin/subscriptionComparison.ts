@@ -1,3 +1,5 @@
+import {formatP6DateTime} from '../p6-ui/formatters.ts';
+import {subscriptionCycleLabel,subscriptionStatePresentation} from '../subscription/presentation.ts';
 import {currentCommercialOffers} from '../subscription/catalogueSelection.ts';
 import type {CommercialCatalogue} from '../subscription/commercial.ts';
 
@@ -64,15 +66,32 @@ export function adminRequestedSubscriptionComparison(
 
 export const adminSubscriptionComparisonCopy={
  FR:{
+  plan:'Plan actuel',version:'Version',cycle:'Cycle',state:'État',start:'Début (UTC)',end:'Échéance (UTC)',unknown:'Non renseigné',empty:'Aucun abonnement dans ce périmètre',
   compare:'Comparer les offres',closeComparison:'Fermer la comparaison',returnToContract:'Revenir au contrat',details:'Détail du contrat',
   unavailable:'Contrat indisponible',unavailableDescription:'Ce contrat ne figure pas dans le lot autorisé actuellement chargé.',back:'Retour aux abonnements',
   compareExact:'Comparer cette version exacte',selectedExact:'Version souscrite sélectionnée',
   planUnavailable:'Version non comparable',planUnavailableDescription:'La version exacte du contrat ne figure pas parmi les offres courantes du catalogue LIVE. Aucune autre version n’est substituée.',
  },
  EN:{
+  plan:'Current plan',version:'Version',cycle:'Billing cycle',state:'Status',start:'Start (UTC)',end:'Expiry (UTC)',unknown:'Not provided',empty:'No subscriptions in this scope',
   compare:'Compare plans',closeComparison:'Close comparison',returnToContract:'Back to contract',details:'Contract details',
   unavailable:'Contract unavailable',unavailableDescription:'This contract is not present in the currently loaded authorised results.',back:'Back to subscriptions',
   compareExact:'Compare this exact version',selectedExact:'Subscribed version selected',
   planUnavailable:'Version unavailable for comparison',planUnavailableDescription:'The exact contract version is not among the current offers in the LIVE catalogue. No other version is substituted.',
  },
 } as const;
+
+export function adminSubscriptionStatus(value:unknown,language:keyof typeof adminSubscriptionComparisonCopy){
+ const status=subscriptionStatePresentation(String(value??''),language==='EN'?'en':'fr');
+ return {...status,label:value==null||value===''?adminSubscriptionComparisonCopy[language].unknown:status.label};
+}
+
+export function adminSubscriptionValue(key:string,value:unknown,language:keyof typeof adminSubscriptionComparisonCopy){
+ const locale=language==='EN'?'en':'fr';
+ const fallback=adminSubscriptionComparisonCopy[language].unknown;
+ if(value==null||value==='')return fallback;
+ if(key==='billing_cycle')return subscriptionCycleLabel(String(value),locale);
+ if(key==='status')return adminSubscriptionStatus(value,language).label;
+ if(key==='starts_at'||key==='ends_at')return formatP6DateTime(typeof value==='string'?value:null,{locale,timeZone:'UTC',fallback});
+ return typeof value==='string'||typeof value==='number'?value:fallback;
+}

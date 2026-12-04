@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import test from "node:test";
-import { parseAdminPlatformFeatureCatalogue } from "../../src/lib/admin/adminPlatformFeatureCatalogue.ts";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
+import * as catalogue from "../../src/lib/admin/adminPlatformFeatureCatalogue.ts";
 import { readAdminModel } from "../../src/lib/server/admin/readModelCore.ts";
 import type { AdminContext } from "../../src/lib/admin/adminContext.ts";
+import { p6CopyDataText } from "../../src/lib/p6-ui/copyData.ts";
+import { domainLabel } from "../../src/lib/p6-ui/domainLabels.ts";
+import { mergeWorkspaceQuery } from "../../src/lib/p6-ui/workspaceQuery.ts";
+
+const {parseAdminPlatformFeatureCatalogue}=catalogue;
 
 const platform:AdminContext={
  scope:"platform",activeTenantId:null,tenantReference:null,tenantName:null,actorId:"synthetic",
@@ -79,4 +88,53 @@ test("the mounted platform workspace exposes the canonical table and keeps comme
  assert.match(table,/onSelect=\{setDetail\}/);
  assert.match(table,/\{label:labels.entitlement,value:detail.entitlement_key\}/);
  assert.doesNotMatch(table,/mutate|adminCommand|set_licensed_seats|change_plan/);
+});
+
+test("the exact feature opens on reload and copy/export includes canonical references",()=>{
+ const encoded=ts.transpileModule(readFileSync("src/components/admin/AdminPlatformFeatureCatalogue.tsx","utf8"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX},
+ }).outputText;
+ type Feature=catalogue.AdminPlatformFeature;
+ type TableConfig={selectedId?:string;onSelect:(row:Feature)=>void;exportConfig:{columns:{key:string;label:string;value:(row:Feature)=>string}[]}};
+ let search=new URLSearchParams('admin_plan=pro&admin_feature=quality.capa');
+ let captured:TableConfig|undefined;
+ let closeDrawer:(()=>void)|undefined;
+ const modules:Record<string,unknown>={
+  "next/navigation":{useSearchParams:()=>search},
+  "@/components/p6/useWorkspaceQuery":{useWorkspaceQuery:(defaults:Record<string,string>)=>[{},(updates:Record<string,string>)=>{
+   search=new URLSearchParams(mergeWorkspaceQuery(search,defaults,updates));
+  }]},
+  "@/components/p6/P6DataTable":{P6DataTable:(props:TableConfig)=>{captured=props;return null;}},
+  "@/components/p6/P6Primitives":{
+   P6Button:()=>null,P6SemanticBadge:()=>null,P6PropertyGrid:()=>null,
+   P6CoverageNotice:({title}:{title:string})=>React.createElement("p",null,title),
+   P6Drawer:({title,onClose,children}:{title:string;onClose:()=>void;children:React.ReactNode})=>{
+    closeDrawer=onClose;
+    return React.createElement("article",null,title,children);
+   },
+  },
+  "@/lib/admin/adminPlatformFeatureCatalogue":catalogue,
+  "@/lib/p6-ui/domainLabels":{domainLabel},
+ };
+ const component={} as {AdminPlatformFeatureCatalogue:React.ComponentType<{features:Feature[]|null;language:"FR"|"EN"}>};
+ const fallback=createRequire(import.meta.url);
+ new Function("require","exports",encoded)((name:string)=>modules[name]??fallback(name),component);
+ const features=parseAdminPlatformFeatureCatalogue(source)!;
+ const render=(rows:Feature[]|null=features)=>renderToStaticMarkup(React.createElement(component.AdminPlatformFeatureCatalogue,{features:rows,language:"FR"}));
+ assert.match(render(),/Description publiée/);
+ assert.equal(captured?.selectedId,"quality.capa");
+ assert.deepEqual(captured?.exportConfig.columns.map(column=>column.key),["feature_key","feature","module","category","availability","entitlement_key"]);
+ const clipboard=p6CopyDataText([features[0]],captured!.exportConfig.columns);
+ assert.equal(clipboard.split("\n")[1],"quality.capa\tAudits\tQualité\tQualité\tDisponible\tfeature.quality_advanced");
+ closeDrawer?.();
+ assert.equal(search.toString(),"admin_plan=pro");
+ captured?.onSelect(features[1]);
+ assert.equal(search.get("admin_feature"),"ai.writing");
+ assert.equal(search.get("admin_plan"),"pro");
+ search=new URLSearchParams("admin_feature=unknown&admin_feature=quality.capa");
+ assert.match(render(),/Fonctionnalité indisponible/);
+ assert.doesNotMatch(render(),/Description publiée/);
+ search=new URLSearchParams("admin_feature=quality.capa");
+ assert.match(render(null),/Source du catalogue fonctionnel indisponible/);
+ assert.doesNotMatch(render(null),/Description publiée/);
 });
