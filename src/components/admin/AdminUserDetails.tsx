@@ -111,7 +111,7 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
       <div><dt>{copy.status}</dt><dd>{adminUserValue('status',context.scope==='tenant'&&row.membership_status==='revoked'?'revoked':adminMembershipDisplayStatus(membership),language)}</dd></div>
       <div><dt>{copy.modules}</dt><dd><P6Domains domains={membership.module_keys??[]}/></dd></div>
       {membership.starts_at&&<div><dt>{copy.membershipStart}</dt><dd>{date(membership.starts_at)}</dd></div>}
-      {membership.ends_at&&<div><dt>{copy.membershipEnd}</dt><dd>{date(membership.ends_at)}</dd></div>}
+      {membership.ends_at&&<div><dt>{copy.membershipEnd}</dt><dd><time dateTime={membership.ends_at}>{date(membership.ends_at)}</time></dd></div>}
       {membership.revoked_at&&<div><dt>{copy.membershipRevokedAt}</dt><dd>{date(membership.revoked_at)}</dd></div>}
      </dl>
      {context.scope==='tenant'&&context.authoritySource!=='platform_superadmin'&&context.tenantReference&&membership.organization_id===context.activeTenantId&&

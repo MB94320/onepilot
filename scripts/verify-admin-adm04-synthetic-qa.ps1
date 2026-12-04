@@ -3,13 +3,15 @@ param(
  [Parameter(Mandatory=$true)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Build,
  [switch]$Execute,
  [ValidateSet('before','active','revoked')][string]$PartialPhase,
+ [ValidateSet('before','execute','revoke')][string]$CompanyDatedPhase,
  [guid]$InvitationId
 )
 $ErrorActionPreference='Stop'
 $hasInvitation=$PSBoundParameters.ContainsKey('InvitationId')
-if(($Execute -and $PartialPhase) -or
-   ($hasInvitation -and ($InvitationId -eq [guid]::Empty -or $PartialPhase -notin @('active','revoked'))) -or
-   (-not $hasInvitation -and $PartialPhase -in @('active','revoked'))){
+$requiresInvitation=($PartialPhase -in @('active','revoked') -or $CompanyDatedPhase -eq 'revoke')
+if(($Execute -and ($PartialPhase -or $CompanyDatedPhase)) -or ($PartialPhase -and $CompanyDatedPhase) -or
+   ($hasInvitation -and ($InvitationId -eq [guid]::Empty -or -not $requiresInvitation)) -or
+   (-not $hasInvitation -and $requiresInvitation)){
  throw 'Préciser une phase de recette partielle et sa référence exacte après activation ou révocation.'
 }
 $ref='rstazhtzkfftspusooqc'
@@ -47,6 +49,14 @@ try{
   $payload.recipient=Read-FixtureActor 'asteria-industries' 'writer' 'actors-asteria-industries-workflow-totp.dpapi.json'
   $flags+=@("--verify-partial-$PartialPhase")
   if($hasInvitation){$flags+=@($InvitationId.ToString())}
+ }elseif($CompanyDatedPhase){
+  $payload.recipient=Read-FixtureActor 'orion-freelance' 'reader' 'actors-orion-totp.dpapi.json'
+  $company='7c6d9571-76da-45e1-a5e4-0ec651404afd'
+  switch($CompanyDatedPhase){
+   'before' {$flags+=@('--verify-company-dated-preflight')}
+   'execute' {$flags+=@('--execute-company-dated',$company)}
+   'revoke' {$flags+=@('--revoke-company-dated',$company,$InvitationId.ToString())}
+  }
  }
  $payload | ConvertTo-Json -Compress -Depth 4 | node (Join-Path $PSScriptRoot 'verify-admin-adm04-qa-browser.mjs') $Build @flags
  if($LASTEXITCODE -ne 0){throw 'La recette ciblée ADM-04 est incomplète.'}

@@ -4,6 +4,7 @@ import {createRequire} from "node:module";
 import {isAbsolute} from "node:path";
 import {assertQaBuild,browserArgs,origin,signInSynthetic} from "./admin-qa-synthetic-browser.mjs";
 import {partialRecipientEmail,verifyPartialInvitationAccess} from "./admin-adm04-partial-recipe.mjs";
+import {datedRecipientEmail,parseDatedInvitationMode,runDatedRecipe} from "./admin-adm04-dated-recipe.mjs";
 
 const ref="rstazhtzkfftspusooqc";
 const orion="d3600000-0000-4000-8003-000000000000";
@@ -24,10 +25,11 @@ const execute=mode==="--execute";
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const partialPhase=mode?.match(/^--verify-partial-(before|active|revoked)$/)?.[1];
 const partialInvitation=process.argv[4];
+const datedMode=parseDatedInvitationMode(process.argv.slice(3));
 if(partialPhase){
  assert.ok(process.argv.length<6&&(partialPhase==="before"?partialInvitation===undefined:uuid.test(partialInvitation??"")),
   "Les preuves après activation ou révocation exigent la référence exacte de l’invitation.");
-}else assert.ok((mode===undefined||execute)&&process.argv.length<5,"Mode inconnu.");
+}else if(!datedMode)assert.ok((mode===undefined||execute)&&process.argv.length<5,"Mode inconnu.");
 
 const stdin=[];
 let size=0;
@@ -42,6 +44,7 @@ try{
  input=JSON.parse(Buffer.concat(stdin).toString("utf8").replace(/^\uFEFF/,""));
  const expectedActors=[["owner",ownerEmail]];
  if(execute||partialPhase)expectedActors.push(["recipient",partialPhase?partialRecipientEmail:inviteEmail]);
+ if(datedMode)expectedActors.push(["recipient",datedRecipientEmail]);
  if(input.ref!==ref||!expectedActors.every(([key,email])=>{
   const actor=input[key];
   return actor?.email===email&&uuid.test(actor.userId)&&typeof actor.password==="string"&&actor.password.length>=16&&
@@ -323,7 +326,9 @@ try{
  await signInSynthetic(ownerPage,ownerEmail,input.owner);
  const ownerMembership=await getProfile(ownerPage,ownerEmail);
  assert.ok(ownerMembership.some(row=>row.id===orion&&row.role==="owner"&&row.status==="active"),"Le propriétaire ORION n’est pas confirmé.");
- if(partialPhase){
+ if(datedMode){
+  await runDatedRecipe({browser,ownerPage,ownerMembership,recipient:input.recipient,getProfile,go,observePost,mode:datedMode});
+ }else if(partialPhase){
   await observePartialRecipe(browser,ownerPage);
  }else if(execute){
   const dialog=await ownerPreflight(ownerPage);
