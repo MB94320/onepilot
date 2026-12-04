@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
  [Parameter(Mandatory=$true)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Build,
+ [switch]$ManualLink,
  [switch]$Execute,
  [ValidateSet('before','active','revoked')][string]$PartialPhase,
  [ValidateSet('before','execute','revoke')][string]$CompanyDatedPhase,
@@ -12,7 +13,7 @@ param(
 $ErrorActionPreference='Stop'
 $hasInvitation=$PSBoundParameters.ContainsKey('InvitationId')
 $requiresInvitation=($PartialPhase -in @('active','revoked') -or $CompanyDatedPhase -eq 'revoke' -or $PartialDatedPhase -eq 'revoke' -or $CompanyHandoverPhase -eq 'revoke')
-$selectedModes=@(@($Execute.IsPresent,$PartialPhase,$CompanyDatedPhase,$PartialDatedPhase,$CompanyHandoverPhase) | Where-Object { $_ })
+$selectedModes=@(@($ManualLink.IsPresent,$Execute.IsPresent,$PartialPhase,$CompanyDatedPhase,$PartialDatedPhase,$CompanyHandoverPhase) | Where-Object { $_ })
 if($selectedModes.Count -gt 1 -or
    ($hasInvitation -and ($InvitationId -eq [guid]::Empty -or -not $requiresInvitation)) -or
    (-not $hasInvitation -and $requiresInvitation)){
@@ -46,10 +47,14 @@ function Read-FixtureActor([string]$Tenant,[string]$Role,[string]$FactorFile){
 
 $payload=$null
 try{
- $payload=[ordered]@{
-  ref=$ref
-  owner=Read-FixtureActor 'orion-freelance' 'owner' 'actors-orion-totp.dpapi.json'
+ $payload=[ordered]@{ref=$ref}
+ if($ManualLink){
+  $payload.recipient=Read-FixtureActor 'asteria-industries' 'writer' 'actors-asteria-industries-workflow-totp.dpapi.json'
+  $payload | ConvertTo-Json -Compress -Depth 4 | node (Join-Path $PSScriptRoot 'verify-admin-adm04-manual-link-qa-browser.mjs') $Build
+  if($LASTEXITCODE -ne 0){throw 'La recette du lien de rattachement est incomplète.'}
+  return
  }
+ $payload.owner=Read-FixtureActor 'orion-freelance' 'owner' 'actors-orion-totp.dpapi.json'
  $flags=@()
  if($Execute){
   $payload.recipient=Read-FixtureActor 'nexa-conseil' 'writer' 'actors-nexa-conseil-workflow-totp.dpapi.json'
@@ -86,7 +91,7 @@ try{
  if($LASTEXITCODE -ne 0){throw 'La recette ciblée ADM-04 est incomplète.'}
 }finally{
  if($payload){
-  $payload.owner.Clear()
+  if($payload.owner){$payload.owner.Clear()}
   if($payload.recipient){$payload.recipient.Clear()}
   $payload.Clear()
  }
