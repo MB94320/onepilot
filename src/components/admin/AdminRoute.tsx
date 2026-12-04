@@ -7,6 +7,8 @@ import type { PlatformOrganizationLookup } from "@/lib/admin/platformOrganizatio
 import { AdminAccessDenied } from "./AdminAccessDenied";
 import { AdminPlatformRuntimeSettings } from "./AdminPlatformRuntimeSettings";
 import { readAdminPlatformRuntimeConfiguration } from "@/lib/server/admin/platformRuntimeConfiguration";
+import { AdminPlatformPlanDrafts } from "./AdminPlatformPlanDrafts";
+import { readPlatformPlanDrafts } from "@/lib/server/admin/platformPlanDraftActions";
 
 export async function AdminRoute({scope,reference,section="overview",page=0,organizationLookup,organizationReference}: {scope:AdminScope;reference?:string;section?:string;page?:number;organizationLookup?:PlatformOrganizationLookup;organizationReference?:string}) {
  let context:AdminContext|null=null;
@@ -25,9 +27,10 @@ export async function AdminRoute({scope,reference,section="overview",page=0,orga
  if(platformEntry)redirect("/platform/admin");
  if(!context || !authorizedSection)throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
  const isPlatformSettings=context.scope==="platform"&&authorizedSection==="settings";
- const [model,configuration]=await Promise.all([
+ const [model,configuration,planDrafts]=await Promise.all([
   readAdminSection(context,authorizedSection,Number.isSafeInteger(page) && page>=0 ? page : 0,organizationLookup),
   isPlatformSettings?readAdminPlatformRuntimeConfiguration(context):null,
+  context.scope==="platform"&&authorizedSection==="plans"?readPlatformPlanDrafts(null):null,
  ]);
  // Deep links can outlive a page or a filter. Use the same guarded administrative registry for the exact reference.
  const detail=context.scope==="platform"&&authorizedSection==="organizations"&&organizationReference&&
@@ -42,5 +45,6 @@ export async function AdminRoute({scope,reference,section="overview",page=0,orga
  if(isPlatformSettings)return <div className="space-y-4">
   {workspace}<AdminPlatformRuntimeSettings configuration={configuration}/>
  </div>;
+ if(planDrafts)return <div className="space-y-4">{workspace}<AdminPlatformPlanDrafts initial={planDrafts}/></div>;
  return workspace;
 }
