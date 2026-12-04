@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import {assertQaBuild,browserArgs,nexaReaderPasswordInput,nexaReaderSecurityPath,origin,signInSynthetic,submitNexaReaderPassword} from "./admin-qa-synthetic-browser.mjs";
 import {awaitNexaStaffingTransition} from "./admin-qa-nexa-staffing-lifecycle.mjs";
 import {collectNexaGovernancePreflight,nexaGovernancePreflightObserved,nexaGovernanceTarget} from "./admin-qa-nexa-governance-preflight.mjs";
+import {nexaGovernancePath,nexaGovernancePositiveBuild,prepareNexaRetexCommand,verifyNexaRetexReceipt} from "./admin-qa-nexa-governance-positive.mjs";
 import {createRequire} from "node:module";
+import {randomUUID} from "node:crypto";
 import {isAbsolute} from "node:path";
+import {isDeepStrictEqual} from "node:util";
 
 const apiOrigin="https://rstazhtzkfftspusooqc.supabase.co";
 const projectCode="PRJ-2026-001";
@@ -33,6 +36,8 @@ const verifyPlanning=flags.includes("--planning-representations");
 const verifyStaffing=flags.includes("--staffing-read-only");
 const verifyAdministrativeAudit=flags.includes("--administrative-audit-read-only");
 const verifyNexaGovernance=flags.includes("--nexa-governance-preflight");
+const nexaRetexPhase=flags.find(flag=>flag.startsWith("--nexa-governance-positive="))?.split("=")[1];
+const nexaRetexRevision=flags.find(flag=>flag.startsWith("--nexa-governance-revision="))?.split("=")[1];
 const staffingPhase=flags.find(flag=>flag.startsWith("--staffing-phase="))?.slice("--staffing-phase=".length);
 const planningProject=flags.find(flag=>flag.startsWith("--planning-project="))?.slice("--planning-project=".length);
 const otherProject=flags.find(flag=>flag.startsWith("--other-project="))?.slice("--other-project=".length);
@@ -51,6 +56,7 @@ const planningOptions=["--planning-project", "--other-project", "--planning-task
 const optionNames=flags.map(flag=>flag.split("=",1)[0]);
 assert.ok(optionNames.length===new Set(optionNames).size&&flags.every((flag,index)=>recipeOptions.includes(flag)||
  (verifyStaffing&&flag.startsWith("--staffing-phase="))||
+ (["--nexa-governance-positive","--nexa-governance-revision"].includes(optionNames[index])&&flag.includes("="))||
  (verifyPlanning&&planningOptions.includes(optionNames[index])&&flag.includes("=")))&&
  flags.filter(flag=>flag.startsWith("--expect-")).length<=1,"Unknown recipe option.");
 
@@ -73,10 +79,17 @@ if(verifyStaffing){
    "NEXA reader requires manual AAL2 sign-in and an explicit baseline, active, or revoked phase.");
  }else assert.ok(useVault&&["staffing-writer","external"].includes(scenarioKey)&&staffingPhase===undefined,
   "Existing Staffing controls require their dedicated synthetic actor and protected credential input.");
-}else assert.ok(scenarioKey!=="staffing-reader"&&(scenarioKey!=="staffing-writer"||verifyNexaGovernance),"Use the dedicated Staffing recipe.");
+}else assert.ok(scenarioKey!=="staffing-reader"&&(scenarioKey!=="staffing-writer"||verifyNexaGovernance||nexaRetexPhase),"Use the dedicated Staffing recipe.");
 if(verifyNexaGovernance){
  assert.ok(useVault&&["staffing-writer","lead"].includes(scenarioKey)&&flags.length===2&&
   origin==="https://demo.p6one.com"&&/^[a-f0-9]{40}$/.test(build),"NEXA RETEX preflight requires the two dedicated synthetic actors and the exact public DEMO commit.");
+ delete process.env.DEBUG;
+ delete process.env.PWDEBUG;
+}
+if(nexaRetexPhase!==undefined||nexaRetexRevision!==undefined){
+ assert.ok(useVault&&flags.length===3&&origin==="https://demo.p6one.com"&&build===nexaGovernancePositiveBuild&&
+  ((nexaRetexPhase==="save"&&scenarioKey==="staffing-writer")||(nexaRetexPhase==="approve"&&scenarioKey==="lead"))&&
+  /^[1-9][0-9]{0,8}$/.test(nexaRetexRevision??""),"The RETEX positive recipe requires its exact actor, build and draft revision.");
  delete process.env.DEBUG;
  delete process.env.PWDEBUG;
 }
@@ -126,6 +139,10 @@ async function readSyntheticCredential(email){
   if(verifyInvitationReference&&(typeof c.userId!=="string"||!/^([0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12})$/i.test(c.userId)))throw Error();
   if(verifyAdministrativeAudit&&(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(c.historyTarget??"")||
     (scenarioKey==="administrator"?c.historyTarget===c.userId:c.historyTarget!==c.userId)))throw Error();
+  if(nexaRetexPhase){
+   const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+   if(!uuid.test(c.userId??"")||(nexaRetexPhase==="approve"&&(!uuid.test(c.editorId??"")||c.editorId===c.userId)))throw Error();
+  }
   return c;
  }catch{throw new Error("Invalid synthetic credential input.");}
 }
@@ -504,6 +521,52 @@ async function observeAdministrativeAudit(page,scenario,target){
  }));
 }
 
+async function observeNexaRetexPositive(page,identity,credential){
+ let permitted=null;
+ await page.context().route("**/*",route=>{
+  const request=route.request();
+  if(["GET","HEAD","OPTIONS"].includes(request.method()))return route.continue();
+  if(!permitted||request.method()!=="POST"||request.url()!==origin+nexaGovernancePath)return route.abort();
+  try{if(!isDeepStrictEqual(request.postDataJSON(),permitted))return route.abort();}
+  catch{return route.abort();}
+  permitted=null;
+  return route.continue();
+ });
+ const session=async()=>{
+  const result=await ownProfile(page,identity);
+  assert.ok(result.status===200&&result.exactActor&&result.founder===false&&result.exactMembership&&result.aal==="aal2",
+   "The exact NEXA AAL2 actor must hold the expected active tenant membership.");
+ };
+ async function exchange(command=null){
+  return page.evaluate(async({path,command})=>{
+   const response=await fetch(path,{method:command?"POST":"GET",cache:"no-store",redirect:"error",credentials:"same-origin",
+    ...(command?{headers:{"Content-Type":"application/json"},body:JSON.stringify(command)}:{}),signal:AbortSignal.timeout(15000)});
+   const reply=await response.json().catch(()=>null);
+   const error=typeof reply?.error==="string"&&/^[A-Z_]{1,60}$/.test(reply.error)?reply.error:null;
+   if(!response.ok||!(/private.*no-store/.test(response.headers.get("cache-control")??"")))return {status:response.status,error};
+   return {status:response.status,value:command?{ok:reply?.ok,id:reply?.result?.id}:reply};
+  },{path:nexaGovernancePath,command});
+ }
+ await session();
+ const before=await exchange();
+ assert.ok(before.status===200&&before.value,`The approved NEXA project read was unavailable (HTTP ${before.status} / ${before.error??"UNKNOWN"}).`);
+ const plan=prepareNexaRetexCommand(before.value,{phase:nexaRetexPhase,revision:Number(nexaRetexRevision),requestId:randomUUID(),editorId:credential.editorId});
+ await assertQaBuild(page,build);
+ console.log("ADM20_NEXA_RETEX_BEFORE",JSON.stringify({build,phase:nexaRetexPhase,project:nexaGovernanceTarget.project,retex:nexaGovernanceTarget.retex,
+  status:plan.record.status,revision:plan.record.revision,requestId:plan.command.requestId,canWrite:before.value.canWrite,canApprove:before.value.canApprove,aal:"aal2"}));
+ permitted=plan.command;
+ const written=await exchange(plan.command).finally(()=>{permitted=null;});
+ assert.ok(written.status===200&&written.value?.ok===true&&written.value.id===nexaGovernanceTarget.retex,
+  `The exact RETEX command was not confirmed (HTTP ${written.status} / ${written.error??"UNKNOWN"}). No retry was sent.`);
+ await page.reload({waitUntil:"domcontentloaded"});
+ await session();
+ const after=await exchange();
+ assert.ok(after.status===200&&after.value,"The exact stored RETEX could not be re-read after F5.");
+ const receipt=verifyNexaRetexReceipt(after.value,plan,credential.userId);
+ await assertQaBuild(page,build);
+ console.log("ADM20_NEXA_RETEX_AFTER",JSON.stringify({build,role:identity.role,phase:nexaRetexPhase,aal:"aal2",f5:true,...receipt}));
+}
+
 const email=actorEmail(scenario);
 const credential=useVault?await readSyntheticCredential(email):null;
 let nexaPassword=nexaSecurityHandoff?nexaReaderPasswordInput(await readCredentialStdin()):null;
@@ -512,7 +575,7 @@ const browser=await chromium.launch({
  args:browserArgs,
 });
 try{
- const context=await browser.newContext({viewport:{width:1440,height:940},...(nexaSecurityHandoff||verifyNexaGovernance?{serviceWorkers:"block"}:{})});
+ const context=await browser.newContext({viewport:{width:1440,height:940},...(nexaSecurityHandoff||verifyNexaGovernance||nexaRetexPhase?{serviceWorkers:"block"}:{})});
  const page=await context.newPage();
  const start=nexaSecurityHandoff?"/login?next="+encodeURIComponent(nexaReaderSecurityPath):"/profile";
  await page.goto(origin+start,{waitUntil:"domcontentloaded"});
@@ -527,7 +590,9 @@ try{
  await waitForActor(page,identity);
  console.log("ADM20_AUTHENTICATED_ACTOR",{scenario:scenarioKey,role:scenario.role,aal:"aal2"});
 
- if(verifyNexaGovernance){
+ if(nexaRetexPhase){
+  await observeNexaRetexPositive(page,identity,credential);
+ }else if(verifyNexaGovernance){
   await context.route("**/*",route=>["GET","HEAD","OPTIONS"].includes(route.request().method())?route.continue():route.abort());
   const result=await page.evaluate(collectNexaGovernancePreflight,nexaGovernanceTarget);
   await assertQaBuild(page,build);

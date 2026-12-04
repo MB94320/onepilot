@@ -15,6 +15,8 @@ param(
  [switch]$VerifyStaffing,
  [switch]$VerifyAdministrativeAudit,
  [switch]$VerifyNexaGovernancePreflight,
+ [ValidateSet('save','approve')][string]$NexaGovernancePositive,
+ [ValidateRange(1,999999999)][int]$NexaGovernanceRevision,
  [switch]$NexaReaderSecurityHandoff,
  [switch]$NexaReaderStaffingLifecycle
 )
@@ -87,11 +89,19 @@ if($VerifyNexaGovernancePreflight){
  }
  $Scenario=@('staffing-writer','lead')
 }
+if($NexaGovernancePositive -or $PSBoundParameters.ContainsKey('NexaGovernanceRevision')){
+ if(!$NexaGovernancePositive -or !$PSBoundParameters.ContainsKey('NexaGovernanceRevision') -or
+    ($PSBoundParameters.Keys | Where-Object {$_ -notin @('Build','NexaGovernancePositive','NexaGovernanceRevision')}) -or
+    $env:P6ONE_QA_BROWSER_ORIGIN -cne 'https://demo.p6one.com' -or $Build -cne '6ae5c1a656352c01caa0878bd1e00a65a4f24ba0'){
+  throw 'La recette positive NEXA requiert uniquement la phase, la revision attendue et le SHA DEMO exact.'
+ }
+ $Scenario=if($NexaGovernancePositive -eq 'save'){@('staffing-writer')}else{@('lead')}
+}
 if($VerifyStaffing -and ($Scenario | Where-Object {$_ -notin @('staffing-writer','external')})){
  throw 'La recette Staffing utilise uniquement les acteurs synthétiques NEXA writer et ORION reader.'
 }
 if(($VerifyStaffing -and ($Expected -or $VerifyInvitationReference -or $VerifyPlanningRepresentations -or $PersonalRegistry -or $PublishedOrder)) -or
- (!$VerifyStaffing -and !$VerifyNexaGovernancePreflight -and 'staffing-writer' -in $Scenario)){throw 'Sélectionner un parcours de recette Staffing dédié.'}
+ (!$VerifyStaffing -and !$VerifyNexaGovernancePreflight -and !$NexaGovernancePositive -and 'staffing-writer' -in $Scenario)){throw 'Sélectionner un parcours de recette Staffing dédié.'}
 if($VerifyAdministrativeAudit -and (($Scenario | Where-Object {$_ -notin @('administrator','director','lead')}) -or
  ($VerifyStaffing -or $Expected -or $VerifyInvitationReference -or $VerifyPlanningRepresentations -or $PersonalRegistry -or $PublishedOrder))){
  throw 'La recette du journal utilise uniquement ORION owner et les approbateurs synthétiques ASTERIA et NEXA.'
@@ -130,6 +140,10 @@ foreach($name in $Scenario){
   if($VerifyAdministrativeAudit){
    $payload.historyTarget=if($name -eq 'administrator'){$factors.actorFactors.writer.uid}else{$payload.userId}
    $flags+=@('--administrative-audit-read-only')
+  }
+  if($NexaGovernancePositive){
+   if($NexaGovernancePositive -eq 'approve'){$payload.editorId=$factors.actorFactors.writer.uid}
+   $flags+=@("--nexa-governance-positive=$NexaGovernancePositive","--nexa-governance-revision=$NexaGovernanceRevision")
   }
   if($VerifyStaffing){$flags+=@('--staffing-read-only')}
   if($VerifyNexaGovernancePreflight){$flags+=@('--nexa-governance-preflight')}
