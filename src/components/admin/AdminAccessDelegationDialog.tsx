@@ -11,7 +11,7 @@ import {formatP6DateTime} from "@/lib/p6-ui/formatters";
 import {delegatedWbsPath} from "@/lib/projects/planningWorkspaceNavigation";
 import {nexaStaffingWeek} from "@/lib/hr/nexaFounderRecords";
 import {
- adminAccessDelegationRule,adminDelegationExpiry,adminPilotageDelegationOffers,adminProjectDelegationOffers,canShortenDelegation,isShorterDelegationExpiry,isAdminPilotageDelegationOption,isAdminProjectDelegationOption,isAdminProjectDelegationScope,PILOTAGE_ACCESS_SHARING_SCOPE,sameDelegationOption,validAdminAccessDelegationPayload,
+ adminAccessDelegationRule,adminDelegationExpiry,adminPilotageDelegationOffers,adminProjectDelegationOffers,adminPublishedOrderDelegationOffers,canShortenDelegation,isShorterDelegationExpiry,isAdminPilotageDelegationOption,isAdminProjectDelegationOption,isAdminProjectDelegationScope,isAdminPublishedOrderDelegationOption,PILOTAGE_ACCESS_SHARING_SCOPE,PUBLISHED_ORDER_DELEGATION_SCOPE,publishedOrderDelegationObject,sameDelegationOption,validAdminAccessDelegationPayload,
  type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminAccessDelegationRule,type AdminProjectDelegationOffer,
 } from "@/lib/admin/adminAccessDelegation";
 
@@ -34,6 +34,10 @@ const fr={
  staffingScope:"Staffing du projet",staffingRead:"Lecture de la charge et du besoin non couvert du projet. Lecture Projet et session renforcée requises.",staffingLink:"Lien Staffing du bénéficiaire",
  pilotageScope:"Accès et partage",pilotageRead:"Lecture des seules règles du bénéficiaire dans cette organisation.",checkingPilotage:"Vérification du périmètre et de l’échéance…",
  pilotageUnavailable:"Impossible de vérifier l’offre pour ce compte.",pilotageDenied:"Cette consultation ne peut pas être attribuée à ce compte.",
+ orderScope:"Commande publiée",orderLink:"Lien de consultation du bénéficiaire",orderField:"Lien de consultation ou identifiant de la commande publiée",
+ orderRead:"Seules les lignes de vente publiées sont consultables. Le compte bénéficiaire doit avoir une session renforcée.",
+ checkingOrder:"Vérification de la commande et de l’échéance…",orderUnavailable:"Impossible de vérifier l’offre pour cette commande.",
+ orderDenied:"La lecture de cette commande ne peut pas être attribuée à ce compte.",
  checkingProject:"Vérification des droits sur ce projet…",projectUnavailable:"Le catalogue de ce projet est indisponible.",
  projectDenied:"Cette permission ne peut pas être attribuée sur le projet sélectionné.",finishBy:"Échéance maximale",
  validation:"Vérifiez la période et le périmètre saisis.",denied:"Votre session ou votre périmètre ne permettent pas cette action.",
@@ -54,6 +58,10 @@ const en:typeof fr={
  staffingScope:"Project staffing",staffingRead:"View project workload and unfilled demand. Requires project read access and a verified MFA session.",staffingLink:"Recipient staffing link",
  pilotageScope:"Access and sharing",pilotageRead:"Read only this recipient’s rules within this organization.",checkingPilotage:"Checking scope and expiry…",
  pilotageUnavailable:"The offer for this account could not be verified.",pilotageDenied:"This read-only access cannot be granted to this account.",
+ orderScope:"Published order",orderLink:"Recipient order consultation link",orderField:"Consultation link or published order ID",
+ orderRead:"Only published sales lines are available. The recipient needs a verified MFA session.",
+ checkingOrder:"Checking the order and expiry…",orderUnavailable:"The offer for this order could not be verified.",
+ orderDenied:"Read access for this order cannot be granted to this account.",
  checkingProject:"Checking access to this project…",projectUnavailable:"The catalogue for this project is unavailable.",
  projectDenied:"This permission cannot be granted for the selected project.",finishBy:"Latest expiry",
  validation:"Check the selected validity window and scope.",denied:"Your session or scope does not allow this action.",
@@ -80,6 +88,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  const [moduleKey,setModuleKey]=useState("");
  const [optionSelection,setOptionSelection]=useState("");
  const [projectId,setProjectId]=useState("");
+ const [orderInput,setOrderInput]=useState("");
  const [grantId,setGrantId]=useState("");
  const [projectOffers,setProjectOffers]=useState<{key:string;offers:AdminProjectDelegationOffer[]|null}|null>(null);
  const [startsAt,setStartsAt]=useState("");
@@ -111,15 +120,16 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  },[recipientId,tenantId,tenantReference]);
 
  const eligibleProjects=projects.filter(project=>project.organization_id===tenantId);
- const selectableOptions=canCreate?options.filter(option=>isAdminPilotageDelegationOption(option)||
+ const selectableOptions=canCreate?options.filter(option=>isAdminPilotageDelegationOption(option)||isAdminPublishedOrderDelegationOption(option)||
   (eligibleProjects.length>0&&isAdminProjectDelegationOption(option))):[];
  const moduleKeys=[...new Set(selectableOptions.map(option=>option.module_key))];
  const moduleOptions=selectableOptions.filter(option=>option.module_key===moduleKey);
  const selected=moduleOptions.find(option=>optionKey(option)===optionSelection);
  const personal=selected!==undefined&&isAdminPilotageDelegationOption(selected);
+ const publishedOrder=selected!==undefined&&isAdminPublishedOrderDelegationOption(selected);
  const projectScope=isAdminProjectDelegationScope(selected?.scope_key)?selected.scope_key:null;
- const scopeId=personal?tenantId:projectId;
- const offerScope=personal?PILOTAGE_ACCESS_SHARING_SCOPE:projectScope;
+ const scopeId=personal?tenantId:publishedOrder?publishedOrderDelegationObject(orderInput,tenantReference):projectId;
+ const offerScope=personal?PILOTAGE_ACCESS_SHARING_SCOPE:publishedOrder?PUBLISHED_ORDER_DELEGATION_SCOPE:projectScope;
  const projectKey=operation==="create"&&offerScope&&scopeId
   ?JSON.stringify([tenantId,recipientId,scopeId,offerScope]):null;
  const checkedProject=projectOffers?.key===projectKey?projectOffers:null;
@@ -129,14 +139,16 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
   const scope=offerScope;
   const controller=new AbortController();
   const query=new URLSearchParams({recipient:recipientId,scope});
-  if(scope!==PILOTAGE_ACCESS_SHARING_SCOPE)query.set("project",scopeId);
+  if(scope===PUBLISHED_ORDER_DELEGATION_SCOPE)query.set("object",scopeId);
+  else if(scope!==PILOTAGE_ACCESS_SHARING_SCOPE)query.set("project",scopeId);
   const url="/api/organizations/"+encodeURIComponent(tenantReference)+"/admin/delegations?"+query;
   async function loadProject(){
    try{
     const response=await fetch(url,{signal:controller.signal,cache:"no-store"});
     const data=response.ok?await response.json():null;
     const offers=response.ok?(scope===PILOTAGE_ACCESS_SHARING_SCOPE
-     ?adminPilotageDelegationOffers(data,tenantId,recipientId):adminProjectDelegationOffers(data,tenantId,recipientId,scopeId,scope))
+     ?adminPilotageDelegationOffers(data,tenantId,recipientId):scope===PUBLISHED_ORDER_DELEGATION_SCOPE
+      ?adminPublishedOrderDelegationOffers(data,tenantId,recipientId,scopeId):adminProjectDelegationOffers(data,tenantId,recipientId,scopeId,scope))
      :response.status===403?[]:null;
     if(!controller.signal.aborted&&projectKey)setProjectOffers({key:projectKey,offers});
    }catch{
@@ -146,7 +158,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
   void loadProject();
   return ()=>controller.abort();
  },[projectKey,scopeId,offerScope,recipientId,tenantId,tenantReference]);
- const extendable=rows?.filter(rule=>isAdminProjectDelegationOption(rule)&&rule.ends_at!==null&&Date.parse(rule.ends_at)>openedAt&&options.some(option=>sameDelegationOption(option,rule)))??[];
+ const extendable=rows?.filter(rule=>(isAdminProjectDelegationOption(rule)||isAdminPublishedOrderDelegationOption(rule))&&rule.ends_at!==null&&Date.parse(rule.ends_at)>openedAt&&options.some(option=>sameDelegationOption(option,rule)))??[];
  const shortenable=canShorten?rows?.filter(rule=>canShortenDelegation(rule,openedAt))??[]:[];
  const availableRules=operation==="extend"?extendable:operation==="shorten"?shortenable:rows??[];
  const selectedRule=availableRules.find(rule=>rule.id===grantId);
@@ -163,12 +175,12 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  const validExpiry=selectedRule&&end&&(operation==="shorten"
   ?isShorterDelegationExpiry(selectedRule,end,openedAt):Date.parse(end)>Date.parse(selectedRule.ends_at??""));
  const valid=rows!==null&&!saving&&validAuditReason(reason)&&reason.trim().length>=8&&validAdminAccessDelegationPayload(action,patch)&&
-  (operation==="create"?Boolean(projectAllowsCreation&&selected&&(personal||eligibleProjects.some(project=>project.id===projectId))&&(!startsAt||(start&&Date.parse(start)>=openedAt)))
+  (operation==="create"?Boolean(projectAllowsCreation&&selected&&(personal||publishedOrder||eligibleProjects.some(project=>project.id===projectId))&&(!startsAt||(start&&Date.parse(start)>=openedAt)))
    :Boolean(selectedRule&&(operation==="revoke"||validExpiry)));
  const date=(value:string)=>formatP6DateTime(value,{locale,timeZone:"UTC"});
  const scopeTitle=(scope:string)=>({
   [PILOTAGE_ACCESS_SHARING_SCOPE]:copy.pilotageScope,"projects.planning":copy.planning,"projects.governance":copy.governance,
-  "resources.staffing":copy.staffingScope,project:copy.project,
+  "resources.staffing":copy.staffingScope,[PUBLISHED_ORDER_DELEGATION_SCOPE]:copy.orderScope,project:copy.project,
  } as Record<string,string>)[scope]??scope;
  const ruleTitle=(rule:AdminAccessDelegationRule)=>[
   domainLabel(rule.module_key,locale),rule.permission_key,scopeTitle(rule.scope_key),
@@ -200,9 +212,12 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
        ?delegatedWbsPath(tenantReference,rule.scope_id):null;
       const staffing=tenantReference&&rule.scope_key==="resources.staffing"&&isAdminProjectDelegationOption(rule)&&rule.revoked_at===null
        ?`/${encodeURIComponent(tenantReference)}/projects/${encodeURIComponent(rule.scope_id)}/ressources?resource_summary=staffing&capacity_from=${nexaStaffingWeek.from}&capacity_to=${nexaStaffingWeek.to}`:null;
+      const order=active&&isAdminPublishedOrderDelegationOption(rule)
+       ?`/${encodeURIComponent(tenantReference)}/commandes-consultation/${encodeURIComponent(rule.scope_id)}`:null;
       return <li key={rule.id}>{ruleTitle(rule)} · {date(rule.starts_at)} — {rule.ends_at?date(rule.ends_at):copy.noEnd}
        {href&&<> · <Link href={href} prefetch={false} className="font-semibold underline">{copy.wbsLink}</Link></>}
        {staffing&&<> · <Link href={staffing} prefetch={false} className="font-semibold underline">{copy.staffingLink}</Link></>}
+       {order&&<> · <Link href={order} prefetch={false} className="font-semibold underline">{copy.orderLink}</Link></>}
       </li>;
      })}
     </ul>}
@@ -218,13 +233,13 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
    </label>}
    {operation==="create"&&(selectableOptions.length>0?<div className="grid gap-3 sm:grid-cols-2">
     <label className="grid gap-1 text-sm">{copy.module}<select className={goldenInputClassName} value={moduleKey} disabled={saving}
-     onChange={event=>{setModuleKey(event.target.value);setOptionSelection("");setProjectId("");}}>
+     onChange={event=>{setModuleKey(event.target.value);setOptionSelection("");setProjectId("");setOrderInput("");}}>
      <option value="">{copy.select}</option>
      {moduleKeys.map(key=><option key={key} value={key}>{domainLabel(key,locale)}</option>)}
     </select></label>
     <label className="grid gap-1 text-sm">{copy.permission} / {copy.scope}
      <select className={goldenInputClassName} value={optionSelection} disabled={!moduleKey||saving}
-      onChange={event=>{setOptionSelection(event.target.value);setProjectId("");}}>
+      onChange={event=>{setOptionSelection(event.target.value);setProjectId("");setOrderInput("");}}>
       <option value="">{copy.select}</option>
       {moduleOptions.map(option=><option key={optionKey(option)} value={optionKey(option)}>{option.permission_key} · {scopeTitle(option.scope_key)}</option>)}
      </select>
@@ -235,16 +250,19 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
      {selected.permission_key==="APPROVE"?copy.governanceApprove:copy.governanceWrite}
     </p>}
     {selected?.scope_key==="project"&&selected.permission_key==="APPROVE"&&<p className="text-xs sm:col-span-2">{copy.projectApproval}</p>}
-    {personal?<p className="text-xs sm:col-span-2">{copy.pilotageRead}</p>:<label className="grid gap-1 text-sm sm:col-span-2">{copy.project}
+    {personal?<p className="text-xs sm:col-span-2">{copy.pilotageRead}</p>:publishedOrder?<label className="grid gap-1 text-sm sm:col-span-2">
+     {copy.orderField}<input className={goldenInputClassName} value={orderInput} disabled={saving} onChange={event=>setOrderInput(event.target.value)}/>
+     <span className="text-xs">{copy.orderRead}</span>
+    </label>:<label className="grid gap-1 text-sm sm:col-span-2">{copy.project}
      <select className={goldenInputClassName} value={projectId} disabled={!selected||saving} onChange={event=>setProjectId(event.target.value)}>
       <option value="">{copy.select}</option>
       {eligibleProjects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}
      </select>
     </label>}
     {projectKey&&(checkedProject===null
-     ?<p role="status" className="text-xs sm:col-span-2">{personal?copy.checkingPilotage:copy.checkingProject}</p>
-     :checkedProject.offers===null?<p role="alert" className="text-xs sm:col-span-2">{personal?copy.pilotageUnavailable:copy.projectUnavailable}</p>
-     :!permittedOffer?<p role="status" className="text-xs sm:col-span-2">{personal?copy.pilotageDenied:copy.projectDenied}</p>:null)}
+     ?<p role="status" className="text-xs sm:col-span-2">{personal?copy.checkingPilotage:publishedOrder?copy.checkingOrder:copy.checkingProject}</p>
+     :checkedProject.offers===null?<p role="alert" className="text-xs sm:col-span-2">{personal?copy.pilotageUnavailable:publishedOrder?copy.orderUnavailable:copy.projectUnavailable}</p>
+     :!permittedOffer?<p role="status" className="text-xs sm:col-span-2">{personal?copy.pilotageDenied:publishedOrder?copy.orderDenied:copy.projectDenied}</p>:null)}
     <label className="grid gap-1 text-sm">{copy.start}<input className={goldenInputClassName} type="datetime-local" value={startsAt} disabled={saving} onChange={event=>setStartsAt(event.target.value)}/></label>
     {permittedOffer&&maxEnd===null&&<label className="grid gap-1 text-sm">{copy.duration}
      <select className={goldenInputClassName} value={duration} disabled={saving} onChange={event=>{

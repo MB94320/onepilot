@@ -1,23 +1,25 @@
 import {NextResponse} from "next/server";
 import {getAdminContext} from "@/lib/server/admin/context";
-import {readAdminPilotageDelegationOffers,readAdminProjectDelegationOffers,readManagedAdminAccess} from "@/lib/server/admin/accessDelegation";
+import {readAdminPilotageDelegationOffers,readAdminProjectDelegationOffers,readAdminPublishedOrderDelegationOffers,readManagedAdminAccess} from "@/lib/server/admin/accessDelegation";
 import {AdminDenied} from "@/lib/admin/adminContext";
-import {isAdminProjectDelegationScope,PILOTAGE_ACCESS_SHARING_SCOPE} from "@/lib/admin/adminAccessDelegation";
+import {adminDelegationObjectId,isAdminProjectDelegationScope,PILOTAGE_ACCESS_SHARING_SCOPE,PUBLISHED_ORDER_DELEGATION_SCOPE} from "@/lib/admin/adminAccessDelegation";
 import {createClient} from "@/lib/supabase/server";
 
 const headers={"Cache-Control":"private, no-store"};
-const account=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export async function GET(request:Request,{params}:{params:Promise<{orgId:string}>}){
  const {orgId}=await params;
  const query=new URL(request.url).searchParams;
  const values=query.getAll("recipient");
  const projects=query.getAll("project");
+ const objects=query.getAll("object");
  const scopes=query.getAll("scope");
  const scope=scopes[0]??"project";
  const personal=scope===PILOTAGE_ACCESS_SHARING_SCOPE;
- if(values.length!==1||!account.test(values[0])||projects.length>1||(projects.length===1&&!account.test(projects[0]))||
-  scopes.length>1||(personal?projects.length!==0:(scopes.length===1&&projects.length!==1)||!isAdminProjectDelegationScope(scope)))
+ const publishedOrder=scope===PUBLISHED_ORDER_DELEGATION_SCOPE;
+ const validScope=publishedOrder ? projects.length===0&&objects.length===1&&adminDelegationObjectId(objects[0])
+  : objects.length===0&&(personal ? projects.length===0
+    : isAdminProjectDelegationScope(scope)&&(projects.length===1&&adminDelegationObjectId(projects[0])||projects.length===0&&scopes.length===0));
+ if(values.length!==1||!adminDelegationObjectId(values[0])||scopes.length>1||!validScope)
   return NextResponse.json({error:"VALIDATION_ERROR"},{status:400,headers});
  if(request.headers.get("sec-fetch-site")==="cross-site")return NextResponse.json({error:"FORBIDDEN"},{status:403,headers});
  try{
@@ -25,6 +27,13 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
   if(!context.activeTenantId||!context.accessDelegationOptions)return NextResponse.json({error:"ADMIN_CUTOVER_REQUIRED"},{status:503,headers});
   const db=await createClient();
   const recipient=values[0].toLowerCase();
+  if(publishedOrder){
+   const orderId=objects[0].toLowerCase();
+   const result=await readAdminPublishedOrderDelegationOffers(db,context.activeTenantId,recipient,orderId);
+   if(!result.ok)return NextResponse.json({error:result.status===403?"FORBIDDEN":"SOURCE_OF_TRUTH_UNAVAILABLE"},{status:result.status,headers});
+   return NextResponse.json({organization_id:context.activeTenantId,user_id:recipient,scope_key:scope,
+    scope_id:orderId,checked_at:result.checked_at,options:result.options},{headers});
+  }
   if(personal){
    const result=await readAdminPilotageDelegationOffers(db,context.activeTenantId,recipient);
    if(!result.ok)return NextResponse.json({error:result.status===403?"FORBIDDEN":"SOURCE_OF_TRUTH_UNAVAILABLE"},{status:result.status,headers});

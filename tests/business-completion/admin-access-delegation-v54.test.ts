@@ -59,6 +59,34 @@ test("delegation capability is bound to the tenant and preserves the empty autho
  assert.equal(contract.adminAccessDelegationOptions({organization_id:tenant,options:[option,option]},tenant),null);
 });
 
+test("published order delegation binds the offer and receipt to an exact Commerce READ object and hard expiry",async()=>{
+ const order={module_key:"commerce",permission_key:"READ",scope_key:"contract"};
+ const expires="2026-12-03T09:00:00Z";
+ const offer={organization_id:tenant,user_id:user,scope_key:order.scope_key,scope_id:project,checked_at:start,
+  options:[{...order,max_ends_at:expires}]};
+ const patch={...order,scope_id:project,starts_at:start,ends_at:expires};
+ const receipt={...record,...order,ends_at:expires};
+ const eligible=fixture({offers:offer,rpc:receipt,read:{...receipt,effect:"allow"}});
+ assert.equal(contract.publishedOrderDelegationObject(`https://qa.example/asteria/commandes-consultation/${project}`,"asteria"),project);
+ assert.equal(contract.publishedOrderDelegationObject(`/foreign/commandes-consultation/${project}`,"asteria"),"");
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([option,order],"external"),[order]);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",patch),true);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...patch,ends_at:null}),false);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...patch,permission_key:"WRITE"}),false);
+ assert.deepEqual(await port.manageAdminAccess(eligible.db,"create_access_delegation",tenant,user,reason,patch,[order]),{receipt});
+ assert.deepEqual(eligible.calls[0],{name:"p6_admin_access_delegation_options_for_object",
+  args:{p_tenant:tenant,p_recipient:user,p_scope:"contract",p_scope_id:project}});
+ for(const bad of [
+  {...offer,organization_id:other},{...offer,scope_id:other},{...offer,user_id:other},
+  {...offer,options:[{...order,max_ends_at:null}]},{...offer,options:[{...order,max_ends_at:start}]},
+ ]){
+  const unavailable=fixture({offers:bad});
+  assert.deepEqual(await port.manageAdminAccess(unavailable.db,"create_access_delegation",tenant,user,reason,patch,[order]),
+   {error:"ROLE_DENIED"});
+  assert.equal(unavailable.calls.length,1);
+ }
+});
+
 test("project offers preserve actual Finance eligibility and expiry, binding all identity fields",async()=>{
  const eligible=fixture();
  assert.deepEqual(await port.readAdminProjectDelegationOffers(eligible.db,tenant,user,project),
@@ -95,7 +123,8 @@ test("the same offer route checks the exact Planning scope and never reuses a pa
  assert.match(dialog,/JSON.stringify\(\[tenantId,recipientId,scopeId,offerScope\]\)/);
  assert.match(dialog,/Boolean\(projectKey&&permittedOffer/);
  const route=readFileSync("src/app/api/organizations/[orgId]/admin/delegations/route.ts","utf8");
- assert.match(route,/scopes.length>1.*!isAdminProjectDelegationScope\(scope\)/);
+ assert.match(route,/scopes.length>1\|\|!validScope/);
+ assert.match(route,/isAdminProjectDelegationScope\(scope\)\s*&&\s*\(projects.length===1/);
 });
 
 test("project records inherit the exact Governance offer for writing or approval only",async()=>{
@@ -160,7 +189,7 @@ test("the Pilotage offer and write stay on the exact tenant scope and expiry",as
   assert.equal(denied.calls.length,expectedReads);
  }
  const dialog=readFileSync("src/components/admin/AdminAccessDelegationDialog.tsx","utf8");
- assert.match(dialog,/const scopeId=personal\?tenantId:projectId/);
+ assert.match(dialog,/const scopeId=personal\?tenantId:publishedOrder\?publishedOrderDelegationObject\(orderInput,tenantReference\):projectId/);
  assert.match(dialog,/adminPilotageDelegationOffers\(data,tenantId,recipientId\)/);
 });
 
