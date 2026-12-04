@@ -871,6 +871,8 @@ Bilan V10.2 — 5 PASS, 18 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23. Fina
 
 Bilan V10.4 — 14 PASS, 9 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23. Le chantier Finance reste en attente de la clôture Administration.
 
+- **ADM-02 / ADM-07 / ADM-10 / ADM-14 · PARTIAL** — Audit des nominations, prolongation atomique Chef de projet et lecture exacte Client/Fournisseur installés sur DEMO. Migrations 20261204212908, 20261204213500 et 20261204213657. PostgreSQL isolé confirme le renouvellement et son rollback, le contrôle intertenant, les refus hors objet et le maintien de la protection Annuaire/Contacts. Recettes hébergées à consigner séparément. Preuve P6ONE_FOUNDER_V104_AUDIT_ROLE_TIERS_ACTIVE.
+
 ### V10.2 — Cumul des responsabilités Projet sur DEMO
 
 - **ADM-07 / ADM-20 · PARTIAL** — Depuis la fiche de l’approbateur synthétique ORION, Founder a attribué Directeur de projets et Chef de projet sur le même projet de recette. Les deux responsabilités cumulées sont relues après F5, puis retirées individuellement et relues révoquées. Audits 798, 799, 801 et 802. Le rôle principal manager est conservé. Le catalogue ne leur attache aucun droit implicite. Les actions de Directeur et de Chef exigent encore leurs habilitations et une recette sous les bénéficiaires.
