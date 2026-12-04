@@ -30,7 +30,7 @@ export function OrderConsultationPanel(props:Props){
   <P6SectionCard title={labels.lines}>
    <P6DataTable<OrderConsultation['lines'][number]>
     contextKey="commerce-order-consultation" label={labels.lines} rows={order.lines}
-    canCopy={false} canExport={false}
+    exportConfig={{fileName: `commande-publiee-v${publication.version}`}}
     columns={[
      {key:'lot',label:labels.lot,value:row=>row.lot},
      {key:'designation',label:labels.designation,value:row=>row.designation},
