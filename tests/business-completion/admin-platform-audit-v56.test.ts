@@ -43,6 +43,30 @@ test("the Audit registry projects only governed plan-draft values and localizes 
   {after_status:"active"},{result:"deny"},{before_name:null},{after_description:"x".repeat(501)}])
   assert.equal(parseAdminPlatformAuditPage({...page,rows:[{...draft,...change}]},0,50),null);
 });
+test("the Audit registry shows only the retention draft event and its exact rule revision",async()=>{
+ const draft={...event,id:"40000000-0000-4000-8000-000000000001",organization_id:null,target_id:organizationId,
+  action_key:"admin.update_retention_draft",target_type:"platform",result:"allow",authority_source:"platform_superadmin",
+  reason:"Update retention test draft",retention_category:"qa-audit-retention",before_basis:"Test rationale",after_basis:"Revised rationale",
+  before_months:12,after_months:18,before_status:"draft",after_status:"draft"};
+ const page={scope:"platform",total:1,limit:50,offset:0,rows:[{...draft,metadata:{session_id:"private"}}]};
+ assert.deepEqual(parseAdminPlatformAuditPage(page,0,50),{rows:[draft],total:1});
+ const model=await readAdminModel(fixture(page).db,platform,"audit",0);
+ assert.equal(model.rows[0]?.retention_category,"qa-audit-retention");
+ assert.equal(model.rows[0]?.before_months,12);
+ assert.equal(model.rows[0]?.after_basis,"Revised rationale");
+ assert.equal(adminAuditDisplay("action_key",draft.action_key,"FR"),"Modification d’un brouillon de conservation");
+ assert.equal(adminAuditDisplay("action_key","admin.create_retention_draft","EN"),"Retention draft created");
+ assert.equal(adminAuditDisplay("action_key","admin.archive_retention_draft","EN"),"Retention draft archived");
+ assert.equal(adminAuditDisplay("before_months",12,"FR"),"12");
+ const creation={...draft,action_key:"admin.create_retention_draft",before_basis:null,before_months:null,before_status:null};
+ const projected=parseAdminPlatformAuditPage({...page,rows:[creation]},0,50);
+ assert.ok(projected);
+ assert.ok(!("before_months" in projected.rows[0]));
+ for(const change of [{retention_category:"live"},{organization_id:organizationId},{authority_source:"tenant_admin"},
+  {after_status:"active"},{after_months:1201},{before_months:1.5},{after_basis:"x".repeat(241)},{result:"deny"}])
+  assert.equal(parseAdminPlatformAuditPage({...page,rows:[{...draft,...change}]},0,50),null);
+});
+
 function fixture(data:unknown,error:unknown=null){
  const calls:string[]=[];
  const db={

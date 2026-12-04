@@ -287,15 +287,20 @@ export function AdminInvitationCreateAction({context,options}:{context:AdminCont
  const defaultModules=context.scope==="platform"||options.modules.some(module=>module.key==="profile")?["profile"]:[];
  const [open,setOpen]=useState(false);const [tenantId,setTenantId]=useState(firstTenant);const [email,setEmail]=useState("");const [firstName,setFirstName]=useState("");const [lastName,setLastName]=useState("");const [role,setRole]=useState("member");const [modules,setModules]=useState<string[]>(defaultModules);const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState<string|null>(null);const [notice,setNotice]=useState(false);
  const preparationPending=useRef(false);
+ const [membershipEndsAt,setMembershipEndsAt]=useState("");
+ const offerMembershipExpiry=context.scope==="tenant"&&context.supportsInvitationMembershipExpiry===true;
+ const membershipExpiry=offerMembershipExpiry&&membershipEndsAt?Date.parse(membershipEndsAt):null;
  const blocked=error!==null&&invitationCancellationNeedsReadback(error);
  const valid=Boolean(tenantId)&&/^\S+@\S+\.\S+$/.test(email.trim())&&reasonValid(reason)&&
-  (context.scope==="platform"||reason.trim().length>=12)&&!blocked&&modules.length<=20;
+  (context.scope==="platform"||reason.trim().length>=12)&&!blocked&&modules.length<=20&&
+  (membershipExpiry===null||Number.isFinite(membershipExpiry));
  async function submit(){
   if(!valid||preparationPending.current||!canOfferAdminInvitationAction(context,"create_invitation"))return;
   preparationPending.current=true;setLoading(true);setError(null);
   try{
-   await runCommand(context,{action:"create_invitation",targetId:crypto.randomUUID(),tenantId,reason,payload:{email:email.trim().toLowerCase(),first_name:firstName.trim(),last_name:lastName.trim(),role,module_keys:modules}});
-   setOpen(false);setNotice(true);setEmail("");setFirstName("");setLastName("");setRole("member");setModules(defaultModules);setReason("");
+   await runCommand(context,{action:"create_invitation",targetId:crypto.randomUUID(),tenantId,reason,payload:{email:email.trim().toLowerCase(),first_name:firstName.trim(),last_name:lastName.trim(),role,module_keys:modules,
+    ...(membershipExpiry!==null?{ends_at:new Date(membershipExpiry).toISOString()}:{})}});
+   setOpen(false);setNotice(true);setEmail("");setFirstName("");setLastName("");setRole("member");setModules(defaultModules);setMembershipEndsAt("");setReason("");
    router.refresh();
   }catch(cause){
    const code=cause instanceof AdminCommandError&&typeof cause.code==='string'?cause.code:'UNKNOWN';
@@ -310,6 +315,9 @@ export function AdminInvitationCreateAction({context,options}:{context:AdminCont
    <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm">{copy.firstName}<input className={goldenInputClassName} value={firstName} maxLength={100} disabled={loading} onChange={event=>setFirstName(event.target.value)}/></label><label className="block text-sm">{copy.lastName}<input className={goldenInputClassName} value={lastName} maxLength={100} disabled={loading} onChange={event=>setLastName(event.target.value)}/></label></div>
    <label className="block text-sm">{copy.role}<select className={goldenInputClassName} value={role} disabled={loading} onChange={event=>setRole(event.target.value)}>{(context.authoritySource==='tenant_admin'?['manager','member']:['admin','manager','member']).map(value=><option key={value} value={value}>{invitationValueLabel('roleLabels',value,language)}</option>)}</select></label>
    <fieldset className="space-y-2" disabled={loading}><legend className="text-sm font-semibold">{copy.modules}</legend>{options.modules.map(module=><label key={module.key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={modules.includes(module.key)} onChange={event=>{const checked=event.target.checked;setModules(current=>checked?[...new Set([...current,module.key])]:current.filter(key=>key!==module.key));}}/>{language==='EN'?domainLabel(module.key,'en'):module.label}</label>)}</fieldset>
+   {offerMembershipExpiry&&<label className="block text-sm">{language==="EN"?"Membership expiry (optional, local time)":"Fin d’adhésion (facultative, heure locale)"}
+    <input type="datetime-local" value={membershipEndsAt} onChange={event=>setMembershipEndsAt(event.target.value)} disabled={loading||blocked} className={goldenInputClassName}/>
+   </label>}
    <P6ReasonField value={reason} onChange={setReason} disabled={loading||blocked}/>{context.scope==="tenant"&&<p className="text-xs">{copy.reasonMinimum}</p>}{error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{invitationCommandError(error,language)}</p>}
   </P6Modal>
  </div>;

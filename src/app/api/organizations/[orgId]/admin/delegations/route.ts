@@ -40,7 +40,7 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
   }
   const result=await readManagedAdminAccess(db,context.activeTenantId,recipient);
   if(!result.ok)return NextResponse.json({error:result.status===403?"FORBIDDEN":"SOURCE_OF_TRUTH_UNAVAILABLE"},{status:result.status,headers});
-  return NextResponse.json({organization_id:context.activeTenantId,user_id:values[0].toLowerCase(),rules:result.rules},{headers});
+  return NextResponse.json({organization_id:context.activeTenantId,user_id:values[0].toLowerCase(),rules:result.rules,can_shorten:result.canShorten},{headers});
  }catch(error){
   if(error instanceof AdminDenied)return NextResponse.json({error:error.code},{status:error.status,headers});
   return NextResponse.json({error:"SOURCE_OF_TRUTH_UNAVAILABLE"},{status:503,headers});

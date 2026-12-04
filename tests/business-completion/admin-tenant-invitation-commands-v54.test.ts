@@ -5,6 +5,7 @@ import ts from "typescript";
 import * as contract from "../../src/lib/admin/adminInvitationCommandReceipt.ts";
 import type * as server from "../../src/lib/server/admin/invitationCommands.ts";
 import type {AdminContext} from "../../src/lib/admin/adminContext.ts";
+import {parseAdminCommand} from "../../src/lib/admin/adminCommand.ts";
 
 const tenant="10000000-0000-4000-8000-000000000001";
 const foreign="10000000-0000-4000-8000-000000000002";
@@ -73,6 +74,28 @@ test("cancellation preserves the prior send timestamp and only succeeds with mat
  for(const Readback of [pending,{...revoked,organization_id:foreign},{...revoked,revoked_at:"invalid"}]){
   assert.deepEqual(await port.administerTenantInvitation(fixture(revoked,Readback).db,tenant,"cancel_invitation",target,reason,{}),{error:"MUTATION_VERIFICATION_PENDING"});
  }
+});
+
+test("a dated invitation requires the verified tenant capability and the exact expiry at both reads",async()=>{
+ const expires=new Date(Date.now()+20*60_000).toISOString();
+ const option={organization_id:tenant,authority:"tenant_admin",actions:["create_invitation"],supports_membership_expiry:true};
+ assert.equal(contract.adminSupportsInvitationExpiry(option,tenant,"tenant_admin"),true);
+ assert.equal(contract.adminSupportsInvitationExpiry(option,foreign,"tenant_admin"),false);
+ assert.equal(contract.adminSupportsInvitationExpiry(option,tenant,"platform_superadmin"),false);
+ assert.equal(contract.adminSupportsInvitationExpiry({...option,supports_membership_expiry:undefined},tenant,"tenant_admin"),false);
+ const input={action:"create_invitation",targetId:target,reason,payload:{...payload,email:"member@example.test",ends_at:expires}};
+ assert.throws(()=>parseAdminCommand(context,input),/ROLE_DENIED/);
+ const available={...context,supportsInvitationMembershipExpiry:true};
+ assert.equal(parseAdminCommand(available,input).payload.ends_at,expires);
+ for(const ends_at of [null,"yesterday","2000-01-01T10:00:00Z"]){
+  assert.throws(()=>parseAdminCommand(available,{...input,payload:{...input.payload,ends_at}}),/VALIDATION_ERROR/);
+ }
+ const dated={...pending,ends_at:expires};
+ assert.deepEqual(await port.administerTenantInvitation(fixture(dated).db,tenant,"create_invitation",target,reason,input.payload),{receipt:dated});
+ assert.deepEqual(await port.administerTenantInvitation(fixture(pending).db,tenant,"create_invitation",target,reason,input.payload),
+  {error:"MUTATION_VERIFICATION_PENDING"});
+ assert.deepEqual(await port.administerTenantInvitation(fixture(dated,pending).db,tenant,"create_invitation",target,reason,input.payload),
+  {error:"MUTATION_VERIFICATION_PENDING"});
 });
 
 test("tenant invitation actions are gated independently of membership commands and server capability excludes simulation",()=>{

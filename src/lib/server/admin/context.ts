@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { getDelegatedAuditCapability } from "./delegatedAudit";
-import { adminTenantInvitationActions } from "@/lib/admin/adminInvitationCommandReceipt";
+import { adminSupportsInvitationExpiry, adminTenantInvitationActions } from "@/lib/admin/adminInvitationCommandReceipt";
 import { adminAccessDelegationOptions } from "@/lib/admin/adminAccessDelegation";
 import { ROLE_SIMULATION_COOKIE } from "@/lib/server/authorization/requireOrganizationAccess";
 import { createClient } from "@/lib/supabase/server";
@@ -96,9 +96,11 @@ export const getAdminContext = cache(async (scope: AdminScope, reference?: strin
   ]);
   const accessDelegationOptions=delegation&&!delegation.error?adminAccessDelegationOptions(delegation.data,org.id):null;
   const invitationActions=invitation&&!invitation.error?adminTenantInvitationActions(invitation.data,org.id,context.authoritySource):[];
+  const supportsInvitationMembershipExpiry=Boolean(invitation&&!invitation.error&&
+    adminSupportsInvitationExpiry(invitation.data,org.id,context.authoritySource));
   const canManageAuditDelegations=context.authoritySource!=="platform_superadmin"&&audit.canManage;
-  if (capability.error?.code === "PGRST202" && capability.error.message.includes("p6_admin_membership_capabilities")) return {...context,canManageAuditDelegations,accessDelegationOptions,invitationActions};
+  if (capability.error?.code === "PGRST202" && capability.error.message.includes("p6_admin_membership_capabilities")) return {...context,canManageAuditDelegations,accessDelegationOptions,invitationActions,supportsInvitationMembershipExpiry};
   const externalRoleTransition=!capability.error && (capability.data as {external_role_transition?:unknown}|null)?.external_role_transition===true;
-  return {...context,canManageAuditDelegations,accessDelegationOptions,invitationActions,
+  return {...context,canManageAuditDelegations,accessDelegationOptions,invitationActions,supportsInvitationMembershipExpiry,
     canTransitionExternalMembership:mayReadTenantAccessCapabilities&&externalRoleTransition,membershipLifecycleActions: capability.error ? [] : adminMembershipLifecycleActions(capability.data, context.authoritySource)};
 });

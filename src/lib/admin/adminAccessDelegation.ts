@@ -1,5 +1,5 @@
 export const ADMIN_ACCESS_DELEGATION_ACTIONS = [
- "create_access_delegation", "extend_access_delegation", "revoke_access_delegation",
+ "create_access_delegation", "extend_access_delegation", "shorten_access_delegation", "revoke_access_delegation",
 ] as const;
 export type AdminAccessDelegationAction = (typeof ADMIN_ACCESS_DELEGATION_ACTIONS)[number];
 export type AdminAccessDelegationOption = {module_key:string;permission_key:string;scope_key:string};
@@ -114,9 +114,21 @@ export function adminDelegationExpiry(
  return new Date(end).toISOString();
 }
 
+export function canShortenDelegation(rule:AdminAccessDelegationRule,now:number) {
+ return (isAdminProjectDelegationOption(rule)||isAdminPilotageDelegationOption(rule))&&rule.revoked_at===null&&
+  Date.parse(rule.starts_at)<=now&&(rule.ends_at===null||Date.parse(rule.ends_at)>now);
+}
+
+export function isShorterDelegationExpiry(rule:AdminAccessDelegationRule,end:string,now:number) {
+ const newEnd=Date.parse(end);
+ return canShortenDelegation(rule,now)&&Number.isFinite(newEnd)&&newEnd>now&&
+  (rule.ends_at===null||newEnd<Date.parse(rule.ends_at));
+}
+
 export function validAdminAccessDelegationPayload(action:AdminAccessDelegationAction,patch:Record<string,unknown>){
  if(action==="revoke_access_delegation")return Object.keys(patch).length===0;
- if(action==="extend_access_delegation")return Object.keys(patch).length===1&&adminAccessDelegationTimestamp(patch.ends_at);
+ if(action==="extend_access_delegation"||action==="shorten_access_delegation")
+  return Object.keys(patch).length===1&&adminAccessDelegationTimestamp(patch.ends_at);
  const selected=option(patch);
  return selected!==null&&(isAdminProjectDelegationOption(selected)||
   (isAdminPilotageDelegationOption(selected)&&adminAccessDelegationTimestamp(patch.ends_at)))&&uuid(patch.scope_id)&&

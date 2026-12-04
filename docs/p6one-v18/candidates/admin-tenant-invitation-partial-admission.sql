@@ -14,6 +14,8 @@ BEGIN
  OR (SELECT md5(replace(prosrc,chr(13)||chr(10),chr(10))) FROM pg_proc WHERE oid=to_regprocedure('p6one_admin_invite_claim.module_excluded(uuid,uuid,text)')) IS DISTINCT FROM '0fc4d06f1eb0bfa675e5a4250dd88886'
  OR (SELECT md5(replace(prosrc,chr(13)||chr(10),chr(10))) FROM pg_proc WHERE oid=to_regprocedure('public.p6one_authorization_decision(uuid,text,text,text,uuid)')) IS DISTINCT FROM 'b8876148a4826030bb5e6deac0b08bed'
  OR (SELECT md5(replace(prosrc,chr(13)||chr(10),chr(10))) FROM pg_proc WHERE oid=to_regprocedure('p6one_finance_period.scope_allowed(uuid,text,text)')) IS DISTINCT FROM 'b89e7584940d2d0ff496e774063d65a0'
+ OR (SELECT md5(replace(prosrc,chr(13)||chr(10),chr(10))) FROM pg_proc WHERE oid=to_regprocedure('public.recalculate_expense_report_totals(uuid)')) IS DISTINCT FROM '69247777c0e174436b85eddf4cfc42dd'
+ OR (SELECT md5(replace(prosrc,chr(13)||chr(10),chr(10))) FROM pg_proc WHERE oid=to_regprocedure('public.recalculate_project_physical_progress(uuid)')) IS DISTINCT FROM '081915b64d1499923dcc94e29a0bdc38'
  THEN RAISE EXCEPTION 'ADM_INVITE_ADMISSION_BASELINE'; END IF;
 END
 $preflight$;

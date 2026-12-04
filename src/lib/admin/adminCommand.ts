@@ -1,6 +1,7 @@
 import {ADMIN_ACCESS_DELEGATION_ACTIONS,isAdminAccessDelegationAction,validAdminAccessDelegationPayload} from "./adminAccessDelegation.ts";
 import type { AdminContext } from "./adminContext";
 import { validAuditReason } from "../p6-ui/reason.ts";
+import {isInvitationExpiry} from "./adminInvitationCommandReceipt.ts";
 export const ADMIN_COMMANDS=[
  "suspend_membership","reactivate_membership","set_membership_role","set_membership_expiry","revoke_membership","archive_membership","change_plan",
  "modify_profile","set_membership_modules","create_project_grant","revoke_project_grant",
@@ -25,11 +26,11 @@ export function parseAdminCommand(context:AdminContext,input:unknown) {
  const keys:Record<AdminCommand,readonly string[]>={
   suspend_membership:[],reactivate_membership:[],set_membership_role:["role"],set_membership_expiry:["ends_at"],revoke_membership:[],archive_membership:[],change_plan:["plan_version_id","billing_cycle"],
   modify_profile:["full_name"],set_membership_modules:["module_keys"],create_project_grant:["project_id","effect"],revoke_project_grant:[],
-  create_invitation:["email","first_name","last_name","role","module_keys"],cancel_invitation:[],
+  create_invitation:["email","first_name","last_name","role","module_keys","ends_at"],cancel_invitation:[],
   attach_resource:["user_id","expected_email","confirmed"],detach_resource:["user_id","confirmed"],
   create_privacy_request:["request_type"],cancel_privacy_request:[],create_audit_delegation:["ends_at"],revoke_audit_delegation:[],
   create_access_delegation:["module_key","permission_key","scope_key","scope_id","starts_at","ends_at"],
-  extend_access_delegation:["ends_at"],revoke_access_delegation:[],
+  extend_access_delegation:["ends_at"],shorten_access_delegation:["ends_at"],revoke_access_delegation:[],
  };
  if(Object.keys(patch).some(key=>!keys[action].includes(key)))throw new Error("VALIDATION_ERROR");
  if(action === "set_membership_role" && !["admin","manager","member"].includes(String(patch.role)) &&
@@ -53,6 +54,10 @@ export function parseAdminCommand(context:AdminContext,input:unknown) {
  if(action === "set_membership_modules" && (!Array.isArray(patch.module_keys) || patch.module_keys.length>20 || patch.module_keys.some(value=>typeof value!=="string")))throw new Error("VALIDATION_ERROR");
  if(action === "create_project_grant" && (typeof patch.project_id!=="string" || !uuid.test(patch.project_id) || !["allow","deny"].includes(String(patch.effect))))throw new Error("VALIDATION_ERROR");
  if(action === "create_invitation" && (typeof patch.email!=="string" || !/^\S+@\S+\.\S+$/.test(patch.email) || !["admin","manager","member"].includes(String(patch.role)) || !Array.isArray(patch.module_keys) || patch.module_keys.some(value=>typeof value!=="string")))throw new Error("VALIDATION_ERROR");
+ if(action === "create_invitation" && patch.ends_at!==undefined){
+  if(context.scope!=="tenant"||context.supportsInvitationMembershipExpiry!==true)throw new Error("ROLE_DENIED");
+  if(!isInvitationExpiry(patch.ends_at)||Date.parse(patch.ends_at)<=Date.now())throw new Error("VALIDATION_ERROR");
+ }
  if(["attach_resource","detach_resource"].includes(action) && (typeof patch.user_id!=="string" || !uuid.test(patch.user_id) || patch.confirmed!==true))throw new Error("VALIDATION_ERROR");
  if(action === "attach_resource" && (typeof patch.expected_email!=="string" || !/^\S+@\S+\.\S+$/.test(patch.expected_email)))throw new Error("VALIDATION_ERROR");
  if(action === "create_privacy_request" && !["export","rectification","erasure","anonymization"].includes(String(patch.request_type)))throw new Error("VALIDATION_ERROR");

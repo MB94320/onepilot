@@ -4,6 +4,8 @@
 \ir admin-tenant-invitation-module-ceiling.sql
 -- The isolated harness exports both fingerprinted bodies from the chained veto tests.
 \ir partial-exact-guards.fixture.sql
+\ir invitation-legacy-recalculation.fixture.sql
+\ir admin-tenant-invitation-legacy-module-veto.sql
 
 INSERT INTO public.canonical_role_permissions VALUES ('member','finance','READ');
 UPDATE public.canonical_plan_entitlements SET enabled=true WHERE entitlement_key='module.finance';

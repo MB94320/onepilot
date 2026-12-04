@@ -16,8 +16,11 @@ export async function administerTenantInvitation(
  if(!receipt)return {error:"MUTATION_VERIFICATION_PENDING"} as const;
  if(action==="create_invitation"){
   const expectedModules=Array.isArray(payload.module_keys)?[...new Set(payload.module_keys)].sort():null;
+  const expiryMatches=typeof payload.ends_at==="string"
+   ? typeof receipt.ends_at==="string"&&Date.parse(receipt.ends_at)===Date.parse(payload.ends_at)
+   : receipt.ends_at==null;
   if(receipt.status!=="pending"||receipt.revoked_at!==null||receipt.sent_at!==null||receipt.intended_role!==payload.role||
-    !expectedModules||JSON.stringify(receipt.module_keys)!==JSON.stringify(expectedModules))
+    !expiryMatches||!expectedModules||JSON.stringify(receipt.module_keys)!==JSON.stringify(expectedModules))
    return {error:"MUTATION_VERIFICATION_PENDING"} as const;
  }else if(receipt.status!=="revoked"||receipt.revoked_at===null){
   return {error:"MUTATION_VERIFICATION_PENDING"} as const;

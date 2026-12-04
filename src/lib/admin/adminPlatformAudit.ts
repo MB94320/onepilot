@@ -22,11 +22,19 @@ export type AdminPlatformAuditRow = {
   after_description?:string|null;
   before_status?:"draft";
   after_status?:"draft"|"archived";
+  retention_category?:string;
+  before_basis?:string;
+  after_basis?:string;
+  before_months?:number;
+  after_months?:number;
 };
 
-const draftActions=new Set(["admin.create_plan_draft","admin.update_plan_draft","admin.archive_plan_draft"]);
+const planDraftActions=new Set(["admin.create_plan_draft","admin.update_plan_draft","admin.archive_plan_draft"]);
+const retentionDraftActions=new Set(["admin.create_retention_draft","admin.update_retention_draft","admin.archive_retention_draft"]);
 const boundedName=(value:unknown):value is string=>typeof value==="string"&&Array.from(value).length>=2&&Array.from(value).length<=120;
 const boundedDescription=(value:unknown):value is string|null=>value===null||typeof value==="string"&&Array.from(value).length<=500;
+const retentionBasis=(value:unknown):value is string=>typeof value==="string"&&Array.from(value).length>=2&&Array.from(value).length<=240;
+const retentionMonths=(value:unknown):value is number=>typeof value==="number"&&Number.isSafeInteger(value)&&value>=1&&value<=1200;
 
 export function parseAdminPlatformAuditPage(payload:unknown,offset:number,limit:number) {
  if(!payload||typeof payload!=="object")return null;
@@ -38,7 +46,8 @@ export function parseAdminPlatformAuditPage(payload:unknown,offset:number,limit:
  const rows:AdminPlatformAuditRow[]=[];
  for(const raw of data.rows){
   if(!raw||typeof raw!=="object")return null;
-  const row=raw as Omit<AdminPlatformAuditRow,"before_name"|"before_status">&{before_name?:unknown;before_status?:unknown};
+  const row=raw as Omit<AdminPlatformAuditRow,"before_name"|"before_status"|"before_basis"|"before_months">&
+   {before_name?:unknown;before_status?:unknown;before_basis?:unknown;before_months?:unknown};
   if(typeof row.id!=="string"||!adminAuditSelection([row],[row.id])||ids.has(row.id)||
     !validUuid(row.actor_user_id)||!validUuid(row.organization_id)||!validUuid(row.target_id)||
     typeof row.action_key!=="string"||!/^admin\.[a-z_]+(?:\.[a-z_]+)*$/.test(row.action_key)||
@@ -50,13 +59,14 @@ export function parseAdminPlatformAuditPage(payload:unknown,offset:number,limit:
   const governedOrganization=Boolean(actor_user_id&&organization_id&&target_id===organization_id&&
     target_type==="organization"&&result==="allow"&&authority_source==="platform_superadmin");
   const isOrganizationWrite=action_key==="admin.rename_organization"||action_key==="admin.create_organization";
-  const isDraftWrite=draftActions.has(action_key);
-  const governedDraft=Boolean(isDraftWrite&&actor_user_id&&organization_id===null&&target_id&&
+  const isPlanDraftWrite=planDraftActions.has(action_key);
+  const isRetentionDraftWrite=retentionDraftActions.has(action_key);
+  const governedDraft=Boolean((isPlanDraftWrite||isRetentionDraftWrite)&&actor_user_id&&organization_id===null&&target_id&&
    target_type==="platform"&&result==="allow"&&authority_source==="platform_superadmin");
   const reason=((isOrganizationWrite&&governedOrganization)||governedDraft)&&typeof row.reason==="string"?row.reason:"";
   const projection={id,actor_user_id,organization_id,action_key,target_type,target_id,result,occurred_at,authority_source,
     ...(Array.from(reason).length<=500&&Array.from(reason.trim()).length>=12?{reason}:{})};
-  if(isDraftWrite){
+  if(isPlanDraftWrite){
    const {draft_code,before_name,after_name,before_description,after_description,before_status,after_status}=row;
    if(!governedDraft||typeof draft_code!=="string"||draft_code.length>64||!/^qa-draft-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(draft_code)||
       !boundedName(after_name)||!boundedDescription(after_description)||after_status!==(action_key==="admin.archive_plan_draft"?"archived":"draft"))return null;
@@ -66,6 +76,17 @@ export function parseAdminPlatformAuditPage(payload:unknown,offset:number,limit:
    }else{
     if(!boundedName(before_name)||!boundedDescription(before_description)||before_status!=="draft")return null;
     rows.push({...projection,draft_code,before_name,after_name,before_description,after_description,before_status,after_status});
+   }
+  }else if(isRetentionDraftWrite){
+   const {retention_category,before_basis,after_basis,before_months,after_months,before_status,after_status}=row;
+   if(!governedDraft||typeof retention_category!=="string"||retention_category.length>120||!/^qa-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(retention_category)||
+      !retentionBasis(after_basis)||!retentionMonths(after_months)||after_status!==(action_key==="admin.archive_retention_draft"?"archived":"draft"))return null;
+   if(action_key==="admin.create_retention_draft"){
+    if(before_basis!==null||before_months!==null||before_status!==null)return null;
+    rows.push({...projection,retention_category,after_basis,after_months,after_status});
+   }else{
+    if(!retentionBasis(before_basis)||!retentionMonths(before_months)||before_status!=="draft")return null;
+    rows.push({...projection,retention_category,before_basis,after_basis,before_months,after_months,before_status,after_status});
    }
   }else if(action_key==="admin.rename_organization"){
    const {before_name,after_name}=row;

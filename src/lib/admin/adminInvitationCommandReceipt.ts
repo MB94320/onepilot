@@ -24,6 +24,15 @@ export function canOfferAdminInvitationAction(context:AdminContext,action:AdminT
  return context.invitationActions?.includes(action)===true;
 }
 
+export function adminSupportsInvitationExpiry(value:unknown,tenant:string,authority:AdminContext["authoritySource"]){
+ return adminTenantInvitationActions(value,tenant,authority).includes("create_invitation")&&
+  (value as Record<string,unknown>).supports_membership_expiry===true;
+}
+
+export function isInvitationExpiry(value:unknown):value is string {
+ return typeof value==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/.test(value)&&Number.isFinite(Date.parse(value));
+}
+
 const nullableDate=(value:unknown):value is string|null=>value===null||(typeof value==="string"&&Number.isFinite(Date.parse(value)));
 export function adminTenantInvitationReceipt(value:unknown,tenant:string,target:string){
  if(!value||typeof value!=="object")return null;
@@ -32,7 +41,9 @@ export function adminTenantInvitationReceipt(value:unknown,tenant:string,target:
    (row.status!=="pending"&&row.status!=="revoked")||!roles.includes(row.intended_role as AdminInvitationRole)||
    !Array.isArray(row.module_keys)||row.module_keys.length>20||
    row.module_keys.some(key=>typeof key!=="string"||!key.trim())||
-   !nullableDate(row.sent_at)||!nullableDate(row.revoked_at))return null;
+  !nullableDate(row.sent_at)||!nullableDate(row.revoked_at)||
+  (row.ends_at!==undefined&&!nullableDate(row.ends_at)))return null;
  return {invitation_id:target,organization_id:tenant,status:row.status,sent_at:row.sent_at,revoked_at:row.revoked_at,
-  intended_role:row.intended_role,module_keys:[...row.module_keys as string[]].sort(),email_sent:false};
+  intended_role:row.intended_role,module_keys:[...row.module_keys as string[]].sort(),email_sent:false,
+  ...(row.ends_at!==undefined?{ends_at:row.ends_at}:{})};
 }
