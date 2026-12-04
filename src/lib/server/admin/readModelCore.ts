@@ -105,6 +105,15 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
  const orgs=organizations.data ?? [];
  if(context.scope === "tenant" && orgs.some(o=>o.id !== context.activeTenantId))throw new Error("TENANT_DENIED");
  const names=new Map(orgs.map(o=>[o.id,o.name]));
+ const resolvePlatformOrganizationLabels=async(rows:readonly AdminRow[])=>{
+  const missing=[...new Set(rows.flatMap(row=>typeof row.organization_id==='string'&&!names.has(row.organization_id)?[row.organization_id]:[]))];
+  // Resolve only exact IDs already covered by the authorized platform page.
+  for(let offset=0;offset<missing.length;offset+=8){
+   const labels=await Promise.allSettled(missing.slice(offset,offset+8).map(id=>readManualLicenceOrganization(id,(field,reference)=>
+    db.rpc('p6_admin_platform_organization_registry' as never,{p_offset:0,p_field:field,p_query:reference} as never))));
+   for(const label of labels)if(label.status==='fulfilled'&&label.value)names.set(label.value.id,label.value.name);
+  }
+ };
  const resolveAuditActors=async<T extends AdminRow>(rows:T[])=>{
   const actors=[...new Set(rows.map(row=>String(row.actor_user_id??"")))].filter(Boolean);
   if(!actors.length)return rows;
@@ -119,8 +128,9 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
   const result=await db.rpc("p6_admin_platform_audit" as never,{p_offset:offset} as never);
   const audit=result.error?null:parseAdminPlatformAuditPage(result.data,offset,pageSize);
   if(!audit)return unavailable;
+  await resolvePlatformOrganizationLabels(audit.rows);
   const rows:AdminRow[]=await resolveAuditActors(audit.rows.map(row=>({
-   ...row,organization:row.organization_id?names.get(row.organization_id)??row.after_name??"Non disponible":"P6ONE",
+   ...row,organization:row.organization_id?names.get(row.organization_id)??row.after_name??row.organization_id:"P6ONE",
   })));
   return {...base,rows,total:audit.total,limited:audit.total>pageSize};
  }
@@ -289,17 +299,8 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
  const model=commercialModel?{...table,...commercialModel,platformFeatures}:{...table,platformFeatures};
  if(["identities","invitations","privacy"].includes(section))return {...model,productOptions:await productOptions()};
  if(section === "subscriptions" && context.scope === "platform"){
-  const missing=[...new Set(model.rows.flatMap(row=>typeof row.organization_id==="string"&&!names.has(row.organization_id)?[row.organization_id]:[]))];
   const choicesQuery=db.from("platform_plan_versions").select("id,version,included_seats,platform_plans(name,status)").is("effective_to",null).lte("effective_from",new Date().toISOString()).order("version",{ascending:false});
-  const organizationLabels=async()=>{
-   // The current subscription page is bounded to 50. Verify only missing exact IDs and limit concurrent requests.
-   for(let offset=0;offset<missing.length;offset+=8){
-    const labels=await Promise.all(missing.slice(offset,offset+8).map(id=>readManualLicenceOrganization(id,(field,reference)=>
-     db.rpc("p6_admin_platform_organization_registry" as never,{p_offset:0,p_field:field,p_query:reference} as never))));
-    for(const label of labels)if(label)names.set(label.id,label.name);
-   }
-  };
-  const [choices]=await Promise.all([choicesQuery,organizationLabels()]);
+  const [choices]=await Promise.all([choicesQuery,resolvePlatformOrganizationLabels(model.rows)]);
   const planChoices=(choices.data as unknown as Array<{id:string;version:number;included_seats:number|null;platform_plans:{name:string;status:string}}> ?? []).filter(choice=>choice.platform_plans?.status === "active"&&!model.commercial?.plans.some(p=>p.id===choice.id&&p.pricing.status!=='ACTIVE')).map(choice=>({id:choice.id,name:choice.platform_plans.name,version:choice.version,includedSeats:choice.included_seats}));
   const rows=model.rows.map<AdminRow>(row=>{
    const name=names.get(String(row.organization_id??""));

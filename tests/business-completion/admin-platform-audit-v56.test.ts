@@ -85,11 +85,15 @@ test("the Audit registry shows only the retention draft event and its exact rule
   assert.equal(parseAdminPlatformAuditPage({...page,rows:[{...draft,...change}]},0,50),null);
 });
 
-function fixture(data:unknown,error:unknown=null){
+function fixture(data:unknown,error:unknown=null,registry?:unknown){
  const calls:string[]=[];
  const db={
-  rpc:async(name:string,args:{p_offset:number})=>{
+  rpc:async(name:string,args:{p_offset:number;p_field?:string;p_query?:string})=>{
    calls.push(name+":"+args.p_offset);
+   if(name==="p6_admin_platform_organization_registry"){
+    assert.deepEqual(args,{p_offset:0,p_field:"registry_reference",p_query:organizationId});
+    return {data:registry,error:null};
+   }
    return {data,error};
   },
   from:(name:string)=>{
@@ -102,7 +106,7 @@ function fixture(data:unknown,error:unknown=null){
      return builder;
     },
     then:(resolve:(value:unknown)=>unknown)=>Promise.resolve(resolve({
-     data:name==="organizations"?[{id:organizationId,name:"Synthetic organization"}]:[{id:actorId,full_name:"Synthetic administrator"}],
+     data:name==="organizations"?(registry===undefined?[{id:organizationId,name:"Synthetic organization"}]:[]):[{id:actorId,full_name:"Synthetic administrator"}],
      error:null,
     })),
    };
@@ -111,6 +115,17 @@ function fixture(data:unknown,error:unknown=null){
  } as unknown as Parameters<typeof readAdminModel>[0];
  return {db,calls};
 }
+
+test("platform audit labels an exact company from the authorized registry when the organization table omits it",async()=>{
+ const page={scope:"platform",total:1,limit:50,offset:0,rows:[event]};
+ const entry={id:organizationId,name:"Registered synthetic company",type:"company",slug:"qa-company",created_at:"2026-10-25T10:27:00Z"};
+ for(const row of [entry,{...entry,id:actorId}]){
+  const {db,calls}=fixture(page,null,{scope:"platform",total:1,limit:50,offset:0,rows:[row]});
+  const model=await readAdminModel(db,platform,"audit");
+  assert.equal(model.rows[0]?.organization,row.id===organizationId?entry.name:organizationId);
+  assert.deepEqual(calls,["organizations","p6_admin_platform_audit:0","p6_admin_platform_organization_registry:0","profiles"]);
+ }
+});
 
 test("platform audit validates server page scope and preserves exact bigint detail identifiers",()=>{
  const page={scope:"platform",total:51,limit:50,offset:50,rows:[{...event,metadata:{secret:"private"},reason:"private"}]};
