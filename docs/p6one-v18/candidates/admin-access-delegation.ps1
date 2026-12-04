@@ -1,4 +1,4 @@
-param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService,[switch]$ProjectResponsibilityProfiles,[switch]$NarrowerWindow,[switch]$LicencePermanentOffer,[switch]$ProjectGovernanceDelegation,[switch]$TenantSubmodule,[switch]$ProjectStaffingSubmodule,[switch]$ExactAuthority,[switch]$PublishedOrderDelegation,[switch]$DelegationPause)
+param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService,[switch]$ProjectResponsibilityProfiles,[switch]$NarrowerWindow,[switch]$LicencePermanentOffer,[switch]$ProjectGovernanceDelegation,[switch]$TenantSubmodule,[switch]$ProjectStaffingSubmodule,[switch]$ExactAuthority,[switch]$PublishedOrderDelegation,[switch]$DelegationPause,[switch]$ProjectRoleGovernanceAuthority)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -6,7 +6,7 @@ $stage=Join-Path ([IO.Path]::GetTempPath()) ('p6-admin-delegation-'+[guid]::NewG
 $container='p6one-admin-delegation-'+[guid]::NewGuid().ToString('N')
 $utf=[System.Text.UTF8Encoding]::new($false)
 $started=$false
-$PublishedOrderDelegation=$PublishedOrderDelegation -or $DelegationPause
+$PublishedOrderDelegation=$PublishedOrderDelegation -or $DelegationPause -or $ProjectRoleGovernanceAuthority
 $ExactAuthority=$ExactAuthority -or $PublishedOrderDelegation
 $ProjectStaffingSubmodule=$ProjectStaffingSubmodule -or $ExactAuthority
 $TenantSubmodule=$TenantSubmodule -or $ProjectStaffingSubmodule
@@ -231,6 +231,21 @@ try {
     $anchor='\ir admin-access-delegation-published-order-rollback.sql'
     if(!$source.Contains($anchor)){throw 'Missing the published order delegation rollback anchor'}
     [IO.File]::WriteAllText($path,$source.Replace($anchor,('\ir admin-access-delegation-pause.test.pg.sql'+[char]10+$anchor)),$utf)
+  }
+  if($ProjectRoleGovernanceAuthority){
+    $files=@('admin-access-delegation-pause.sql','admin-access-delegation-pause-rollback.sql',
+      'admin-project-responsibility-profiles.sql','admin-project-responsibility-profiles-rollback.sql',
+      'admin-project-role-governance-authority.sql','admin-project-role-governance-authority-rollback.sql',
+      'admin-project-role-governance-authority.test.pg.sql') | Where-Object { $_ -notin $sqlFiles }
+    foreach($file in $files){
+      Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
+      $sqlFiles+=$file
+    }
+    $path=Join-Path $stage 'admin-access-delegation-published-order.test.pg.sql'
+    $source=[IO.File]::ReadAllText($path)
+    $anchor='\ir admin-access-delegation-published-order-rollback.sql'
+    if(!$source.Contains($anchor)){throw 'Missing the published order delegation rollback anchor'}
+    [IO.File]::WriteAllText($path,$source.Replace($anchor,('\ir admin-project-role-governance-authority.test.pg.sql'+[char]10+$anchor)),$utf)
   }
   if($ExternalPlanning){
     $planningFixture=Join-Path $stage 'admin-planning-read-context.test.pg.sql'

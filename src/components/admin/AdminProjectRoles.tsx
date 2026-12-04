@@ -5,14 +5,17 @@ import {P6Button,P6CoverageNotice,P6Modal} from "@/components/p6/P6Primitives";
 import {P6ReasonField} from "@/components/p6/P6ReasonField";
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import {formatP6DateTime} from "@/lib/p6-ui/formatters";
-import {adminDelegationExpiry} from "@/lib/admin/adminAccessDelegation";
+import {adminDelegationExpiry,adminProjectDelegationOffers,type AdminProjectDelegationOffer} from "@/lib/admin/adminAccessDelegation";
 import {domainLabel} from "@/lib/p6-ui/domainLabels";
 import {createClient} from "@/lib/supabase/client";
-import {isProjectResponsibility,projectRoleMutationMatches,readAdminProjectRoleAssignment,readAdminProjectRoleAssignments,readAdminProjectRoleCatalog,sameProjectRoleAssignment,type AdminProjectRole,type AdminProjectRoleAssignment,type AdminProjectRoleMutation} from "@/lib/admin/adminProjectRoleAssignment";
+import {isProjectResponsibility,projectRoleGovernanceOffered,projectRoleMutationMatches,readAdminProjectRoleAssignment,readAdminProjectRoleAssignments,readAdminProjectRoleCatalog,sameProjectRoleAssignment,type AdminProjectRole,type AdminProjectRoleAssignment,type AdminProjectRoleMutation} from "@/lib/admin/adminProjectRoleAssignment";
 
 const labels={
  FR:{title:"Rôles additionnels par projet",assign:"Affecter un profil projet",revoke:"Révoquer",extend:"Prolonger",suspend:"Suspendre",reactivate:"Réactiver",profile:"Profil",member:"Profil Membre",manager:"Profil Manager",
   project_director:"Directeur de projets",project_manager:"Chef de projet",responsibilityOnly:"Responsabilité sans droit associé",
+  governance:"Modifier les comptes rendus du projet",governanceLinked:"Délégation liée · Modification des comptes rendus",
+  governanceExpiry:"Échéance de la délégation",governanceStart:"Ce droit commence à l’enregistrement.",
+  governanceExtend:"La prolongation du profil laisse l’échéance de la délégation inchangée.",
   source:"Source",assignmentRegister:"Registre des affectations projet",declared:"Actions du profil sur ce projet",read:"Lecture",profileCapabilities:"Lecture Projets et Finance",suspendedAt:"Suspension",revokedAt:"Révocation",
   loading:"Lecture des affectations…",unavailable:"Registre des affectations indisponible.",catalogUnavailable:"Catalogue des profils indisponible",commandsUnavailable:"Réessayez avant de modifier une affectation.",
   project:"Projet",select:"Sélectionner un projet",starts:"Début facultatif",ends:"Échéance",unlimited:"Sans échéance",
@@ -23,6 +26,9 @@ const labels={
   statuses:{scheduled:"Planifié",active:"Dans la période",expired:"Expiré",suspended:"Suspendu",revoked:"Révoqué"}},
  EN:{title:"Additional roles by project",assign:"Assign a project profile",revoke:"Revoke",extend:"Extend",suspend:"Suspend",reactivate:"Reactivate",profile:"Profile",member:"Member profile",manager:"Manager profile",
   project_director:"Project Director",project_manager:"Project Manager",responsibilityOnly:"Responsibility without access rights",
+  governance:"Edit project records",governanceLinked:"Linked delegation · Edit project records",
+  governanceExpiry:"Delegation expiry",governanceStart:"This permission starts when saved.",
+  governanceExtend:"Extending the profile keeps the delegation expiry unchanged.",
   source:"Source",assignmentRegister:"Project assignment register",declared:"Profile actions for this project",read:"Read",profileCapabilities:"Projects and Finance read access",suspendedAt:"Suspension",revokedAt:"Revocation",
   loading:"Loading assignments…",unavailable:"The assignment register is unavailable.",catalogUnavailable:"Profile catalogue unavailable",commandsUnavailable:"Retry before changing an assignment.",
   project:"Project",select:"Select a project",starts:"Optional start",ends:"Expiry",unlimited:"No expiry",
@@ -49,6 +55,9 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
  const [dialog,setDialog]=useState<RoleDialog|null>(null);
  const [profiles,setProfiles]=useState<AdminProjectRole[]|null>(null);
  const [unifiedRead,setUnifiedRead]=useState(false);
+ const [governanceAvailable,setGovernanceAvailable]=useState(false);
+ const [governance,setGovernance]=useState(false);
+ const [governanceRead,setGovernanceRead]=useState<{key:string;offer:AdminProjectDelegationOffer|null}|null>(null);
  const [readFailed,setReadFailed]=useState(false);
  const [role,setRole]=useState<AdminProjectRole|"">("");
  const [project,setProject]=useState("");
@@ -73,11 +82,13 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
      const data=enriched.data as {assignments?:unknown;catalog?:unknown}|null;
      setRows(readAdminProjectRoleAssignments(data?.assignments,tenantId,userId));
      setProfiles(readAdminProjectRoleCatalog(data?.catalog,tenantId,primaryRole));
+     setGovernanceAvailable(projectRoleGovernanceOffered(data?.catalog,tenantId,primaryRole));
      setUnifiedRead(true);
      return;
     }
     if(!["PGRST202","42883"].includes(enriched.error.code)){setReadFailed(true);return;}
     if(primaryRole==="manager"){setReadFailed(true);return;}
+   setGovernanceAvailable(false);
     const [reply,catalog]=await Promise.allSettled([
      client.rpc("p6_admin_project_role_assignments" as never,
       {p_tenant:tenantId,p_recipient:userId} as never).abortSignal(controller.signal),
@@ -97,6 +108,28 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
   return ()=>controller.abort();
  },[tenantId,userId,primaryRole]);
 
+ const governanceKey=dialog?.action==="create"&&governanceAvailable&&role==="project_manager"
+  &&projects.some(item=>item.id===project&&item.organization_id===tenantId)?[tenantId,userId,project].join("/"):null;
+ useEffect(()=>{
+  if(!governanceKey)return;
+  const controller=new AbortController();
+  async function load(){
+   try {
+    const reply=await createClient().rpc("p6_admin_access_delegation_options_for_object" as never,{
+     p_tenant:tenantId,p_recipient:userId,p_scope:"projects.governance",p_scope_id:project,
+    } as never).abortSignal(controller.signal);
+    const offers=reply.error?null:adminProjectDelegationOffers(reply.data,tenantId,userId,project,"projects.governance");
+    if(!controller.signal.aborted&&governanceKey)setGovernanceRead({
+     key:governanceKey,offer:offers?.find(option=>option.permission_key==="WRITE")??null,
+    });
+   }catch{
+    if(!controller.signal.aborted&&governanceKey)setGovernanceRead({key:governanceKey,offer:null});
+   }
+  }
+  void load();
+  return ()=>controller.abort();
+ },[governanceKey,tenantId,userId,project]);
+
  if(readFailed)return <section aria-label={copy.title} className="space-y-2 text-sm">
   <h3 className="font-semibold">{copy.title}</h3>
   <P6CoverageNotice title={copy.unavailable} tone="warning">{copy.scope}</P6CoverageNotice>
@@ -109,21 +142,23 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
  const projectName=(id:string)=>eligible.find(item=>item.id===id)?.name??id;
  const creating=dialog?.action==="create";
  const extending=dialog?.action==="extend";
+ const governanceOffer=governanceKey&&governanceRead?.key===governanceKey?governanceRead.offer:null;
  const start=timestamp(starts);
- const end=creating?adminDelegationExpiry(duration,ends,null,openedAt):timestamp(ends);
+ const end=creating?adminDelegationExpiry(duration,ends,governance?governanceOffer?.max_ends_at??null:null,openedAt):timestamp(ends);
  const valid=!!dialog&&!pending&&!error&&reason.trim().length>=8&&reason.trim().length<=2000&&profiles!==null&&(!creating||(
   availableProfiles.some(item=>item===role)&&eligible.some(item=>item.id===project)&&(!starts||!!start)&&end!==undefined&&(!start||!end||start<end)))&&
+  (!governance||creating&&!!governanceOffer&&!start&&typeof end==="string")&&
   (!extending||!!end&&Date.parse(end)>Date.parse(dialog.row.ends_at??""));
  function open(value:RoleDialog,now=0){
   if(error||profiles===null)return;
-  setConfirmed(false);setOpenedAt(now);setDuration("");setDialog(value);setProject("");setRole(availableProfiles.length===1?availableProfiles[0]:"");setStarts("");setEnds("");setReason("");
+  setConfirmed(false);setOpenedAt(now);setGovernance(false);setDuration("");setDialog(value);setProject("");setRole(availableProfiles.length===1?availableProfiles[0]:"");setStarts("");setEnds("");setReason("");
  }
  async function submit(){
   if(!valid||!dialog||submitting.current)return;
   let mutation:AdminProjectRoleMutation;
   if(dialog.action==="create"){
    if(!role||end===undefined)return;
-   mutation={action:"create",project,role,start,end};
+   mutation={action:"create",project,role,start,end,governance};
   }else if(dialog.action==="extend"){
    if(!end)return;
    mutation={action:"extend",previous:dialog.row,end};
@@ -134,6 +169,7 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
    const result=await client.rpc("p6_admin_project_role_assignment" as never,{
     p_tenant:tenantId,p_action:dialog.action,p_target:dialog.action==="create"?userId:dialog.row.id,p_reason:reason.trim(),
     p_project:creating?project:null,p_role:creating?role:null,p_starts_at:creating?start:null,p_ends_at:creating||extending?end:null,
+    ...(creating&&governance?{p_governance:true}:{}),
    } as never);
    if(result.error)throw result.error;
    const receipt=readAdminProjectRoleAssignment(result.data,tenantId,userId);
@@ -160,8 +196,10 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
     <dl className="space-y-1 text-xs">
      <div><dt className="inline font-medium">{copy.source} · </dt><dd className="inline">{copy.assignmentRegister}</dd></div>
      <div><dt className="inline font-medium">{copy.declared} · </dt><dd className="inline">
-      {row.permissions.length?row.permissions.map(permission=>domainLabel(permission.module_key,locale)+" · "+copy.read).join(" / "):copy.responsibilityOnly}
+      {row.governance_delegation?copy.governanceLinked:row.permissions.length
+       ?row.permissions.map(permission=>domainLabel(permission.module_key,locale)+" · "+copy.read).join(" / "):copy.responsibilityOnly}
      </dd></div>
+     {row.governance_delegation&&<div><dt className="inline font-medium">{copy.governanceExpiry} · </dt><dd className="inline">{date(row.governance_delegation.ends_at)}</dd></div>}
      {row.suspended_at&&<div><dt className="inline font-medium">{copy.suspendedAt} · </dt><dd className="inline">{date(row.suspended_at)}</dd></div>}
      {row.revoked_at&&<div><dt className="inline font-medium">{copy.revokedAt} · </dt><dd className="inline">{date(row.revoked_at)}</dd></div>}
     </dl>
@@ -180,21 +218,28 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
    {dialog.action==="create"?<>
     <label className="grid gap-1">{copy.profile}
      <select className={goldenInputClassName} value={role} disabled={pending} onChange={event=>{
-      setRole(availableProfiles.find(profile=>profile===event.target.value)??"");
+      setGovernance(false);setRole(availableProfiles.find(profile=>profile===event.target.value)??"");
      }}>
       <option value="">{copy.profile}</option>{availableProfiles.map(profile=><option key={profile} value={profile}>{copy[profile]} · {isProjectResponsibility(profile)?copy.responsibilityOnly:copy.profileCapabilities}</option>)}
      </select>
     </label>
     <label className="grid gap-1">{copy.project}
-     <select className={goldenInputClassName} value={project} disabled={pending} onChange={event=>setProject(event.target.value)}>
+     <select className={goldenInputClassName} value={project} disabled={pending} onChange={event=>{setGovernance(false);setProject(event.target.value);}}>
       <option value="">{copy.select}</option>{eligible.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
      </select>
     </label>
     <p className="text-xs">{copy.window}</p>
-    <label className="grid gap-1">{copy.starts}<input type="datetime-local" value={starts} disabled={pending}
-      className={goldenInputClassName} onChange={event=>setStarts(event.target.value)}/></label>
+    {governanceOffer&&<label className="flex items-center gap-2">
+     <input type="checkbox" checked={governance} disabled={pending} onChange={event=>{
+      setGovernance(event.target.checked);
+      if(event.target.checked){setStarts("");setDuration("temporary");}
+     }}/>{copy.governance}
+    </label>}
+    {governance?<p className="text-xs">{copy.governanceStart}</p>
+     :<label className="grid gap-1">{copy.starts}<input type="datetime-local" value={starts} disabled={pending}
+      className={goldenInputClassName} onChange={event=>setStarts(event.target.value)}/></label>}
     <label className="grid gap-1">{copy.duration}
-     <select required className={goldenInputClassName} value={duration} disabled={pending} onChange={event=>{
+     <select required className={goldenInputClassName} value={duration} disabled={pending||governance} onChange={event=>{
       const value=event.currentTarget.value;
       setDuration(value==="temporary"||value==="permanent"?value:"");
       if(value!=="temporary")setEnds("");
@@ -211,6 +256,7 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
     {extending&&<label className="grid gap-1">{copy.ends}
      <input type="datetime-local" value={ends} disabled={pending} required className={goldenInputClassName} onChange={event=>setEnds(event.target.value)}/>
     </label>}
+    {extending&&dialog.row.governance_delegation&&<p className="text-xs">{copy.governanceExtend}</p>}
    </>}
    {end&&<p role="status" className="text-xs">{copy.recordedEnd} · {date(end)} UTC</p>}
    <P6ReasonField value={reason} onChange={setReason} disabled={pending}/>

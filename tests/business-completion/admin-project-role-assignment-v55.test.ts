@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFileSync} from "node:fs";
-import {projectRoleMutationMatches,readAdminProjectRoleAssignment,readAdminProjectRoleAssignments,readAdminProjectRoleCatalog,sameProjectRoleAssignment} from "../../src/lib/admin/adminProjectRoleAssignment.ts";
+import {projectRoleGovernanceOffered,projectRoleMutationMatches,readAdminProjectRoleAssignment,readAdminProjectRoleAssignments,readAdminProjectRoleCatalog,sameProjectRoleAssignment} from "../../src/lib/admin/adminProjectRoleAssignment.ts";
 
 const tenant="10000000-0000-0000-0000-000000000001";
 const user="20000000-0000-0000-0000-000000000001";
@@ -67,6 +67,24 @@ test("project directors and managers are assignable responsibilities without bun
  }
 });
 
+test("the project manager's explicit governance option keeps the scoped grant separate from historical responsibilities",()=>{
+ const exact={role_key:"project_manager",module_key:"projects",permission_key:"WRITE",scope_key:"projects.governance"};
+ const profiles=[{role_key:"project_manager",eligible_primary_roles:["member","manager"],permissions:[],governance_option:exact}];
+ const catalog={organization_id:tenant,profiles};
+ assert.equal(projectRoleGovernanceOffered(catalog,tenant,"manager"),true);
+ assert.equal(projectRoleGovernanceOffered(catalog,tenant,"external"),false);
+ assert.equal(projectRoleGovernanceOffered({...catalog,profiles:[{...profiles[0],governance_option:{...exact,scope_key:"project"}}]},tenant,"manager"),false);
+ const metadata={...assignment,role_key:"project_manager",permissions:[],ends_at:"2026-12-03T08:30:00Z"};
+ const linked={...metadata,governance_delegation:{id:tenant,permission_key:"WRITE",ends_at:metadata.ends_at}};
+ const receipt=readAdminProjectRoleAssignment(linked,tenant,user);
+ const request={action:"create",role:"project_manager",project:metadata.project_id,start:null,end:metadata.ends_at,governance:true} as const;
+ assert.ok(projectRoleMutationMatches(receipt,request));
+ assert.ok(!projectRoleMutationMatches(readAdminProjectRoleAssignment(metadata,tenant,user),request));
+ assert.ok(!projectRoleMutationMatches(receipt,{...request,governance:false}));
+ assert.throws(()=>readAdminProjectRoleAssignment({...linked,governance_delegation:{...linked.governance_delegation,permission_key:"APPROVE"}},tenant,user));
+ assert.ok(!sameProjectRoleAssignment(receipt,{...receipt,governance_delegation:null}));
+ assert.match(readFileSync("src/components/admin/AdminProjectRoles.tsx","utf8"),/creating&&governance\?\{p_governance:true\}:\{\}/);
+});
 
 test("assignment provenance and declared rights survive an unavailable management catalog",()=>{
  const file=readFileSync("src/components/admin/AdminProjectRoles.tsx","utf8");
@@ -113,7 +131,7 @@ test("lifecycle changes and readback validate the same persisted project and acc
 
 test("a project role requires a deliberate permanent or dated duration before submission",()=>{
   const file=readFileSync("src/components/admin/AdminProjectRoles.tsx","utf8");
-  assert.match(file,/adminDelegationExpiry\(duration,ends,null,openedAt\)/);
+  assert.match(file,/adminDelegationExpiry\(duration,ends,governance\?governanceOffer\?\.max_ends_at\?\?null:null,openedAt\)/);
   assert.match(file,/end!==undefined/);
   assert.match(file,/duration==="temporary"&&<label[\s\S]*?required className/);
   assert.match(file,/if\(!role\|\|end===undefined\)return/);
