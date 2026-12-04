@@ -1,7 +1,7 @@
 import "server-only";
 import { normalizePreferences } from "@/lib/profile/preferences";
 import { createClient } from "@/lib/supabase/server";
-import { isMissingProfileMembershipAccessColumns, profileStatus, type ProfileModel } from "@/lib/profile/profileContract";
+import { isMissingProfileMembershipAccessColumns, profileMembershipStatus, profileStatus, type ProfileModel } from "@/lib/profile/profileContract";
 import { projectProfileSessions } from "@/lib/server/profile/projectProfileSessions";
 
 /** No caller-selected user id. Every query is bounded BEFORE execution. */
@@ -33,10 +33,11 @@ export async function readSelfProfile():Promise<ProfileModel|null> {
  const orgMap=new Map((orgs.data ?? []).map(row=>[row.id,row.name]));
  const meta=user.user_metadata ?? {};
  const text=(key:string)=>typeof meta[key]==="string"?meta[key]:"";
+ const now=Date.now();
  return {
   personal:{firstName:text("first_name"),lastName:text("last_name"),displayName:profile.data?.full_name || text("display_name") || text("full_name"),phone:text("phone")},
-  account:{email:user.email ?? "",status:profileStatus(founder.data===true,membershipRows),createdAt:user.created_at,lastSignIn:user.last_sign_in_at ?? null,founder:founder.data===true},
-  organizations:membershipRows.filter(row=>orgMap.has(row.organization_id)).map(row=>({id:row.organization_id,name:orgMap.get(row.organization_id)!,role:row.role,status:row.status,domains:row.module_keys,scopes:row.scope_keys})),
+  account:{email:user.email ?? "",status:profileStatus(founder.data===true,membershipRows,now),createdAt:user.created_at,lastSignIn:user.last_sign_in_at ?? null,founder:founder.data===true},
+  organizations:membershipRows.filter(row=>orgMap.has(row.organization_id)).map(row=>({id:row.organization_id,name:orgMap.get(row.organization_id)!,role:row.role,status:profileMembershipStatus(row,now),domains:row.module_keys,scopes:row.scope_keys})),
   grants:grants.error?[]:grants.data as unknown as ProfileModel["grants"],privacy:privacy.error?[]:privacy.data as unknown as ProfileModel["privacy"],
   preferences:normalizePreferences(meta),
   security:{aal:aal.error?"unavailable":aal.data?.currentLevel ?? "unavailable",methods:factors.error?[]:(factors.data?.all ?? []).filter(row=>row.status==="verified").map(row=>row.factor_type==="totp"?"Application d’authentification":row.factor_type)},

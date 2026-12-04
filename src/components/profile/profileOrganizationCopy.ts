@@ -27,7 +27,7 @@ const fr = {
     audience:'Utilisateur connecté à son propre compte.',actions:'Recherchez ou filtrez une organisation et ouvrez sa fiche. Après rechargement, elle reste ouverte si elle figure encore dans le lot autorisé. Pour revenir au registre, fermez la fiche.',
     relations:'L’appartenance et les règles ciblées éclairent vos accès. Les modules évaluent les droits effectifs au moment de chaque action.'},
   roles:{owner:'Propriétaire',tenant_owner:'Propriétaire',admin:'Administrateur',tenant_admin:'Administrateur',manager:'Responsable',member:'Membre',external:'Externe'},
-  statuses:{active:'Actif',pending:'En attente',suspended:'Suspendu',revoked:'Révoqué',archived:'Archivé'},
+  statuses:{active:'Actif',pending:'En attente',suspended:'Suspendu',revoked:'Révoqué',archived:'Archivé',expired:'Expiré'},
   effects:{allow:'Autorisation',deny:'Refus'},
 };
 
@@ -44,7 +44,7 @@ const en:typeof fr = {
     audience:'Users signed in to their own account.',actions:'Search or filter for an organization and open its details. They stay open after reload if the organization is still in the authorized results. Close the details to return to the register.',
     relations:'Membership and scoped rules describe your access. Modules evaluate effective permissions when you take an action.'},
   roles:{owner:'Owner',tenant_owner:'Owner',admin:'Administrator',tenant_admin:'Administrator',manager:'Manager',member:'Member',external:'External'},
-  statuses:{active:'Active',pending:'Pending',suspended:'Suspended',revoked:'Revoked',archived:'Archived'},
+  statuses:{active:'Active',pending:'Pending',suspended:'Suspended',revoked:'Revoked',archived:'Archived',expired:'Expired'},
   effects:{allow:'Allow',deny:'Deny'},
 };
 
