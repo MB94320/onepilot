@@ -60,7 +60,7 @@ export function adminUserOwnProjectRead(
   p_scope_key:'project',p_scope_id:rule.scope_id} as const;
 }
 
-const projectDecisionSources=['role','grant','explicit_deny','scope','plan','tenant_boundary','identity','founder_demo_tenant'] as const;
+const projectDecisionSources=['role','grant','exact_delegation','consumer_guard','explicit_deny','scope','plan','tenant_boundary','identity','founder_demo_tenant'] as const;
 export type AdminUserDecisionSource=(typeof projectDecisionSources)[number];
 
 export function adminUserProjectDecision(value:unknown){

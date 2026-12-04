@@ -15,6 +15,7 @@ import {moneyCurrency} from '@/lib/business/money';
 import {p6MeasuredNumber} from '@/lib/p6-ui/formatters';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {avvCommercialDocumentProjection} from '@/lib/business/avvCommercialDocuments';
+import {fetchOrderConsultation} from '@/lib/business/orderConsultation';
 const headers={'Cache-Control':'private, no-store'};
 const simulatingRole=(request:Request)=>request.headers.get('cookie')?.split(';').some(value=>value.trimStart().startsWith(ROLE_SIMULATION_COOKIE+'='));
 async function context(orgId:string){const ctx=await getUiContext(orgId);const tenant=ctx?.tenants.find(t=>t.id===orgId||t.slug===orgId);if(!ctx||!tenant)throw new Error('TENANT_DENIED');return {ctx,tenant,db:await createClient()};}
@@ -69,6 +70,18 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
   const moduleKey=searchParams.get('module');
   const offset=Number(searchParams.get('offset')??0);
   if((moduleKey!=='commerce'&&moduleKey!=='projects')||!Number.isInteger(offset)||offset<0)throw Error('VALIDATION_ERROR');
+  if(searchParams.has('orderProjection')){
+   const orderIds=searchParams.getAll('orderDocument');
+   if(moduleKey!=='commerce'||offset!==0||orderIds.length!==1||!commerceRecordId(orderIds[0])
+    ||searchParams.getAll('orderProjection').length!==1||searchParams.get('orderProjection')!=='consultation'
+    ||searchParams.getAll('module').length!==1||searchParams.getAll('offset').length>1
+    ||[...searchParams.keys()].some(key=>!['module','orderDocument','orderProjection','offset'].includes(key)))throw Error('VALIDATION_ERROR');
+   if(simulatingRole(request))throw Error('GRANT_DENIED');
+   const consultation=await fetchOrderConsultation(args=>db.rpc('p6_order_detail' as never,args as never),tenant.id,orderIds[0]);
+   if(consultation.status===403)throw Error('GRANT_DENIED');
+   if(consultation.status!==200)throw Error('BACKEND_UNAVAILABLE');
+   return NextResponse.json(consultation.data,{headers});
+  }
   if(!ctx.allowedModules.includes(moduleKey))throw Error('ENTITLEMENT_DENIED');
   const simpleDelivery=searchParams.getAll('simpleDelivery');
   if(simpleDelivery.length){

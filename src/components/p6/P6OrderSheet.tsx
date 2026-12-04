@@ -60,6 +60,10 @@ export function P6OrderSheet({orgId,orderId,command,onClose,orderVersionId,order
  const selected=orderVersionId?data?.versions.find(v=>v.id===versionId):data?.versions[0],choice=data?.quoteOptions.find(c=>c.id===costingId);
  const publicationScope=`${orgId}/${orderId}`;
  const publicationReadAllowed=handoverContextReady&&allowedModules.includes('commerce');
+ const publishedConsultationHref=publicationReadAllowed&&query.isFetchedAfterMount
+  &&data?.order.id===orderId&&selected?.order_id===orderId&&selected.status==='PUBLISHED'
+  ? `/${encodeURIComponent(orgId)}/commandes-consultation/${encodeURIComponent(orderId)}`
+  : null;
  const publicationCandidate=publicationReadAllowed&&query.isFetchedAfterMount&&query.fetchStatus!=='paused'&&selected?.status==='DRAFT'&&selected.canPublish?selected:null;
  const publicationAuthority=useRef<{scope:string;version:string|null;selection:string|null;canRead:boolean}|null>(null);
  useLayoutEffect(()=>{
@@ -181,9 +185,10 @@ export function P6OrderSheet({orgId,orderId,command,onClose,orderVersionId,order
   <p>{copy.publishHelp}</p><label className="block text-sm">{copy.reason} <span className="text-rose-600 dark:text-rose-400">*</span><input name="publicationReason" required maxLength={2000} className={goldenInputClassName} value={reason} onChange={e=>setReason(e.target.value)}/><span className="mt-1 block text-xs">{copy.publishReason}</span></label>
  </P6BusinessForm>:<>
  <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p>{data?.order.title}</p>{!editing&&data?.canCreate&&<P6Button disabled={!data.quoteOptions.length} disabledReason={copy.noEligible} onClick={begin}>{selected?copy.newVersion:copy.create}</P6Button>}</div>
- {!editing&&(data?.sourceOpportunityId||sourceQuoteHref)&&<nav aria-label={copy.origin} className="mb-3 flex flex-wrap gap-2">
+ {!editing&&(data?.sourceOpportunityId||sourceQuoteHref||publishedConsultationHref)&&<nav aria-label={copy.origin} className="mb-3 flex flex-wrap gap-2">
   {data?.sourceOpportunityId&&<Link className={goldenSecondaryButtonClassName} prefetch={false} href={`${commerceWorkflow}?avvOpportunityId=${encodeURIComponent(data.sourceOpportunityId)}`}>{copy.openAvv}</Link>}
   {sourceQuoteHref&&<Link className={goldenSecondaryButtonClassName} prefetch={false} href={sourceQuoteHref}>{copy.openQuote}</Link>}
+  {publishedConsultationHref&&<Link className={goldenSecondaryButtonClassName} prefetch={false} href={publishedConsultationHref}>{copy.openPublishedConsultation}</Link>}
  </nav>}
  {!editing&&data&&handoverContextReady&&query.isFetchedAfterMount&&<div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label={copy.handover}>
   {selectedWasTransferred&&transferredProjectId&&

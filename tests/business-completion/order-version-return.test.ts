@@ -118,6 +118,27 @@ test('the order mounted from an older quote link recovers the exact displaced ve
  assert.doesNotMatch(mounted.html,/Scope 21/);
 });
 
+test('links only an exact published order from the loaded tenant context',()=>{
+ const address=new URL('https://onepilot.invalid/');
+ const published=page(0);
+ const response=(body=published)=>({isSuccess:true,isFetchedAfterMount:true,data:{page:body,offset:0}});
+ const href=`href="/${org}/commandes-consultation/${order}"`;
+ for(const [language,label] of [['EN','View latest published version'],['FR','Consulter la dernière version publiée']] as const){
+  const {html}=mount(address,language,response());
+  assert.equal(html.split(href).length,2);
+  assert.ok(html.includes(label));
+ }
+ const standalone=response({...published,versions:[{...published.versions[0],quote_id:"",quote_reference:""}]});
+ assert.ok(mount(address,"EN",standalone).html.includes(href));
+ for(const state of [
+  response({...published,order:{...published.order,id:missing}}),
+  response({...published,versions:[{...published.versions[0],order_id:missing}]}),
+  response({...published,versions:[{...published.versions[0],status:'DRAFT'}]}),
+  {...response(),isFetchedAfterMount:false},
+  {...response(),isFetching:true},
+ ])assert.ok(!mount(address,'EN',state).html.includes('/commandes-consultation/'));
+});
+
 test('the order draft does not copy or save a costing after freshness or write eligibility is lost',async()=>{
  const address=new URL('https://onepilot.invalid/');
  const states:unknown[]=[true,costing,[],'Keep this draft scope',{},'Reason for an audited version'];

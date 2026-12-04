@@ -135,6 +135,8 @@ test('the live self-check uses only the canonical Project READ tuple in the acti
   {state:'denied',source:'explicit_deny'});
  assert.deepEqual(windows.adminUserProjectDecision({allowed:true,source:'grant'}),
   {state:'allowed',source:'grant'});
+ assert.deepEqual(windows.adminUserProjectDecision({allowed:true,source:'exact_delegation'}),
+  {state:'allowed',source:'exact_delegation'});
  assert.deepEqual(windows.adminUserProjectDecision({allowed:false,source:'undocumented'}),
   {state:'denied',source:null});
  assert.equal(windows.adminUserProjectDecision({allowed:'true',source:'grant'}),null);
