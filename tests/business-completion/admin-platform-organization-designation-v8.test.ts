@@ -128,6 +128,7 @@ test("reloading a conflicting designation preserves the proposed name and reason
   "@/components/golden/GoldenPage":{goldenInputClassName:"golden"},
   "@/components/p6/P6Primitives":{P6Button:"button",P6SectionCard:"section"},
   "@/components/p6/P6ReasonField":{P6ReasonField:"textarea"},
+  "@/components/admin/AdminOrganizationClassification":{AdminOrganizationClassification:"classification"},
   "@/lib/admin/adminPlatformOrganizationDesignation":designation,
  };
  const fetchFixture=async(_url:string,request?:RequestInit)=>{

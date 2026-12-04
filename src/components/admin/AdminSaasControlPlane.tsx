@@ -629,7 +629,7 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
     </GoldenDrawer>}
 
     {assignment && <GoldenDrawer title={english ? "Assign a DEMO licence" : "Attribuer une licence DEMO"}
-      subtitle={english ? "Manual, time-limited access. No payment or automatic renewal." : "Accès manuel à durée limitée, sans paiement ni renouvellement automatique."}
+      subtitle={english ? "Manual access. No payment or automatic renewal." : "Accès manuel, sans paiement ni renouvellement automatique."}
       onClose={() => { if (!pending) setAssignment(null); }} footer={<div className="flex justify-end gap-2"><button type="button" className={goldenSecondaryButtonClassName} disabled={pending} onClick={() => setAssignment(null)}>{english ? "Cancel" : "Annuler"}</button><button type="button" className={goldenPrimaryButtonClassName} disabled={pending || !assignmentValid} onClick={saveAssignment}>{pending ? (english ? "Saving…" : "Enregistrement…") : (english ? "Save licence" : "Enregistrer la licence")}</button></div>}>
       {feedback && <p role={feedback.tone === "error" ? "alert" : "status"} className={`rounded-xl border p-3 text-xs font-bold ${feedback.tone === "error" ? "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/35 dark:text-rose-200" : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/35 dark:text-emerald-200"}`}>{feedback.message}</p>}
       <GoldenFormSection title={english ? "Organization and plan" : "Tenant et plan"} description={english ? "Choose an eligible organization and a current plan version." : "Choisissez une organisation éligible et une version active du plan."}>
