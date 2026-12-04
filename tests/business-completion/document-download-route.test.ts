@@ -16,9 +16,8 @@ import {createOrganizationAccessGuard,OrganizationAuthorizationError,type Author
 const routePath='src/app/api/organizations/[orgId]/documents/download-reference/route.ts';
 const source=readFileSync(routePath,'utf8');
 
-class AuthorizationError extends Error {
- readonly status:401|403|404|503;
- constructor(status:401|403|404|503){super('AUTHORIZATION');this.status=status;}
+class AuthorizationError extends OrganizationAuthorizationError {
+ constructor(status:401|403|404|503,code:OrganizationAuthorizationError['code']='GRANT_DENIED'){super(code,status);}
 }
 
 function routeHelpers(options:{
@@ -26,6 +25,7 @@ function routeHelpers(options:{
  bucket?:string;organizationId?:string;storageBody?:string;storageError?:{status?:number;statusCode?:string};
  storageClient?:ReturnType<typeof createClient>['storage'];
  storageInfo?:{size?:unknown;contentType?:unknown;metadata?:unknown}; externalHosts?:string;
+ versionData?:{private_file_reference?:string}|null; scopedExport?:boolean;
 }={}){
  const instrumented=source
   .replace('function documentDownloadHref(','export function documentDownloadHref(')
@@ -47,12 +47,13 @@ function routeHelpers(options:{
    if(options.readError)throw options.readError;
    return {organizationId:options.organizationId??'tenant-a'};
   }};
-  if(id.includes('requireOrganizationAccess'))return {OrganizationAuthorizationError:AuthorizationError,requireOrganizationAccess:async(context:unknown)=>{
+  if(id.includes('requireOrganizationAccess'))return {ROLE_SIMULATION_COOKIE:"onepilot_role_simulation",OrganizationAuthorizationError:AuthorizationError,requireOrganizationAccess:async(context:unknown)=>{
    calls.push(['EXPORT',context]);
    if(options.exportError)throw options.exportError;
   }};
   if(id.includes('supabase/server'))return {createClient:async()=>({
-   from(table:string){calls.push(['from',table]);return dbQuery;},
+   async rpc(name:string,args:unknown){calls.push(["RPC",name,args]);return {data:options.scopedExport??false,error:null};},
+   from(table:string){calls.push(['from',table]);return table==='document_versions'?{...dbQuery,async maybeSingle(){return {data:options.versionData??null,error:null};}}:dbQuery;},
    storage:options.storageClient??{from(bucket:string){
     calls.push(['storage',bucket]);
     return {info:async(path:string)=>{
@@ -184,8 +185,11 @@ test('une fiche sans fichier, inaccessible ou archivée ne révèle aucune réf�
 });
 
 test('une version historique ou une fiche ambiguë ne sélectionne pas le maître courant',async()=>{
+ const version=await routeHelpers({data:{download_url:'/current.pdf'}}).GET(downloadRequest('documentId='+documentId+'&versionId='+documentId),params);
+ assert.equal(version.status,404);
+ assert.equal('href' in await version.json(),false);
  const calls:unknown[][]=[];
- for(const query of ['documentId='+documentId+'&versionId='+documentId,'documentId='+documentId+'&documentId='+documentId]){
+ for(const query of ['documentId='+documentId+'&versionId='+documentId+'&versionId='+documentId,'documentId='+documentId+'&documentId='+documentId]){
   const response=await routeHelpers({calls}).GET(downloadRequest(query),params);
   assert.equal(response.status,400);
   assert.equal('href' in await response.json(),false);
@@ -232,6 +236,77 @@ const tenant='f5600000-0000-4000-8000-000000000042';
 const masterPath=tenant+'/'+documentId+'/atlas-master.pdf';
 const privateReference='storage://'+privateBucket+'/'+masterPath;
 const pdfFixture='public/templates/procedure-gestion-risques-onepilot.pdf';
+
+test('version privée exacte : vérification du registre, isolement de la liaison et aucun repli catalogue',async()=>{
+ const id='3149da68-c56c-4e71-92a2-1653e8cdde51';
+ const pathname=tenant+'/'+documentId+'/'+id+'/exact.pdf';
+ const scopedReference='storage://'+privateBucket+'/'+pathname;
+ const query='documentId='+documentId+'&versionId='+id;
+ const defaults={organizationId:tenant,bucket:privateBucket,data:{download_url:privateReference},storageBody:'exact bytes'};
+ const calls:unknown[][]=[];
+ const request=downloadRequest(query);
+ const result=await routeHelpers({...defaults,calls,versionData:{private_file_reference:scopedReference}}).GET(request,params);
+ assert.equal(result.status,200);
+ assert.equal(result.headers.get('content-disposition'),'attachment; filename="exact.pdf"');
+ assert.equal(await result.text(),'exact bytes');
+ assert.deepEqual(calls.slice(7),[
+  ['from','document_versions'],['select','private_file_reference:metadata->>privateFileReference'],
+  ['eq','organization_id',tenant],['eq','document_id',documentId],['eq','id',id],['eq','status','ACTIVE'],
+  ['storage',privateBucket],['download',pathname,'no-store',request.signal],
+ ]);
+ for(const reference of [privateReference,scopedReference.replace(tenant,id),scopedReference.replace(id,documentId),scopedReference.replace('exact.pdf','../exact.pdf'),scopedReference+'?token=unknown']){
+  const deniedCalls:unknown[][]=[];
+  const denied=await routeHelpers({...defaults,calls:deniedCalls,versionData:{private_file_reference:reference}}).GET(request,params);
+  assert.equal(denied.status,404);
+  assert.equal(deniedCalls.some(([kind])=>kind==='storage'),false);
+ }
+ const inspected=await routeHelpers({...defaults,storageInfo:{size:10,contentType:'application/pdf'},versionData:{private_file_reference:scopedReference}}).GET(downloadRequest(query+'&metadata=1'),params);
+ assert.deepEqual(await inspected.json(),{documentId,versionId:id,kind:'private',sizeBytes:10,contentType:'application/pdf'});
+});
+
+test('a temporary version delegation never authorizes the master, another version, or role simulation',async()=>{
+ const bucket='p6one-demo360-private';
+ const versionId='3149da68-c56c-4e71-92a2-1653e8cdde51';
+ const path=tenant+'/'+documentId+'/'+versionId+'/exact.pdf';
+ const query='documentId='+documentId+'&versionId='+versionId;
+ const options={organizationId:tenant,bucket,data:{download_url:privateReference},
+  exportError:new AuthorizationError(403),versionData:{private_file_reference:'storage://'+bucket+'/'+path},storageBody:'scoped bytes'};
+ const calls:unknown[][]=[];
+ const allowed=await routeHelpers({...options,scopedExport:true,calls}).GET(downloadRequest(query),params);
+ assert.equal(allowed.status,200);
+ assert.equal(await allowed.text(),'scoped bytes');
+ assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(0,3))),[
+  ['READ','asteria'],['EXPORT',{orgId:tenant,module:'documents',submodule:'catalogue',action:'export',authorizeMembershipRoles:false}],
+  ['RPC','p6_ged_exact_version_export',{p_tenant:tenant,p_document:documentId,p_version:versionId}],
+ ]);
+ for(const [request,scoped,expectedCalls] of [
+  [downloadRequest(query),false,['READ','EXPORT','RPC']],
+  [downloadRequest(),true,['READ','EXPORT']],
+  [new Request(downloadRequest(query),{headers:{Cookie:'other=1; onepilot_role_simulation=token'}}),true,['READ','EXPORT']],
+ ] as const){
+  const deniedCalls:unknown[][]=[];
+  const denied=await routeHelpers({...options,calls:deniedCalls,scopedExport:scoped}).GET(request,params);
+  assert.equal(denied.status,403);
+  assert.deepEqual(deniedCalls.map(call=>call[0]),expectedCalls);
+ }
+});
+
+test('a positive exact-version capability cannot override a catalogue export refusal',async()=>{
+ const bucket='p6one-demo360-private';
+ const versionId='3149da68-c56c-4e71-92a2-1653e8cdde51';
+ const query='documentId='+documentId+'&versionId='+versionId;
+ for(const code of ['EXPLICIT_DENY','NO_MEMBERSHIP','MEMBERSHIP_EXPIRED','MEMBERSHIP_INACTIVE',
+  'INVALID_ROLE','GRANT_SUSPENDED','GRANT_EXPIRED'] as const){
+  const calls:unknown[][]=[];
+  const {GET}=routeHelpers({organizationId:tenant,bucket,calls,exportError:new AuthorizationError(403,code),scopedExport:true,
+   versionData:{private_file_reference:'storage://'+bucket+'/'+tenant+'/'+documentId+'/'+versionId+'/exact.pdf'},
+   storageBody:'must never be read'});
+  const denied=await GET(downloadRequest(query),params);
+  assert.equal(denied.status,403,code);
+  assert.deepEqual(calls.map(call=>call[0]),['READ','EXPORT'],code);
+  assert.equal(denied.headers.get('content-disposition'),null,code);
+ }
+});
 
 test('un maître privé est diffusé en pièce jointe par la session, sans URL Storage',async()=>{
  const calls:unknown[][]=[];
@@ -350,8 +425,10 @@ function masterWorkflow() {
      assert.equal(url.searchParams.get('id'),`eq.${documentId}`);
      return Response.json(grants.archived?[]:[{download_url:record.download_url}]);
     }
+    if(url.searchParams.get('select')==='id')return Response.json(grants.archived?[]:[{id:documentId}]);
     return Response.json(grants.archived?[]:[record],{headers:{'Content-Range':grants.archived?'*/0':'0-0/1'}});
    }
+   if(url.pathname==='/rest/v1/document_versions')return Response.json([]);
    assert.equal(url.pathname,`/storage/v1/object/${privateBucket}/${masterPath}`);
    if(!grants.storage)return Response.json({code:'AccessDenied',message:'private metadata'}, {status:403});
    const stream=new ReadableStream<Uint8Array>({start(controller){
@@ -361,11 +438,11 @@ function masterWorkflow() {
   }},
  });
  const requireOrganizationAccess=createOrganizationAccessGuard({
+  getInvitationModuleVeto: async () => false,
   getVerifiedUser:async()=>grants.session?{id:actor}:null,
   resolveOrganizationId:async reference=>reference===tenant?tenant:null,
   getMembership:async()=>({role:'reader',status:'active'}),
   getPlatformSuperadmin:async()=>null,
-  getInvitationModuleVeto: async () => false,
   getGrants:async()=>grants.export?[{moduleKey:'documents',submoduleKeys:['catalogue'],canExport:true}]:[],
   resourceBelongsToOrganization:async()=>assert.fail('Unexpected additional resource permission check'),
   audit:async event=>{decisions.push(event);},
@@ -382,9 +459,9 @@ function masterWorkflow() {
    return grants.session?{tenants:[{id:tenant,slug:'asteria'}],allowedModules:grants.read?['documents']:[]}:null;
   }},
   '@/lib/server/authorization/requireOrganizationAccess':{requireOrganizationAccess,OrganizationAuthorizationError},
-  '@/lib/server/projectCatalogueEvidenceRead':{readProjectCatalogueEvidence},
   '@/lib/server/authorization/pilotRoutes':{},
   '@/lib/projects/deliverableDocumentEvidence':{},
+  '@/lib/server/projectCatalogueEvidenceRead':{readProjectCatalogueEvidence},
  };
  function handlers(javascript:string){
   const exported:Record<string,Handler>={};
@@ -455,14 +532,14 @@ test('HEAD, OPTIONS, la session absente, le tenant voisin et une version ne lanc
  assert.equal(options.body,null);
  assert.equal(flow.readChecks(),0);
  assert.equal((await flow.download('nexa')).status,403);
- assert.equal((await flow.download('asteria',`documentId=${documentId}&versionId=${documentId}`)).status,400);
+ assert.equal((await flow.download('asteria',`documentId=${documentId}&versionId=${documentId}`)).status,404);
  flow.grants.read=false;
  assert.equal((await flow.catalog()).status,403);
  assert.equal((await flow.download()).status,403);
  flow.grants.session=false;
  assert.equal((await flow.download()).status,401);
- assert.deepEqual(flow.calls,[]);
- assert.deepEqual(flow.decisions,[]);
+ assert.deepEqual(flow.calls.map(call=>call.path),['/rest/v1/platform_document_catalog','/rest/v1/document_versions']);
+ assert.equal(flow.decisions.length,1);
 });
 
 test('l’audit EXPORT autorisé précède Storage et ne prétend pas livrer les octets après un refus',async()=>{

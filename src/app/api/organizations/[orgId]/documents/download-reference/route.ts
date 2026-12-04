@@ -79,7 +79,10 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
    await requireOrganizationAccess({orgId:organizationId,module:'documents',submodule:'catalogue',action:'export',authorizeMembershipRoles:false});
   } catch (error) {
    const roleSimulation=request.headers.get('cookie')?.split(';').some(cookie=>cookie.trimStart().startsWith(ROLE_SIMULATION_COOKIE+'='));
-   if(!versionId || process.env[privateBucketSetting]?.trim()!=='p6one-demo360-private' || roleSimulation || !(error instanceof OrganizationAuthorizationError) || error.status!==403)throw error;
+   // The exact-version delegation only substitutes for a missing catalogue
+   // export grant. Explicit refusals and invalid membership states still apply.
+   if(!versionId || process.env[privateBucketSetting]?.trim()!=='p6one-demo360-private' || roleSimulation
+      || !(error instanceof OrganizationAuthorizationError) || error.status!==403 || error.code!=='GRANT_DENIED')throw error;
    const scoped=await db.rpc('p6_ged_exact_version_export' as never,{
     p_tenant:organizationId,p_document:documentId,p_version:versionId,
    } as never);
