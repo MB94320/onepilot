@@ -5,6 +5,7 @@ export type AdminAccessDelegationAction = (typeof ADMIN_ACCESS_DELEGATION_ACTION
 export type AdminAccessDelegationOption = {module_key:string;permission_key:string;scope_key:string};
 export type AdminProjectDelegationOffer = AdminAccessDelegationOption & {max_ends_at:string|null};
 export type AdminProjectDelegationScope = "project" | "projects.planning";
+export const PILOTAGE_ACCESS_SHARING_SCOPE = "pilotage.access_sharing";
 export type AdminAccessDelegationRule = AdminAccessDelegationOption & {
  id:string; organization_id:string; user_id:string; scope_id:string;
  starts_at:string; ends_at:string|null; revoked_at:string|null;
@@ -29,11 +30,15 @@ export function isAdminProjectDelegationOption(value:AdminAccessDelegationOption
  return value.permission_key==="READ"&&(value.module_key==="projects"||value.module_key==="finance")||
    value.permission_key==="APPROVE"&&value.module_key==="projects";
 }
+export function isAdminPilotageDelegationOption(value:AdminAccessDelegationOption){
+ return value.module_key==="pilotage"&&value.permission_key==="READ"&&value.scope_key===PILOTAGE_ACCESS_SHARING_SCOPE;
+}
 export function adminDelegationOptionsForRecipient(
  options:readonly AdminAccessDelegationOption[],role:string,
 ):readonly AdminAccessDelegationOption[] {
- if(role==="external")return options.filter(option=>option.scope_key==="projects.planning"&&isAdminProjectDelegationOption(option));
- return ["manager","member","user"].includes(role)?options:[];
+ if(role==="external")return options.filter(option=>isAdminPilotageDelegationOption(option)||
+   (option.scope_key==="projects.planning"&&isAdminProjectDelegationOption(option)));
+ return ["manager","member","user"].includes(role)?options.filter(option=>!isAdminPilotageDelegationOption(option)):[];
 }
 export function isAdminAccessDelegationAction(action:string):action is AdminAccessDelegationAction {
  return (ADMIN_ACCESS_DELEGATION_ACTIONS as readonly string[]).includes(action);
@@ -57,9 +62,10 @@ export function adminAccessDelegationOptions(value:unknown,tenant:string):AdminA
  }
  return options;
 }
-export function adminProjectDelegationOffers(value:unknown,tenant:string,recipient:string,project:string,scope:AdminProjectDelegationScope="project"):AdminProjectDelegationOffer[]|null {
+function adminScopedDelegationOffers(value:unknown,tenant:string,recipient:string,scopeId:string,
+ scope:AdminProjectDelegationScope|typeof PILOTAGE_ACCESS_SHARING_SCOPE):AdminProjectDelegationOffer[]|null {
  const row=object(value);
- if(!row||row.user_id!==recipient||row.scope_key!==scope||row.scope_id!==project
+ if(!row||row.user_id!==recipient||row.scope_key!==scope||row.scope_id!==scopeId
    ||!adminAccessDelegationTimestamp(row.checked_at))return null;
  const options=adminAccessDelegationOptions(value,tenant);
  if(!options)return null;
@@ -67,11 +73,19 @@ export function adminProjectDelegationOffers(value:unknown,tenant:string,recipie
  const rawOptions=row.options as Record<string,unknown>[];
  for(const [index,parsed] of options.entries()){
   const end=rawOptions[index].max_ends_at;
-  if(parsed.scope_key!==scope||!isAdminProjectDelegationOption(parsed)
+  const personal = scope===PILOTAGE_ACCESS_SHARING_SCOPE;
+  if(parsed.scope_key!==scope||!(personal?isAdminPilotageDelegationOption(parsed):isAdminProjectDelegationOption(parsed))
+    ||(personal&&end===null)
     ||(end!==null&&(!adminAccessDelegationTimestamp(end)||Date.parse(end)<=Date.parse(row.checked_at))))return null;
   offers.push({...parsed,max_ends_at:end});
  }
  return offers;
+}
+export function adminProjectDelegationOffers(value:unknown,tenant:string,recipient:string,project:string,scope:AdminProjectDelegationScope="project"){
+ return adminScopedDelegationOffers(value,tenant,recipient,project,scope);
+}
+export function adminPilotageDelegationOffers(value:unknown,tenant:string,recipient:string){
+ return adminScopedDelegationOffers(value,tenant,recipient,tenant,PILOTAGE_ACCESS_SHARING_SCOPE);
 }
 
 export function adminAccessDelegationGrantIds(value:unknown,tenant:string,recipient:string):string[]|null {
@@ -104,7 +118,8 @@ export function validAdminAccessDelegationPayload(action:AdminAccessDelegationAc
  if(action==="revoke_access_delegation")return Object.keys(patch).length===0;
  if(action==="extend_access_delegation")return Object.keys(patch).length===1&&adminAccessDelegationTimestamp(patch.ends_at);
  const selected=option(patch);
- return selected!==null&&isAdminProjectDelegationOption(selected)&&uuid(patch.scope_id)&&
+ return selected!==null&&(isAdminProjectDelegationOption(selected)||
+  (isAdminPilotageDelegationOption(selected)&&adminAccessDelegationTimestamp(patch.ends_at)))&&uuid(patch.scope_id)&&
   (patch.starts_at==null||adminAccessDelegationTimestamp(patch.starts_at))&&
   (patch.ends_at==null||adminAccessDelegationTimestamp(patch.ends_at))&&
   (typeof patch.starts_at!=="string"||typeof patch.ends_at!=="string"||Date.parse(patch.ends_at)>Date.parse(patch.starts_at));

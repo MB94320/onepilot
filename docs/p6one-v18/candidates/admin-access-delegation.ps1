@@ -1,4 +1,4 @@
-param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle)
+param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -6,7 +6,7 @@ $stage=Join-Path ([IO.Path]::GetTempPath()) ('p6-admin-delegation-'+[guid]::NewG
 $container='p6one-admin-delegation-'+[guid]::NewGuid().ToString('N')
 $utf=[System.Text.UTF8Encoding]::new($false)
 $started=$false
-$ProjectApproval=$ProjectApproval -or $PlanningObjectOffers
+$ProjectApproval=$ProjectApproval -or $PlanningObjectOffers -or $PilotageSelfService
 $ExternalPlanning=$ExternalPlanning -or $ProjectApproval -or $ScopedNavigation
 $PlanningReadContext=$PlanningReadContext -or $ExternalPlanning
 $LicenceCustomOffers=$LicenceCustomOffers -or $LicenceFeatureBundle
@@ -115,6 +115,13 @@ try {
     $sqlFiles+=@('admin-access-delegation-planning-object-offers.sql','admin-access-delegation-planning-object-offers-rollback.sql',
       'admin-access-delegation-planning-object-offers.test.pg.sql')
   }
+  if($PilotageSelfService){
+    $sqlFiles+=@('pilotage-access-registry-self-service.sql','pilotage-access-registry-self-service-rollback.sql',
+      'admin-access-delegation-pilotage-self-service.sql','admin-access-delegation-pilotage-self-service-rollback.sql',
+      'admin-access-delegation-pilotage-self-service.test.pg.sql',
+      'admin-access-delegation-planning-object-offers.sql','admin-access-delegation-planning-object-offers-rollback.sql') |
+      Where-Object { $_ -notin $sqlFiles }
+  }
   foreach($file in $sqlFiles){
     if($file -in @('project-wbs-before-delete.fixture.sql','quality-commercial-feature-guard.fixture.sql')){continue}
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
@@ -147,6 +154,13 @@ try {
     $anchor='\ir admin-access-delegation-project-approve-rollback.sql'
     if(!$source.Contains($anchor)){throw 'Missing verified project delegation rollback anchor'}
     [IO.File]::WriteAllText($path,$source.Replace($anchor,('\ir admin-access-delegation-planning-object-offers.test.pg.sql'+[char]10+$anchor)),$utf)
+  }
+  if($PilotageSelfService){
+    $path=Join-Path $stage 'admin-access-delegation-project-approve.test.pg.sql'
+    $source=[IO.File]::ReadAllText($path)
+    $anchor='\ir admin-access-delegation-project-approve-rollback.sql'
+    if(!$source.Contains($anchor)){throw 'Missing verified project delegation rollback anchor'}
+    [IO.File]::WriteAllText($path,$source.Replace($anchor,('\ir admin-access-delegation-pilotage-self-service.test.pg.sql'+[char]10+$anchor)),$utf)
   }
   if($LicenceWindow){
     $roleFixture=Join-Path $stage 'admin-additional-project-role-assignments.test.pg.sql'

@@ -1,5 +1,5 @@
 import "server-only";
-import {adminAccessDelegationGrantIds,adminAccessDelegationRule,adminProjectDelegationOffers,sameDelegationOption,type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminProjectDelegationScope} from "@/lib/admin/adminAccessDelegation";
+import {adminAccessDelegationGrantIds,adminAccessDelegationRule,adminPilotageDelegationOffers,adminProjectDelegationOffers,isAdminPilotageDelegationOption,PILOTAGE_ACCESS_SHARING_SCOPE,sameDelegationOption,type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminProjectDelegationScope} from "@/lib/admin/adminAccessDelegation";
 import type {createClient} from "@/lib/supabase/server";
 
 type Database=Awaited<ReturnType<typeof createClient>>;
@@ -14,6 +14,16 @@ export async function readAdminProjectDelegationOffers(db:Database,tenantId:stri
  } as never);
  if(projection.error)return {ok:false,status:projection.error.code==="42501"?403:503} as const;
  const options=adminProjectDelegationOffers(projection.data,tenantId,recipientId,projectId,scope);
+ if(!options)return {ok:false,status:503} as const;
+ return {ok:true,options,checked_at:(projection.data as {checked_at:string}).checked_at} as const;
+}
+
+export async function readAdminPilotageDelegationOffers(db:Database,tenantId:string,recipientId:string){
+ const projection=await db.rpc("p6_admin_access_delegation_options_for_object" as never,{
+  p_tenant:tenantId,p_recipient:recipientId,p_scope:PILOTAGE_ACCESS_SHARING_SCOPE,p_scope_id:tenantId,
+ } as never);
+ if(projection.error)return {ok:false,status:projection.error.code==="42501"?403:503} as const;
+ const options=adminPilotageDelegationOffers(projection.data,tenantId,recipientId);
  if(!options)return {ok:false,status:503} as const;
  return {ok:true,options,checked_at:(projection.data as {checked_at:string}).checked_at} as const;
 }
@@ -41,6 +51,15 @@ export async function manageAdminAccess(
  const extending=action==="extend_access_delegation";
  const option={module_key:String(patch.module_key??""),permission_key:String(patch.permission_key??""),scope_key:String(patch.scope_key??"")};
  if(creating&&!options.some(candidate=>sameDelegationOption(candidate,option)))return {error:"ROLE_DENIED"} as const;
+ if(creating&&isAdminPilotageDelegationOption(option)){
+  if(patch.scope_id!==tenantId)return {error:"ROLE_DENIED"} as const;
+  const offered=await readAdminPilotageDelegationOffers(db,tenantId,target);
+  if(!offered.ok)return {error:"ROLE_DENIED"} as const;
+  const maxEnd=offered.options.find(candidate=>sameDelegationOption(candidate,option))?.max_ends_at;
+  const requestedEnd=Date.parse(String(patch.ends_at??""));
+  if(!maxEnd||!Number.isFinite(requestedEnd)||requestedEnd<=Date.parse(offered.checked_at)||requestedEnd>Date.parse(maxEnd))
+   return {error:"ROLE_DENIED"} as const;
+ }
  const result=await db.rpc("p6_admin_access_delegation" as never,{
   p_tenant:tenantId,p_action:creating?"create":extending?"extend":"revoke",p_target:target,p_reason:reason,
   p_module:patch.module_key??null,p_permission:patch.permission_key??null,p_scope:patch.scope_key??null,

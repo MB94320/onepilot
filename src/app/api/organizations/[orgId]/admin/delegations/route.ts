@@ -1,8 +1,8 @@
 import {NextResponse} from "next/server";
 import {getAdminContext} from "@/lib/server/admin/context";
-import {readAdminProjectDelegationOffers,readManagedAdminAccess} from "@/lib/server/admin/accessDelegation";
+import {readAdminPilotageDelegationOffers,readAdminProjectDelegationOffers,readManagedAdminAccess} from "@/lib/server/admin/accessDelegation";
 import {AdminDenied} from "@/lib/admin/adminContext";
-import {isAdminProjectDelegationScope} from "@/lib/admin/adminAccessDelegation";
+import {isAdminProjectDelegationScope,PILOTAGE_ACCESS_SHARING_SCOPE} from "@/lib/admin/adminAccessDelegation";
 import {createClient} from "@/lib/supabase/server";
 
 const headers={"Cache-Control":"private, no-store"};
@@ -15,8 +15,9 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
  const projects=query.getAll("project");
  const scopes=query.getAll("scope");
  const scope=scopes[0]??"project";
+ const personal=scope===PILOTAGE_ACCESS_SHARING_SCOPE;
  if(values.length!==1||!account.test(values[0])||projects.length>1||(projects.length===1&&!account.test(projects[0]))||
-  scopes.length>1||(scopes.length===1&&projects.length!==1)||!isAdminProjectDelegationScope(scope))
+  scopes.length>1||(personal?projects.length!==0:(scopes.length===1&&projects.length!==1)||!isAdminProjectDelegationScope(scope)))
   return NextResponse.json({error:"VALIDATION_ERROR"},{status:400,headers});
  if(request.headers.get("sec-fetch-site")==="cross-site")return NextResponse.json({error:"FORBIDDEN"},{status:403,headers});
  try{
@@ -24,7 +25,13 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
   if(!context.activeTenantId||!context.accessDelegationOptions)return NextResponse.json({error:"ADMIN_CUTOVER_REQUIRED"},{status:503,headers});
   const db=await createClient();
   const recipient=values[0].toLowerCase();
-  if(projects.length===1){
+  if(personal){
+   const result=await readAdminPilotageDelegationOffers(db,context.activeTenantId,recipient);
+   if(!result.ok)return NextResponse.json({error:result.status===403?"FORBIDDEN":"SOURCE_OF_TRUTH_UNAVAILABLE"},{status:result.status,headers});
+   return NextResponse.json({organization_id:context.activeTenantId,user_id:recipient,scope_key:scope,
+    scope_id:context.activeTenantId,checked_at:result.checked_at,options:result.options},{headers});
+  }
+  if(projects.length===1&&isAdminProjectDelegationScope(scope)){
    const project=projects[0].toLowerCase();
    const result=await readAdminProjectDelegationOffers(db,context.activeTenantId,recipient,project,scope);
    if(!result.ok)return NextResponse.json({error:result.status===403?"FORBIDDEN":"SOURCE_OF_TRUTH_UNAVAILABLE"},{status:result.status,headers});

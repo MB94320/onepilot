@@ -92,10 +92,44 @@ test("the same offer route checks the exact Planning scope and never reuses a pa
   assert.deepEqual(await port.readAdminProjectDelegationOffers(fixture({offers}).db,tenant,user,project,scope),{ok:false,status:503});
  }
  const dialog=readFileSync("src/components/admin/AdminAccessDelegationDialog.tsx","utf8");
- assert.match(dialog,/JSON.stringify\(\[tenantId,recipientId,projectId,projectScope\]\)/);
+ assert.match(dialog,/JSON.stringify\(\[tenantId,recipientId,scopeId,offerScope\]\)/);
  assert.match(dialog,/Boolean\(projectKey&&permittedOffer/);
  const route=readFileSync("src/app/api/organizations/[orgId]/admin/delegations/route.ts","utf8");
  assert.match(route,/scopes.length>1.*!isAdminProjectDelegationScope\(scope\)/);
+});
+
+test("the Pilotage offer and write stay on the exact tenant scope and expiry",async()=>{
+ const personal={module_key:"pilotage",permission_key:"READ",scope_key:"pilotage.access_sharing"};
+ const expires="2026-12-03T08:20:00Z";
+ const payload={...personal,scope_id:tenant,starts_at:null,ends_at:expires};
+ const input={action:"create_access_delegation",tenantId:tenant,targetId:user,reason,payload};
+ assert.deepEqual(parseAdminCommand(context,input).payload,payload);
+ assert.throws(()=>parseAdminCommand(context,{...input,payload:{...payload,ends_at:null}}),/VALIDATION_ERROR/);
+ assert.throws(()=>parseAdminCommand(context,{...input,payload:{...payload,permission_key:"SHARE"}}),/VALIDATION_ERROR/);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([option,personal],"external"),[personal]);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([option,personal],"member"),[option]);
+ const offers={...projectOptions,scope_key:personal.scope_key,scope_id:tenant,options:[{...personal,max_ends_at:expires}]};
+ for(const data of [projectOptions,{...offers,scope_id:other},{...offers,user_id:other},{...offers,options:[{...personal,max_ends_at:null}]}]){
+  assert.equal(contract.adminPilotageDelegationOffers(data,tenant,user),null);
+ }
+ const saved={...record,...personal,scope_id:tenant,ends_at:expires};
+ const successful=fixture({offers,rpc:saved,read:{...saved,effect:"allow"}});
+ assert.deepEqual(await port.manageAdminAccess(successful.db,"create_access_delegation",tenant,user,reason,payload,[personal]),{receipt:saved});
+ assert.deepEqual(successful.calls.map(call=>call.name),["p6_admin_access_delegation_options_for_object","p6_admin_access_delegation","p6_admin_access_delegation_read"]);
+ assert.deepEqual(successful.calls[0].args,{p_tenant:tenant,p_recipient:user,p_scope:personal.scope_key,p_scope_id:tenant});
+ for(const [changes,reply,expectedReads] of [
+  [{scope_id:other},offers,0],
+  [{ends_at:end},offers,1],
+  [{ends_at:start},offers,1],
+  [{},projectOptions,1],
+ ] as const){
+  const denied=fixture({offers:reply});
+  assert.deepEqual(await port.manageAdminAccess(denied.db,"create_access_delegation",tenant,user,reason,{...payload,...changes},[personal]),{error:"ROLE_DENIED"});
+  assert.equal(denied.calls.length,expectedReads);
+ }
+ const dialog=readFileSync("src/components/admin/AdminAccessDelegationDialog.tsx","utf8");
+ assert.match(dialog,/const scopeId=personal\?tenantId:projectId/);
+ assert.match(dialog,/adminPilotageDelegationOffers\(data,tenantId,recipientId\)/);
 });
 
 test("draft delegation cannot fall back to permanent access when an expiry is missing or invalid",()=>{
