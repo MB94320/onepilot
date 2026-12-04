@@ -52,6 +52,21 @@ test("a server-confirmed suspension is shown with its recorded timestamp",()=>{
  assert.throws(()=>readAdminProjectRoleAssignment({...suspended,suspended_at:"invalid"},tenant,user));
 });
 
+test("project directors and managers are assignable responsibilities without bundled rights",()=>{
+ const profiles={organization_id:tenant,profiles:[
+  {role_key:"project_director",eligible_primary_roles:["member","manager"],permissions:[]},
+  {role_key:"project_manager",eligible_primary_roles:["member","manager"],permissions:[]},
+ ]};
+ assert.deepEqual(readAdminProjectRoleCatalog(profiles,tenant,"manager"),["project_director","project_manager"]);
+ assert.deepEqual(readAdminProjectRoleCatalog(profiles,tenant,"user"),["project_director","project_manager"]);
+ assert.deepEqual(readAdminProjectRoleCatalog(profiles,tenant,"external"),[]);
+ for(const profile of profiles.profiles){
+  const row={...assignment,role_key:profile.role_key,permissions:[]};
+  assert.deepEqual(readAdminProjectRoleAssignment(row,tenant,user),row);
+  assert.throws(()=>readAdminProjectRoleAssignment({...row,permissions:assignment.permissions},tenant,user));
+ }
+});
+
 
 test("assignment provenance and declared rights survive an unavailable management catalog",()=>{
  const file=readFileSync("src/components/admin/AdminProjectRoles.tsx","utf8");

@@ -8,10 +8,11 @@ import {formatP6DateTime} from "@/lib/p6-ui/formatters";
 import {adminDelegationExpiry} from "@/lib/admin/adminAccessDelegation";
 import {domainLabel} from "@/lib/p6-ui/domainLabels";
 import {createClient} from "@/lib/supabase/client";
-import {projectRoleMutationMatches,readAdminProjectRoleAssignment,readAdminProjectRoleAssignments,readAdminProjectRoleCatalog,sameProjectRoleAssignment,type AdminProjectRole,type AdminProjectRoleAssignment,type AdminProjectRoleMutation} from "@/lib/admin/adminProjectRoleAssignment";
+import {isProjectResponsibility,projectRoleMutationMatches,readAdminProjectRoleAssignment,readAdminProjectRoleAssignments,readAdminProjectRoleCatalog,sameProjectRoleAssignment,type AdminProjectRole,type AdminProjectRoleAssignment,type AdminProjectRoleMutation} from "@/lib/admin/adminProjectRoleAssignment";
 
 const labels={
  FR:{title:"Rôles additionnels par projet",assign:"Affecter un profil projet",revoke:"Révoquer",extend:"Prolonger",suspend:"Suspendre",reactivate:"Réactiver",profile:"Profil",member:"Profil Membre",manager:"Profil Manager",
+  project_director:"Directeur de projets",project_manager:"Chef de projet",responsibilityOnly:"Responsabilité sans droit associé",
   source:"Source",assignmentRegister:"Registre des affectations projet",declared:"Actions du profil sur ce projet",read:"Lecture",profileCapabilities:"Lecture Projets et Finance",suspendedAt:"Suspension",revokedAt:"Révocation",
   loading:"Lecture des affectations…",unavailable:"Registre des affectations indisponible.",catalogUnavailable:"Catalogue des profils indisponible",commandsUnavailable:"Réessayez avant de modifier une affectation.",
   project:"Projet",select:"Sélectionner un projet",starts:"Début facultatif",ends:"Échéance",unlimited:"Sans échéance",
@@ -21,6 +22,7 @@ const labels={
   scope:"La licence, l’adhésion, la session et les restrictions explicites déterminent l’accès effectif à chaque demande.",
   statuses:{scheduled:"Planifié",active:"Dans la période",expired:"Expiré",suspended:"Suspendu",revoked:"Révoqué"}},
  EN:{title:"Additional roles by project",assign:"Assign a project profile",revoke:"Revoke",extend:"Extend",suspend:"Suspend",reactivate:"Reactivate",profile:"Profile",member:"Member profile",manager:"Manager profile",
+  project_director:"Project Director",project_manager:"Project Manager",responsibilityOnly:"Responsibility without access rights",
   source:"Source",assignmentRegister:"Project assignment register",declared:"Profile actions for this project",read:"Read",profileCapabilities:"Projects and Finance read access",suspendedAt:"Suspension",revokedAt:"Revocation",
   loading:"Loading assignments…",unavailable:"The assignment register is unavailable.",catalogUnavailable:"Profile catalogue unavailable",commandsUnavailable:"Retry before changing an assignment.",
   project:"Project",select:"Select a project",starts:"Optional start",ends:"Expiry",unlimited:"No expiry",
@@ -46,6 +48,7 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
  const [rows,setRows]=useState<AdminProjectRoleAssignment[]|null>(null);
  const [dialog,setDialog]=useState<RoleDialog|null>(null);
  const [profiles,setProfiles]=useState<AdminProjectRole[]|null>(null);
+ const [unifiedRead,setUnifiedRead]=useState(false);
  const [readFailed,setReadFailed]=useState(false);
  const [role,setRole]=useState<AdminProjectRole|"">("");
  const [project,setProject]=useState("");
@@ -63,6 +66,18 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
   async function load(){
    try{
     const client=createClient();
+    const enriched=await client.rpc("p6_admin_project_role_profiles" as never,
+     {p_tenant:tenantId,p_recipient:userId} as never).abortSignal(controller.signal);
+    if(controller.signal.aborted)return;
+    if(!enriched.error){
+     const data=enriched.data as {assignments?:unknown;catalog?:unknown}|null;
+     setRows(readAdminProjectRoleAssignments(data?.assignments,tenantId,userId));
+     setProfiles(readAdminProjectRoleCatalog(data?.catalog,tenantId,primaryRole));
+     setUnifiedRead(true);
+     return;
+    }
+    if(!["PGRST202","42883"].includes(enriched.error.code)){setReadFailed(true);return;}
+    if(primaryRole==="manager"){setReadFailed(true);return;}
     const [reply,catalog]=await Promise.allSettled([
      client.rpc("p6_admin_project_role_assignments" as never,
       {p_tenant:tenantId,p_recipient:userId} as never).abortSignal(controller.signal),
@@ -123,9 +138,11 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
    if(result.error)throw result.error;
    const receipt=readAdminProjectRoleAssignment(result.data,tenantId,userId);
    if(!projectRoleMutationMatches(receipt,mutation))throw Error();
-   const read=await client.rpc("p6_admin_project_role_assignments" as never,{p_tenant:tenantId,p_recipient:userId} as never);
+   const read=await client.rpc((unifiedRead?"p6_admin_project_role_profiles":"p6_admin_project_role_assignments") as never,
+    {p_tenant:tenantId,p_recipient:userId} as never);
    if(read.error)throw read.error;
-   const refreshed=readAdminProjectRoleAssignments(read.data,tenantId,userId);
+   const data=unifiedRead?(read.data as {assignments?:unknown}|null)?.assignments:read.data;
+   const refreshed=readAdminProjectRoleAssignments(data,tenantId,userId);
    if(!refreshed.some(rule=>sameProjectRoleAssignment(rule,receipt)))throw Error();
    setRows(refreshed);setDialog(null);setConfirmed(true);
   }catch{setError(true);}
@@ -143,7 +160,7 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
     <dl className="space-y-1 text-xs">
      <div><dt className="inline font-medium">{copy.source} · </dt><dd className="inline">{copy.assignmentRegister}</dd></div>
      <div><dt className="inline font-medium">{copy.declared} · </dt><dd className="inline">
-      {row.permissions.map(permission=>domainLabel(permission.module_key,locale)+" · "+copy.read).join(" / ")}
+      {row.permissions.length?row.permissions.map(permission=>domainLabel(permission.module_key,locale)+" · "+copy.read).join(" / "):copy.responsibilityOnly}
      </dd></div>
      {row.suspended_at&&<div><dt className="inline font-medium">{copy.suspendedAt} · </dt><dd className="inline">{date(row.suspended_at)}</dd></div>}
      {row.revoked_at&&<div><dt className="inline font-medium">{copy.revokedAt} · </dt><dd className="inline">{date(row.revoked_at)}</dd></div>}
@@ -165,7 +182,7 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
      <select className={goldenInputClassName} value={role} disabled={pending} onChange={event=>{
       setRole(availableProfiles.find(profile=>profile===event.target.value)??"");
      }}>
-      <option value="">{copy.profile}</option>{availableProfiles.map(profile=><option key={profile} value={profile}>{copy[profile]} · {copy.profileCapabilities}</option>)}
+      <option value="">{copy.profile}</option>{availableProfiles.map(profile=><option key={profile} value={profile}>{copy[profile]} · {isProjectResponsibility(profile)?copy.responsibilityOnly:copy.profileCapabilities}</option>)}
      </select>
     </label>
     <label className="grid gap-1">{copy.project}

@@ -1,4 +1,4 @@
-param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService)
+param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService,[switch]$ProjectResponsibilityProfiles)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -7,6 +7,7 @@ $container='p6one-admin-delegation-'+[guid]::NewGuid().ToString('N')
 $utf=[System.Text.UTF8Encoding]::new($false)
 $started=$false
 $ProjectApproval=$ProjectApproval -or $PlanningObjectOffers -or $PilotageSelfService
+$AdditionalRoles=$AdditionalRoles -or $ProjectResponsibilityProfiles
 $ExternalPlanning=$ExternalPlanning -or $ProjectApproval -or $ScopedNavigation
 $PlanningReadContext=$PlanningReadContext -or $ExternalPlanning
 $LicenceCustomOffers=$LicenceCustomOffers -or $LicenceFeatureBundle
@@ -121,6 +122,10 @@ try {
       'admin-access-delegation-pilotage-self-service.test.pg.sql',
       'admin-access-delegation-planning-object-offers.sql','admin-access-delegation-planning-object-offers-rollback.sql') |
       Where-Object { $_ -notin $sqlFiles }
+  }
+  if($ProjectResponsibilityProfiles){
+    $sqlFiles+=@('admin-project-responsibility-profiles.sql','admin-project-responsibility-profiles-rollback.sql',
+      'admin-project-responsibility-profiles.test.pg.sql')
   }
   foreach($file in $sqlFiles){
     if($file -in @('project-wbs-before-delete.fixture.sql','quality-commercial-feature-guard.fixture.sql')){continue}
@@ -268,7 +273,18 @@ SET fixture.session = '30000000-0000-4000-8000-000000000057';
   if(!$ready){throw 'Disposable PostgreSQL fixture did not start'}
   docker cp "$stage/." "$($container):/tmp/admin-access-delegation"
   if($LASTEXITCODE -ne 0){throw 'Fixture copy failed'}
-  $scenario=if($PlanningDeleteBoundary){'project-wbs-delete-boundary.test.pg.sql'}
+  if($ProjectResponsibilityProfiles){
+    $fixture=[IO.File]::ReadAllText((Join-Path $stage 'admin-additional-project-role-assignments.test.pg.sql'))
+    $end=$fixture.IndexOf('\ir admin-additional-project-role-assignments-rollback.sql')
+    if($end -lt 0){throw 'Missing project roles fixture rollback marker'}
+    $name='additional-project-roles-before-rollback.fixture.sql'
+    [IO.File]::WriteAllText((Join-Path $stage $name),$fixture.Substring(0,$end),$utf)
+    $sqlFiles+=$name
+    docker cp (Join-Path $stage $name) "$($container):/tmp/admin-access-delegation/$name"
+    if($LASTEXITCODE -ne 0){throw 'Project role fixture copy failed'}
+  }
+  $scenario=if($ProjectResponsibilityProfiles){'admin-project-responsibility-profiles.test.pg.sql'}
+    elseif($PlanningDeleteBoundary){'project-wbs-delete-boundary.test.pg.sql'}
     elseif($InvitationPartialBoundary){'admin-tenant-invitation-partial-boundary.test.pg.sql'}
     elseif($PlanningReadContext){'admin-planning-read-context.test.pg.sql'}
     elseif($PlanningSubmodule){'admin-planning-project-delegation.test.pg.sql'}

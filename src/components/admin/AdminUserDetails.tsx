@@ -125,7 +125,7 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
     </li>)}
    </ul>}
   </section>
-  {tenantMembership&&["member","user","external"].includes(tenantMembership.role)&&row.membership_status!=='revoked'&&activeAdminMembership(tenantMembership)&&
+  {tenantMembership&&["member","user","external","manager"].includes(tenantMembership.role)&&row.membership_status!=='revoked'&&activeAdminMembership(tenantMembership)&&
    <AdminProjectRoles key={pageKey} tenantId={tenantMembership.organization_id} userId={row.id} primaryRole={tenantMembership.role} language={language} projects={options?.projects??[]}/>}
   {tenantMembership&&accessSources&&<section aria-label={copy.accessSources} className="space-y-2">
    <h3 className="text-sm font-semibold">{copy.accessSources}</h3>
