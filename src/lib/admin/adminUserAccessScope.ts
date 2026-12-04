@@ -35,6 +35,40 @@ export type AdminUserExplicitRule = AdminUserGrantWindow & {
  effect:'allow'|'deny';
 };
 
+type AdminUserRuleScope=Pick<AdminUserExplicitRule,'organization_id'|'module_key'|'scope_key'|'scope_id'>;
+
+export function adminUserRuleScope(rule:AdminUserRuleScope){
+ const submodule=rule.scope_key.startsWith(rule.module_key+'.')?rule.scope_key:null;
+ if(rule.scope_key==='project'||(submodule==='projects.planning'&&rule.scope_id!==rule.organization_id))
+  return {kind:'project' as const,submodule,objectId:rule.scope_id};
+ if(rule.scope_key==='tenant'||(submodule&&rule.scope_id===rule.organization_id))
+  return {kind:'organization' as const,submodule,objectId:null};
+ return {kind:'recorded' as const,submodule,objectId:rule.scope_id};
+}
+
+/** Reuse the same tuple as the business Project READ guard. Other rule projections remain sources only. */
+export function adminUserOwnProjectRead(
+ rule:Pick<AdminUserExplicitRule,'organization_id'|'user_id'|'module_key'|'scope_key'|'scope_id'|'permission_key'>,
+ identity:{actorId:string;userId:string;tenantId:string|null},
+){
+ const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+ if(!identity.actorId||identity.actorId!==identity.userId||rule.user_id!==identity.actorId||
+    rule.organization_id!==identity.tenantId||!uuid.test(rule.organization_id)||
+    rule.module_key!=='projects'||rule.permission_key!=='READ'||rule.scope_key!=='project'||
+    !rule.scope_id||!uuid.test(rule.scope_id)||rule.scope_id===rule.organization_id)return null;
+ return {p_organization_id:rule.organization_id,p_module_key:'projects',p_permission_key:'READ',
+  p_scope_key:'project',p_scope_id:rule.scope_id} as const;
+}
+
+const projectDecisionSources=['role','grant','explicit_deny','scope','plan','tenant_boundary','identity','founder_demo_tenant'] as const;
+export type AdminUserDecisionSource=(typeof projectDecisionSources)[number];
+
+export function adminUserProjectDecision(value:unknown){
+ if(!value||typeof value!=='object'||!('allowed' in value)||typeof value.allowed!=='boolean')return null;
+ const found='source' in value?projectDecisionSources.find(source=>source===value.source):undefined;
+ return {state:value.allowed?'allowed' as const:'denied' as const,source:found??null};
+}
+
 export function adminUserRulePresentation(rules:readonly AdminUserExplicitRule[],now=Date.now()) {
  const scope = (rule:AdminUserExplicitRule) => JSON.stringify([
   rule.organization_id, rule.user_id, rule.module_key, rule.permission_key, rule.scope_key, rule.scope_id,

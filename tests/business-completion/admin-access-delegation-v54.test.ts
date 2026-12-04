@@ -124,7 +124,7 @@ test("the Pilotage offer and write stay on the exact tenant scope and expiry",as
  assert.throws(()=>parseAdminCommand(context,{...input,payload:{...payload,ends_at:null}}),/VALIDATION_ERROR/);
  assert.throws(()=>parseAdminCommand(context,{...input,payload:{...payload,permission_key:"SHARE"}}),/VALIDATION_ERROR/);
  assert.deepEqual(contract.adminDelegationOptionsForRecipient([option,personal],"external"),[personal]);
- assert.deepEqual(contract.adminDelegationOptionsForRecipient([option,personal],"member"),[option]);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([option,personal],"member"),[option,personal]);
  const offers={...projectOptions,scope_key:personal.scope_key,scope_id:tenant,options:[{...personal,max_ends_at:expires}]};
  for(const data of [projectOptions,{...offers,scope_id:other},{...offers,user_id:other},{...offers,options:[{...personal,max_ends_at:null}]}]){
   assert.equal(contract.adminPilotageDelegationOffers(data,tenant,user),null);

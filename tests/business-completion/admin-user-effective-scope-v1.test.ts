@@ -35,7 +35,7 @@ test('tenant User details show only permitted rule dates and restore the validit
  const compiled=ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX},reportDiagnostics:true});
  assert.equal(compiled.diagnostics?.length,0);
  const fallback=createRequire(import.meta.url);
- function render(language:'FR'|'EN',scope:'tenant'|'platform',search='',access?:windows.AdminUserAccessSources,membershipEndsAt?:string){
+ function render(language:'FR'|'EN',scope:'tenant'|'platform',search='',access?:windows.AdminUserAccessSources,membershipEndsAt?:string,actorId=stranger){
   const address=new URL('http://localhost/admin?'+search);
   const dependencies:Record<string,unknown>={
    './AdminProjectRoles':{AdminProjectRoles:()=>null},
@@ -51,7 +51,7 @@ test('tenant User details show only permitted rule dates and restore the validit
   };
   const shipped={} as {AdminUserDetails:React.ComponentType<Record<string,unknown>>};
   new Function('require','exports',compiled.outputText)((id:string)=>dependencies[id]??fallback(id),shipped);
-  return renderToStaticMarkup(React.createElement(shipped.AdminUserDetails,{row:{id:user,memberships:access?[{organization_id:tenant,organization:'Asteria',role:'member',status:'active',ends_at:membershipEndsAt}]:[]},context:{scope,activeTenantId:tenant},
+  return renderToStaticMarkup(React.createElement(shipped.AdminUserDetails,{row:{id:user,memberships:access?[{organization_id:tenant,organization:'Asteria',role:'member',status:'active',ends_at:membershipEndsAt}]:[]},context:{scope,actorId,activeTenantId:tenant},
    options:{grants,projects,modules:[{key:'finance',label:'Finance'}],tenantUserAccess:access,organizations:[{id:tenant,name:'Asteria'},{id:foreign,name:'Orion'}]},language}));
  }
  const restored=render('EN','tenant','admin_user_rule=deny&admin_user_rule_state=expired');
@@ -88,6 +88,13 @@ test('tenant User details show only permitted rule dates and restore the validit
  assert.match(tree,/Dans sa période/);
  assert.doesNotMatch(tree,/Applicable maintenant|Adhésion inactive|Un refus en cours/);
  assert.doesNotMatch(tree,new RegExp(tenant));
+ assert.match(tree,/Sous-module/);
+ assert.doesNotMatch(tree,/Vérifier la lecture Projet avec ma session/);
+ const projectRule={...delegated,module_key:'projects',scope_key:'project',scope_id:'55555555-5555-4555-8555-555555555555'};
+ assert.match(render('EN','tenant','',{...access,rules:[projectRule]},undefined,user),
+  /Check Project read access with my session/);
+ assert.doesNotMatch(render('EN','tenant','',{...access,rules:[projectRule]}),
+  /Check Project read access with my session/);
  const restricted={...access,rules:[delegated,{...delegated,id:'finance-denial',effect:'deny' as const}]};
  const restrictedTree=render('FR','tenant','',restricted);
  assert.match(restrictedTree,/Un refus en cours est enregistré pour cette action et ce périmètre/);
@@ -102,6 +109,37 @@ test('tenant User details show only permitted rule dates and restore the validit
  assert.match(partial,/Older rules may exist/);
  assert.doesNotMatch(partial,/No role permission or explicit rule/);
  assert.doesNotMatch(render('FR','platform','',access),/Sources des droits d’accès|finance\.billing/);
+});
+
+test('the live self-check uses only the canonical Project READ tuple in the active tenant',()=>{
+ const org='11111111-1111-4111-8111-111111111111';
+ const user='33333333-3333-4333-8333-333333333333';
+ const project='55555555-5555-4555-8555-555555555555';
+ const rule={organization_id:org,user_id:user,module_key:'projects',scope_key:'project',scope_id:project,permission_key:'READ'};
+ const identity={tenantId:org,actorId:user,userId:user};
+ assert.deepEqual(windows.adminUserOwnProjectRead(rule,identity),{p_organization_id:org,p_module_key:'projects',
+  p_permission_key:'READ',p_scope_key:'project',p_scope_id:project});
+ for(const candidate of [{...rule,scope_id:org},{...rule,scope_key:'projects.planning'},
+   {...rule,module_key:'finance'},{...rule,permission_key:'WRITE'},{...rule,user_id:org}]){
+  assert.equal(windows.adminUserOwnProjectRead(candidate,identity),null);
+ }
+ assert.equal(windows.adminUserOwnProjectRead(rule,{...identity,actorId:project}),null);
+ assert.equal(windows.adminUserOwnProjectRead(rule,{...identity,tenantId:project}),null);
+ assert.deepEqual(windows.adminUserRuleScope({...rule,scope_key:'projects.planning'}),
+  {kind:'project',submodule:'projects.planning',objectId:project});
+ assert.deepEqual(windows.adminUserRuleScope({...rule,scope_key:'projects.planning',scope_id:org}),
+  {kind:'organization',submodule:'projects.planning',objectId:null});
+ assert.deepEqual(windows.adminUserRuleScope({...rule,scope_key:'tenant',scope_id:null}),
+  {kind:'organization',submodule:null,objectId:null});
+ assert.deepEqual(windows.adminUserProjectDecision({allowed:false,source:'explicit_deny'}),
+  {state:'denied',source:'explicit_deny'});
+ assert.deepEqual(windows.adminUserProjectDecision({allowed:true,source:'grant'}),
+  {state:'allowed',source:'grant'});
+ assert.deepEqual(windows.adminUserProjectDecision({allowed:false,source:'undocumented'}),
+  {state:'denied',source:null});
+ assert.equal(windows.adminUserProjectDecision({allowed:'true',source:'grant'}),null);
+ const detail=readFileSync('src/components/admin/AdminUserDetails.tsx','utf8');
+ assert.match(detail,/client\.auth\.getUser\(\)[\s\S]*session\.data\.user\?\.id!==row\.id[\s\S]*client\.rpc\('p6one_authorization_decision'/);
 });
 
 test('a loaded restriction is flagged only for a current allow on the same tenant, user, action and object',()=>{

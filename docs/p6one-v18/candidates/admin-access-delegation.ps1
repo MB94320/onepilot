@@ -1,4 +1,4 @@
-param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService,[switch]$ProjectResponsibilityProfiles,[switch]$NarrowerWindow,[switch]$LicencePermanentOffer,[switch]$ProjectGovernanceDelegation)
+param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService,[switch]$ProjectResponsibilityProfiles,[switch]$NarrowerWindow,[switch]$LicencePermanentOffer,[switch]$ProjectGovernanceDelegation,[switch]$TenantSubmodule)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -6,6 +6,7 @@ $stage=Join-Path ([IO.Path]::GetTempPath()) ('p6-admin-delegation-'+[guid]::NewG
 $container='p6one-admin-delegation-'+[guid]::NewGuid().ToString('N')
 $utf=[System.Text.UTF8Encoding]::new($false)
 $started=$false
+$ProjectGovernanceDelegation=$ProjectGovernanceDelegation -or $TenantSubmodule
 $NarrowerWindow=$NarrowerWindow -or $ProjectGovernanceDelegation
 $PilotageSelfService=$PilotageSelfService -or $NarrowerWindow
 $ProjectApproval=$ProjectApproval -or $PlanningObjectOffers -or $PilotageSelfService
@@ -145,6 +146,19 @@ try {
   foreach($file in $sqlFiles){
     if($file -in @('project-wbs-before-delete.fixture.sql','quality-commercial-feature-guard.fixture.sql')){continue}
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
+  }
+  if($TenantSubmodule){
+    $files=@('admin-access-delegation-tenant-submodule.sql',
+      'admin-access-delegation-tenant-submodule-rollback.sql','admin-access-delegation-tenant-submodule.test.pg.sql')
+    foreach($file in $files){
+      Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
+      $sqlFiles+=$file
+    }
+    $path=Join-Path $stage 'admin-access-delegation-project-governance.test.pg.sql'
+    $source=[IO.File]::ReadAllText($path)
+    $anchor='\ir admin-access-delegation-project-governance-rollback.sql'
+    if(!$source.Contains($anchor)){throw 'Missing the live-equivalent project governance rollback anchor'}
+    [IO.File]::WriteAllText($path,$source.Replace($anchor,('\ir admin-access-delegation-tenant-submodule.test.pg.sql'+[char]10+$anchor)),$utf)
   }
   if($ExternalPlanning){
     $planningFixture=Join-Path $stage 'admin-planning-read-context.test.pg.sql'

@@ -11,7 +11,7 @@ import {useSearchParams} from 'next/navigation';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {activeAdminMembership,adminMembershipDisplayStatus,type AdminContext,type AdminMembership} from '@/lib/admin/adminContext';
 import {adminUserScopedRows,adminUsersCopy,adminUserValue} from '@/lib/admin/adminUsersCopy';
-import {adminUserAccessModules,adminUserGrantWindowState,adminUserRulePresentation} from '@/lib/admin/adminUserAccessScope';
+import {adminUserAccessModules,adminUserGrantWindowState,adminUserOwnProjectRead,adminUserProjectDecision,adminUserRulePresentation,adminUserRuleScope,type AdminUserDecisionSource} from '@/lib/admin/adminUserAccessScope';
 import {adminUserDetailFilters,adminUserDetailFilterSelection,adminUserGrantStates} from '@/lib/admin/adminUsersWorkspace';
 import type {AdminProductOptions,AdminRow} from '@/lib/server/admin/readModelCore';
 import {formatP6DateTime} from '@/lib/p6-ui/formatters';
@@ -45,10 +45,44 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
  const [paginated,setPaginated]=useState<{key:string; pageNumber:number; page:ReturnType<typeof readAdminAccessRulePage>}|null>(null);
  const [pendingPage,setPendingPage]=useState(false);
  const [pageError,setPageError]=useState(false);
+ const [selectedProject,setSelectedProject]=useState('');
+ const [ownDecision,setOwnDecision]=useState<{key:string;state:'pending'|'allowed'|'denied'|'unavailable';source:AdminUserDecisionSource|null}|null>(null);
  const activeRequest=useRef(false);
  const tenantId=tenantMembership?.organization_id;
+ const ruleIdentity={actorId:context.actorId,userId:row.id,tenantId:context.activeTenantId};
+ const ownProjectOptions=tenantId&&row.id===context.actorId&&tenantId===context.activeTenantId
+  ? options?.projects.filter(project=>project.organization_id===tenantId)??[]:[];
+ const ownProject=ownProjectOptions.find(project=>project.id===selectedProject);
+ const selectedCheck=ownProject?adminUserOwnProjectRead({
+  organization_id:ownProject.organization_id,user_id:row.id,module_key:'projects',
+  scope_key:'project',scope_id:ownProject.id,permission_key:'READ',
+ },ruleIdentity):null;
  const pageKey=JSON.stringify([tenantId,row.id]);
  const rulePage=paginated?.key===pageKey?paginated:null;
+ async function checkOwnProjectRead(check:NonNullable<ReturnType<typeof adminUserOwnProjectRead>>){
+  const key=JSON.stringify([row.id,check]);
+  setOwnDecision({key,state:'pending',source:null});
+  const finish=(decision:ReturnType<typeof adminUserProjectDecision>)=>setOwnDecision(previous=>
+   previous?.key===key?{key,state:decision?.state??'unavailable',source:decision?.source??null}:previous);
+  try{
+   const {createClient}=await import('@/lib/supabase/client');
+   const client=createClient();
+   const session=await client.auth.getUser();
+   if(session.error||session.data.user?.id!==row.id){finish(null);return;}
+   const {data,error}=await client.rpc('p6one_authorization_decision' as never,check as never,{get:true});
+   finish(error?null:adminUserProjectDecision(data));
+  }catch{finish(null);}
+ }
+ function renderOwnProjectCheck(check:NonNullable<ReturnType<typeof adminUserOwnProjectRead>>){
+  const decision=ownDecision?.key===JSON.stringify([row.id,check])?ownDecision:null;
+  return <div className="flex flex-wrap items-center gap-2">
+   <P6Button disabled={decision?.state==='pending'} onClick={()=>void checkOwnProjectRead(check)}>{copy.ownProjectCheck}</P6Button>
+   {decision&&decision.state!=='pending'&&<span role="status">{decision.state==='allowed'?copy.ownProjectAllowed:
+    decision.state==='denied'?copy.ownProjectDenied:copy.ownProjectUnavailable}
+    {decision.source&&<> {copy.ownProjectSource} · {copy.ownProjectSources[decision.source]}</>}
+   </span>}
+  </div>;
+ }
  async function loadRules(cursor:AdminAccessRuleCursor|null,pageNumber:number){
   if(!tenantId||activeRequest.current)return;
   activeRequest.current=true;
@@ -130,6 +164,16 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
   {tenantMembership&&accessSources&&<section aria-label={copy.accessSources} className="space-y-2">
    <h3 className="text-sm font-semibold">{copy.accessSources}</h3>
    <p className="text-xs text-slate-600 dark:text-slate-300">{copy.accessSourceCoverage}</p>
+   {ownProjectOptions.length>0&&<div className="space-y-2">
+    <label className="grid gap-1 text-[13px]">
+     {copy.ownProjectSelect}
+     <select className={goldenInputClassName} value={ownProject?.id??''} onChange={event=>setSelectedProject(event.target.value)}>
+      <option value="">{copy.projectUnknown}</option>
+      {ownProjectOptions.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}
+     </select>
+    </label>
+    {selectedCheck&&renderOwnProjectCheck(selectedCheck)}
+   </div>}
    {(row.membership_status==='revoked'||!activeAdminMembership(tenantMembership))&&
     <P6CoverageNotice title={copy.accessSourceInactiveMembership} tone="warning">{copy.accessSourceCoverage}</P6CoverageNotice>}
    {(accessSources.rules===null||accessSources.rolePermissions===null)&&<P6CoverageNotice title={copy.accessSourceUnavailable} tone="warning">{copy.accessSourceCoverage}</P6CoverageNotice>}
@@ -150,11 +194,13 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
       :<span><P6Domains domains={[group.moduleKey]}/><span className="sr-only">{group.moduleKey}</span></span>}
     </summary>
     {group.rolePermissions.length>0&&<dl className="mt-2">
-     <dt className="font-semibold">{copy.accessSourceRole}</dt>
+     <dt className="font-semibold">{copy.accessSourceRole} · {adminUserValue('role',tenantMembership.role,language)}</dt>
      <dd>{group.rolePermissions.join(', ')}</dd>
     </dl>}
     {group.rules.length>0&&<ul className="mt-2 divide-y divide-slate-200 dark:divide-slate-700">{adminUserRulePresentation(group.rules).map(({rule,windowState:state,exactRestrictionLoaded})=>{
-     const subject=options?.projects.find(project=>rule.scope_key==='project'&&project.organization_id===rule.organization_id&&project.id===rule.scope_id);
+     const scope=adminUserRuleScope(rule);
+     const subject=scope.kind==='project'?options?.projects.find(project=>project.organization_id===rule.organization_id&&project.id===scope.objectId):null;
+     const check=adminUserOwnProjectRead(rule,ruleIdentity);
      return <li key={rule.id} className="space-y-1 py-2">
       <div className="flex flex-wrap items-center gap-2">
        <span className="font-semibold">{copy.accessSourceRule}</span>
@@ -164,14 +210,19 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
       {exactRestrictionLoaded&&<p className="text-xs text-slate-700 dark:text-slate-200">{copy.accessSourceExactRestriction}</p>}
       <dl className="grid gap-1 break-words sm:grid-cols-2">
        <div><dt>{copy.accessSourceActions}</dt><dd>{rule.permission_key}</dd></div>
-       <div><dt>{copy.accessSourceScope}</dt><dd>{rule.scope_key}{rule.scope_id&&rule.scope_id!==rule.organization_id?' · '+(subject?.name??rule.scope_id):''}</dd></div>
+       <div><dt>{copy.accessSourceScope}</dt><dd>{scope.kind==='project'?copy.projectScope:scope.kind==='organization'?copy.organization:copy.recordedScope}</dd></div>
+       {scope.submodule&&<div><dt>{copy.submoduleScope}</dt><dd>{scope.submodule}</dd></div>}
+       {scope.kind==='recorded'&&!scope.submodule&&<div><dt>{copy.recordedScope}</dt><dd>{rule.scope_key}</dd></div>}
+       {scope.objectId&&scope.objectId!==rule.organization_id&&<div><dt>{copy.scopeReference}</dt><dd>{subject?.name??scope.objectId}</dd></div>}
        <div><dt>{copy.ruleStarts}</dt><dd>{date(rule.starts_at)}</dd></div>
        <div><dt>{copy.ruleEnds}</dt><dd>{rule.ends_at===null?copy.ruleNoEnd:date(rule.ends_at)}</dd></div>
        {rule.revoked_at&&<div><dt>{copy.ruleRevoked}</dt><dd>{date(rule.revoked_at)}</dd></div>}
       </dl>
+      {check&&!ownProjectOptions.some(project=>project.id===check.p_scope_id)&&renderOwnProjectCheck(check)}
      </li>;
     })}</ul>}
    </details>)}
+   {rulePage&&<p className="text-xs text-slate-600 dark:text-slate-300">{copy.sourcePageCoverage}</p>}
   </section>}
   <section aria-label={copy.projectRules} className="space-y-2">
    <h3 className="text-sm font-semibold">{copy.projectRules}</h3>

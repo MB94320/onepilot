@@ -58,14 +58,22 @@ const mountProjectRoute = compile(projectReferencePath);
 const noCall = () => { throw new Error("Unexpected backend call"); };
 
 function mountSession(actor: (typeof actors)[number], {
-  aal = "aal2", role = "reader", personalAccess, projectRead = true,
-}: { aal?: "aal1" | "aal2"; role?: "reader" | "manager" | "external"; personalAccess?: "active" | "missing" | "revoked"; projectRead?: boolean } = {}) {
+  aal = "aal2", role = "reader", personalAccess, projectRead = true, parentPilotage = !personalAccess,
+  registryRule, invitationExcluded = false,
+}: {
+  aal?: "aal1" | "aal2"; role?: "reader" | "manager" | "external";
+  personalAccess?: "active" | "missing" | "revoked"; projectRead?: boolean; parentPilotage?: boolean;
+  registryRule?: "absent" | "deny"; invitationExcluded?: boolean;
+} = {}) {
   const audits: authorization.AuthorizationAuditEvent[] = [];
   const reads: { table: string; filters: Record<string, string | null>; kind: string }[] = [];
   const rpcChecks: unknown[] = [];
   const console = { info: (entry: string) => audits.push(JSON.parse(entry)), warn: (entry: string) => audits.push(JSON.parse(entry)) };
   function from(table: string) {
-    const data: Row[] = table === "project_projects" ? [...projects, unassignedProject] : tables[table];
+    const data: Row[] = table === "project_projects" ? [...projects, unassignedProject]
+      : table === "platform_access_grants" && registryRule === "absent" ? []
+      : table === "platform_access_grants" && registryRule === "deny" ? [{ ...grant(0, "registry-denial", [registryScope], "deny") }]
+      : tables[table];
     assert.ok(data, table);
     const filters: Record<string, string | null> = {};
     function read(kind: string) {
@@ -96,8 +104,19 @@ function mountSession(actor: (typeof actors)[number], {
       mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: aal }, error: null }) },
     },
     rpc: async (name: string, args?: unknown) => {
+      if (name === "p6one_authorization_decision") {
+        const moduleKey = (args as { p_module_key?: string })?.p_module_key;
+        assert.ok(moduleKey === "projects" || moduleKey === "pilotage");
+        if (moduleKey === "pilotage") rpcChecks.push({ name, args });
+        assert.deepEqual(args, { p_organization_id: actor.tenant.id, p_module_key: moduleKey,
+          p_permission_key: "READ", p_scope_key: "tenant", p_scope_id: null });
+        return { data: invitationExcluded
+          ? { allowed: false, code: "GRANT_DENIED", source: "invitation_module_ceiling" }
+          : { allowed: true, code: "ALLOW", source: "primary_role" }, error: null };
+      }
       if (personalAccess && name === "p6_pilotage_access_registry_self_service") {
-        const limit = rpcChecks.length === 0 ? 0 : accessRegistry.pilotageOwnRegistryLimit;
+        const checked = rpcChecks.some(check => (check as { name?: string }).name === name);
+        const limit = checked ? accessRegistry.pilotageOwnRegistryLimit : 0;
         rpcChecks.push({ name, args });
         assert.deepEqual(args, { p_tenant: actor.tenant.id, p_limit: limit });
         if (personalAccess === "missing") return { data: null, error: { code: "PGRST202" }, status: 404 };
@@ -127,7 +146,7 @@ function mountSession(actor: (typeof actors)[number], {
     "next/server": { NextResponse: Response },
     "@/lib/supabase/server": { createClient: async () => client },
     "@/lib/pilotage/accessRegistryRead": accessRegistry,
-    "@/lib/server/auth/uiContext": { getUiContext: async () => ({ tenants: [actor.tenant], allowedModules: personalAccess ? [] : ["pilotage"], canAdmin: false }) },
+    "@/lib/server/auth/uiContext": { getUiContext: async () => ({ tenants: [actor.tenant], allowedModules: parentPilotage ? ["pilotage"] : [], canAdmin: false }) },
     "@/lib/server/auth/founderDemoReference": { isBoundDemoTenant: () => false },
     "@/lib/server/auth/effectiveTenantEntitlements": { isCanonicalFounderDemoTenant: noCall },
     "@/lib/server/authorization/pilotRoutes": pilotRoutes,
@@ -218,6 +237,30 @@ test("the Pilotage GET rechecks personal scope in the RPC and keeps tenant and M
     assert.equal(await session.read().then(response => response.status), status);
     assert.equal(session.rpcChecks.length, rpcCount);
     assert.deepEqual(session.reads, []);
+  }
+});
+
+test("the Pilotage GET gives an internal manager only their personal rows unless explicitly denied", async () => {
+  const options = { role: "manager", personalAccess: "active", parentPilotage: true } as const;
+  const session = mountSession(actors[0], { ...options, registryRule: "absent" });
+  const response = await session.read();
+  assert.equal(response.status, 200);
+  const result = await response.json() as accessRegistry.AccessRegistryPage;
+  assert.equal(result.scope, "own_pilotage_access");
+  assert.deepEqual(result.rows.map(row => row.id), [actors[0].id + "-personal"]);
+  assert.deepEqual(result.identities, {});
+  assert.equal((await session.read(tenants[1].slug)).status, 403);
+  assert.equal(session.reads.some(read => read.kind === "registry"), false);
+
+  for (const blocked of [
+    { ...options, registryRule: "deny" },
+    { ...options, registryRule: "absent", invitationExcluded: true },
+    { ...options, registryRule: "absent", aal: "aal1" },
+  ] as const) {
+    const denied = mountSession(actors[0], blocked);
+    assert.equal((await denied.read()).status, 403);
+    assert.equal(denied.rpcChecks.some(check => (check as { name?: string }).name === "p6_pilotage_access_registry_self_service"), false);
+    assert.equal(denied.reads.some(read => read.kind === "registry"), false);
   }
 });
 

@@ -40,7 +40,7 @@ export function adminDelegationOptionsForRecipient(
 ):readonly AdminAccessDelegationOption[] {
  if(role==="external")return options.filter(option=>isAdminPilotageDelegationOption(option)||
    (option.scope_key==="projects.planning"&&isAdminProjectDelegationOption(option)));
- return ["manager","member","user"].includes(role)?options.filter(option=>!isAdminPilotageDelegationOption(option)):[];
+ return ["manager","member","user"].includes(role)?options:[];
 }
 export function isAdminAccessDelegationAction(action:string):action is AdminAccessDelegationAction {
  return (ADMIN_ACCESS_DELEGATION_ACTIONS as readonly string[]).includes(action);

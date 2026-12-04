@@ -5,6 +5,7 @@ import {
   OrganizationAuthorizationError, requireOrganizationAccess, ROLE_SIMULATION_COOKIE,
 } from "@/lib/server/authorization/requireOrganizationAccess";
 import { PILOT_ROUTE_POLICIES } from "@/lib/server/authorization/pilotRoutes";
+import { canonicalInvitationModuleVeto } from "./canonicalTenantTarget";
 import { AccessRegistryReadError, readPilotageOwnRegistry } from "@/lib/pilotage/accessRegistryRead";
 import { createClient } from "@/lib/supabase/server";
 
@@ -24,8 +25,21 @@ export async function pilotageRegistryAccess({
     if (assurance.data.currentLevel !== "aal2") return "assurance";
 
     if (hasPilotageRead) {
-      await requireOrganizationAccess({ orgId: organizationId, ...PILOT_ROUTE_POLICIES.accessRegistry });
-      return "standard";
+      try {
+        await requireOrganizationAccess({ orgId: organizationId, ...PILOT_ROUTE_POLICIES.accessRegistry });
+        return "standard";
+      } catch (error) {
+        if (!(error instanceof OrganizationAuthorizationError) ||
+            (error.code !== "ROLE_DENIED" && error.code !== "GRANT_DENIED")) throw error;
+        if ((await cookies()).has(ROLE_SIMULATION_COOKIE)) return "role-preview";
+        const { data, error: decisionError } = await db.rpc("p6one_authorization_decision" as never, {
+          p_organization_id: organizationId, p_module_key: "pilotage", p_permission_key: "READ",
+          p_scope_key: "tenant", p_scope_id: null,
+        } as never);
+        const veto = canonicalInvitationModuleVeto(data);
+        if (decisionError || veto === null) return "unavailable";
+        if (veto) return "missing-right";
+      }
     }
 
     if ((await cookies()).has(ROLE_SIMULATION_COOKIE)) return "role-preview";
