@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {assertQaBuild,browserArgs,nexaReaderPasswordInput,nexaReaderSecurityPath,origin,signInSynthetic,submitNexaReaderPassword} from "./admin-qa-synthetic-browser.mjs";
 import {awaitNexaStaffingTransition} from "./admin-qa-nexa-staffing-lifecycle.mjs";
+import {collectNexaGovernancePreflight,nexaGovernancePreflightObserved,nexaGovernanceTarget} from "./admin-qa-nexa-governance-preflight.mjs";
 import {createRequire} from "node:module";
 import {isAbsolute} from "node:path";
 
@@ -31,6 +32,7 @@ const verifyInvitationReference=flags.includes("--invitation-reference");
 const verifyPlanning=flags.includes("--planning-representations");
 const verifyStaffing=flags.includes("--staffing-read-only");
 const verifyAdministrativeAudit=flags.includes("--administrative-audit-read-only");
+const verifyNexaGovernance=flags.includes("--nexa-governance-preflight");
 const staffingPhase=flags.find(flag=>flag.startsWith("--staffing-phase="))?.slice("--staffing-phase=".length);
 const planningProject=flags.find(flag=>flag.startsWith("--planning-project="))?.slice("--planning-project=".length);
 const otherProject=flags.find(flag=>flag.startsWith("--other-project="))?.slice("--other-project=".length);
@@ -44,7 +46,7 @@ if(build==="--list"&&process.argv.length===3){
 }
 assert.match(build??"",/^[A-Za-z0-9_-]+$/,"Pass the exact hosted Next.js build ID.");
 assert.ok(Object.hasOwn(scenarios,scenarioKey??""),"Choose a supported scenario. Use --list to see the actors.");
-const recipeOptions=["--expect-visible","--expect-denied","--synthetic-vault-stdin","--invitation-reference","--planning-representations","--staffing-read-only","--administrative-audit-read-only","--nexa-reader-security-handoff","--nexa-reader-staffing-lifecycle"];
+const recipeOptions=["--expect-visible","--expect-denied","--synthetic-vault-stdin","--invitation-reference","--planning-representations","--staffing-read-only","--administrative-audit-read-only","--nexa-reader-security-handoff","--nexa-reader-staffing-lifecycle","--nexa-governance-preflight"];
 const planningOptions=["--planning-project", "--other-project", "--planning-task"];
 const optionNames=flags.map(flag=>flag.split("=",1)[0]);
 assert.ok(optionNames.length===new Set(optionNames).size&&flags.every((flag,index)=>recipeOptions.includes(flag)||
@@ -71,7 +73,13 @@ if(verifyStaffing){
    "NEXA reader requires manual AAL2 sign-in and an explicit baseline, active, or revoked phase.");
  }else assert.ok(useVault&&["staffing-writer","external"].includes(scenarioKey)&&staffingPhase===undefined,
   "Existing Staffing controls require their dedicated synthetic actor and protected credential input.");
-}else assert.ok(!["staffing-writer","staffing-reader"].includes(scenarioKey),"Use the dedicated Staffing recipe.");
+}else assert.ok(scenarioKey!=="staffing-reader"&&(scenarioKey!=="staffing-writer"||verifyNexaGovernance),"Use the dedicated Staffing recipe.");
+if(verifyNexaGovernance){
+ assert.ok(useVault&&["staffing-writer","lead"].includes(scenarioKey)&&flags.length===2&&
+  origin==="https://demo.p6one.com"&&/^[a-f0-9]{40}$/.test(build),"NEXA RETEX preflight requires the two dedicated synthetic actors and the exact public DEMO commit.");
+ delete process.env.DEBUG;
+ delete process.env.PWDEBUG;
+}
 if(verifyPlanning){
  const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
  assert.ok(expectedOverride&&scenarioKey!=="administrator"&&!verifyInvitationReference,"Select an actor and an explicit planning expectation.");
@@ -504,7 +512,7 @@ const browser=await chromium.launch({
  args:browserArgs,
 });
 try{
- const context=await browser.newContext({viewport:{width:1440,height:940},...(nexaSecurityHandoff?{serviceWorkers:"block"}:{})});
+ const context=await browser.newContext({viewport:{width:1440,height:940},...(nexaSecurityHandoff||verifyNexaGovernance?{serviceWorkers:"block"}:{})});
  const page=await context.newPage();
  const start=nexaSecurityHandoff?"/login?next="+encodeURIComponent(nexaReaderSecurityPath):"/profile";
  await page.goto(origin+start,{waitUntil:"domcontentloaded"});
@@ -519,7 +527,13 @@ try{
  await waitForActor(page,identity);
  console.log("ADM20_AUTHENTICATED_ACTOR",{scenario:scenarioKey,role:scenario.role,aal:"aal2"});
 
- if(verifyAdministrativeAudit){
+ if(verifyNexaGovernance){
+  await context.route("**/*",route=>["GET","HEAD","OPTIONS"].includes(route.request().method())?route.continue():route.abort());
+  const result=await page.evaluate(collectNexaGovernancePreflight,nexaGovernanceTarget);
+  await assertQaBuild(page,build);
+  console.log("ADM20_NEXA_GOVERNANCE_PREFLIGHT",JSON.stringify({build,actor:scenario.actor,role:scenario.role,aal:"aal2",...nexaGovernanceTarget,...result}));
+  assert.ok(nexaGovernancePreflightObserved(result,scenario.actor),"NEXA‑004 Governance capability could not be verified.");
+ }else if(verifyAdministrativeAudit){
   await observeAdministrativeAudit(page,scenario,credential.historyTarget.toLowerCase());
  }else if(nexaStaffingLifecycle){
   await observeNexaStaffingLifecycle(page,scenario,identity);

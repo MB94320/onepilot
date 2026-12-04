@@ -14,6 +14,7 @@ param(
  [ValidateSet('baseline','active','revoked')][string]$ThirdParty,
  [switch]$VerifyStaffing,
  [switch]$VerifyAdministrativeAudit,
+ [switch]$VerifyNexaGovernancePreflight,
  [switch]$NexaReaderSecurityHandoff,
  [switch]$NexaReaderStaffingLifecycle
 )
@@ -79,11 +80,18 @@ if($ThirdParty -and ($Scenario.Count -ne 1 -or $Scenario[0] -ne 'external' -or
  throw 'La recette Tiers requiert le seul lecteur synthétique ORION, une phase, le SHA complet et DEMO public.'
 }
 $planningFlags=@()
+if($VerifyNexaGovernancePreflight){
+ if(($PSBoundParameters.Keys | Where-Object {$_ -notin @('Build','VerifyNexaGovernancePreflight')}) -or
+    $env:P6ONE_QA_BROWSER_ORIGIN -cne 'https://demo.p6one.com' -or $Build -cnotmatch '^[a-f0-9]{40}$'){
+  throw 'Utiliser le seul mode RETEX NEXA avec DEMO public et le SHA complet.'
+ }
+ $Scenario=@('staffing-writer','lead')
+}
 if($VerifyStaffing -and ($Scenario | Where-Object {$_ -notin @('staffing-writer','external')})){
  throw 'La recette Staffing utilise uniquement les acteurs synthétiques NEXA writer et ORION reader.'
 }
 if(($VerifyStaffing -and ($Expected -or $VerifyInvitationReference -or $VerifyPlanningRepresentations -or $PersonalRegistry -or $PublishedOrder)) -or
- (!$VerifyStaffing -and 'staffing-writer' -in $Scenario)){throw 'Sélectionner un parcours de recette Staffing dédié.'}
+ (!$VerifyStaffing -and !$VerifyNexaGovernancePreflight -and 'staffing-writer' -in $Scenario)){throw 'Sélectionner un parcours de recette Staffing dédié.'}
 if($VerifyAdministrativeAudit -and (($Scenario | Where-Object {$_ -notin @('administrator','director','lead')}) -or
  ($VerifyStaffing -or $Expected -or $VerifyInvitationReference -or $VerifyPlanningRepresentations -or $PersonalRegistry -or $PublishedOrder))){
  throw 'La recette du journal utilise uniquement ORION owner et les approbateurs synthétiques ASTERIA et NEXA.'
@@ -124,6 +132,7 @@ foreach($name in $Scenario){
    $flags+=@('--administrative-audit-read-only')
   }
   if($VerifyStaffing){$flags+=@('--staffing-read-only')}
+  if($VerifyNexaGovernancePreflight){$flags+=@('--nexa-governance-preflight')}
   if($VerifyInvitationReference){$flags+=@('--invitation-reference')}
   if($Expected){$flags+=@("--expect-$Expected")}
   $flags+=$planningFlags
