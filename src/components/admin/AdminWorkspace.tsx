@@ -15,6 +15,7 @@ import {adminSessionSelection,adminSessionsCopy,adminSessionsWorkspaceDefaults,a
 import {adminUsersCopy,adminUserValue} from "@/lib/admin/adminUsersCopy";
 import {AdminUserDetails} from "./AdminUserDetails";
 import {AdminOrganizationContract} from "./AdminOrganizationContract";
+import {AdminOrganizationAdministration} from "./AdminOrganizationAdministration";
 import {AdminOrganizationDesignation} from "./AdminOrganizationDesignation";
 import {AdminInvitationClaimPanel} from "./AdminInvitationClaimPanel";
 import {AdminInvitationTimeline} from "./AdminInvitationTimeline";
@@ -378,6 +379,7 @@ export function AdminWorkspace({context,section,model,organizationLookup,organiz
     {typeof selectedOrganization.slug==="string"&&selectedOrganization.slug.startsWith("qa-")&&
       <AdminOrganizationDesignation key={selectedOrganization.id} organization={selectedOrganization.id} language={language}/>}
     <AdminOrganizationContract key={selectedOrganization.id} organization={selectedOrganization.id} language={language} registerHref={sectionHref("subscriptions")}/>
+    <AdminOrganizationAdministration key={selectedOrganization.id} organization={selectedOrganization.id} language={language}/>
     <P6Button className="mt-4" onClick={()=>setDetail(null)}>{organizationCopy.back}</P6Button>
   </P6Drawer>}
   {selectedSecurity&&<P6Drawer title={securityCopy.details} subtitle={adminSecurityValue('full_name',selectedSecurity.full_name,language)} onClose={()=>setDetail(null)}>
