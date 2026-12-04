@@ -213,7 +213,8 @@ BEGIN
   FROM p6one_project_capacity_private.project_capacity_days(
     p_tenant,ARRAY(SELECT s.employee_id FROM staff s),p_month,v_end
   ) d
-  WHERE EXISTS (SELECT FROM bookings b WHERE b.employee_id=d.employee_id AND d.day BETWEEN b.start_date AND b.end_date)
+  WHERE EXISTS (SELECT FROM bookings b WHERE b.employee_id=d.employee_id AND b.planned_hours>0
+    AND d.day BETWEEN b.start_date AND b.end_date)
   GROUP BY d.employee_id
  )
  SELECT count(c.employee_id)=count(*) AND bool_and(c.complete)
