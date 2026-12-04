@@ -9,8 +9,9 @@ import {createClient} from "@/lib/supabase/server";
 
 export default async function PlatformAdminOrganizationCreatePage() {
  if ((await cookies()).has(ROLE_SIMULATION_COOKIE)) notFound();
+ let context:Awaited<ReturnType<typeof getAdminContext>>;
  try {
-  const context = await getAdminContext("platform");
+  context = await getAdminContext("platform");
   requireAdminSection(context,"organizations");
  } catch (cause) {
   const denial = adminDenial(cause);
@@ -20,5 +21,5 @@ export default async function PlatformAdminOrganizationCreatePage() {
  }
  const db = await createClient();
  const assurance = await db.auth.mfa.getAuthenticatorAssuranceLevel();
- return <AdminPlatformOrganizationCreate verified={!assurance.error && assurance.data?.currentLevel === "aal2"}/>;
+ return <AdminPlatformOrganizationCreate actorId={context.actorId} verified={!assurance.error && assurance.data?.currentLevel === "aal2"}/>;
 }

@@ -1,13 +1,40 @@
 "use client";
 
 import Link from "next/link";
-import {useRef,useState,type FormEvent} from "react";
+import {useRef,useState,useSyncExternalStore,type FormEvent} from "react";
 import {goldenInputClassName,goldenSecondaryButtonClassName} from "@/components/golden/GoldenPage";
 import {P6Button,P6CoverageNotice,P6PageHeader,P6PageShell,P6SectionCard} from "@/components/p6/P6Primitives";
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
+import {parsePlatformOrganizationCreate,parsePlatformOrganizationCreationReference,platformOrganizationCreationFingerprint,platformOrganizationCreationId,type PlatformOrganizationCreationReference} from "@/lib/admin/adminPlatformOrganizationCreate";
 import {AdminPlatformSectionSelector} from "./AdminPlatformNavigation";
 
 const registry = "/platform/admin/organizations";
+const referenceChanged="p6one-organization-creation-reference";
+const emptyReference=()=>null;
+
+function subscribeToReference(update:()=>void){
+ window.addEventListener(referenceChanged,update);
+ return ()=>window.removeEventListener(referenceChanged,update);
+}
+
+function readReference(key:string){
+ try{return window.sessionStorage.getItem(key);}catch{return null;}
+}
+
+function saveReference(key:string,reference:PlatformOrganizationCreationReference|null){
+ try{
+  if(reference)window.sessionStorage.setItem(key,JSON.stringify(reference));
+  else window.sessionStorage.removeItem(key);
+  window.dispatchEvent(new Event(referenceChanged));
+ }catch{
+  // The current form still holds its request ID when browser storage is unavailable.
+ }
+}
+
+function registryReference(id:string){
+ return `${registry}?org_field=reference&org_query=${id}&admin_organization=${id}`;
+}
+
 const copy = {
  FR:{
   title:"Créer une entreprise de recette",description:"Créez une entreprise synthétique et confiez-en l’administration à un compte DEMO existant.",
@@ -20,6 +47,8 @@ const copy = {
   conflict:"Cet identifiant d’entreprise est déjà utilisé.",
   invalid:"Vérifiez les champs. Le motif doit comporter au moins 12 caractères.",
   unavailable:"Création indisponible. Réessayez sans modifier la demande en cas de réponse interrompue.",
+  pending:"Une demande précédente reste à vérifier. Consultez le registre ou ressaisissez les mêmes valeurs pour reprendre cette demande.",
+  check:"Vérifier la référence dans le registre",
  },
  EN:{
   title:"Create a test organization",description:"Create a synthetic organization and give initial administration to an existing DEMO account.",
@@ -32,14 +61,19 @@ const copy = {
   conflict:"This organization identifier is already in use.",
   invalid:"Check the inputs. The reason must contain at least 12 characters.",
   unavailable:"Creation is unavailable. If the response was interrupted, retry without changing the request.",
+  pending:"A previous request still needs verification. Check the register or enter the same values to resume that request.",
+  check:"Check the reference in the register",
  },
 } as const;
 
-export function AdminPlatformOrganizationCreate({verified}:{verified:boolean}) {
+export function AdminPlatformOrganizationCreate({actorId,verified}:{actorId:string;verified:boolean}) {
  const language = useP6SelectorLanguage() === "EN" ? "EN" : "FR";
  const labels = copy[language];
  const requestRef = useRef<{key:string;id:string}|null>(null);
  const pending = useRef(false);
+ const sessionKey=`p6one.organization-create.${actorId}`;
+ const previousRaw=useSyncExternalStore(subscribeToReference,()=>verified?readReference(sessionKey):null,emptyReference);
+ const previous=parsePlatformOrganizationCreationReference(previousRaw);
  const [busy,setBusy] = useState(false);
  const [issue,setIssue] = useState<"conflict"|"ownerError"|"invalid"|"mfa"|"unavailable"|null>(null);
  const [created,setCreated] = useState<{id:string;name:string}|null>(null);
@@ -52,14 +86,20 @@ export function AdminPlatformOrganizationCreate({verified}:{verified:boolean}) {
   setBusy(true);
   setIssue(null);
   try {
-   const key = JSON.stringify(data);
-   if (requestRef.current?.key !== key) requestRef.current = {key,id:crypto.randomUUID()};
+   const submitted=parsePlatformOrganizationCreate({id:crypto.randomUUID(),...data});
+   if(!submitted){setIssue("invalid");return;}
+   const key=JSON.stringify([submitted.name,submitted.slug,submitted.ownerId,submitted.reason]);
+   const fingerprint=await platformOrganizationCreationFingerprint(submitted).catch(()=>null);
+   if (requestRef.current?.key !== key) requestRef.current = {key,id:platformOrganizationCreationId(submitted,fingerprint,parsePlatformOrganizationCreationReference(readReference(sessionKey)))};
+   const {id}=requestRef.current;
+   if(fingerprint)saveReference(sessionKey,{id,fingerprint});
    const response = await fetch("/api/platform/admin/organizations/create",{
     method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({id:requestRef.current.id,...data}),
+    body:JSON.stringify({...submitted,id}),
    });
    const receipt = await response.json();
-   if (response.ok && receipt?.id === requestRef.current.id && typeof receipt.name === "string") {
+   if (response.ok && receipt?.id === id && receipt.name===submitted.name && receipt.slug===submitted.slug) {
+    saveReference(sessionKey,null);
     setCreated({id:receipt.id,name:receipt.name});
    } else if (response.status === 409) {
     setIssue("conflict");
@@ -86,9 +126,12 @@ export function AdminPlatformOrganizationCreate({verified}:{verified:boolean}) {
    {!verified ? <P6CoverageNotice title={labels.mfa} tone="warning">{labels.description}</P6CoverageNotice> : created ?
     <div role="status" className="space-y-2">
      <p className="font-semibold">{created.name}</p><p>{labels.created}</p>
-     <Link href={`${registry}?org_field=reference&org_query=${created.id}&admin_organization=${created.id}`} className={goldenSecondaryButtonClassName}>{labels.open}</Link>
+     <Link href={registryReference(created.id)} className={goldenSecondaryButtonClassName}>{labels.open}</Link>
     </div> :
     <form onSubmit={submit} className="max-w-3xl space-y-3">
+     {previous&&!busy&&<P6CoverageNotice title={labels.pending} action={<Link href={registryReference(previous.id)} className={goldenSecondaryButtonClassName}>{labels.check}</Link>}>
+      <span className="break-all font-mono">{previous.id}</span>
+     </P6CoverageNotice>}
      <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
       <label className="grid gap-1 text-[13px]">{labels.name}
        <input className={goldenInputClassName} name="name" required minLength={3} maxLength={120}/>

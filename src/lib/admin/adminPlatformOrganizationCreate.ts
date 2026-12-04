@@ -20,3 +20,28 @@ export function projectPlatformOrganizationCreated(value: unknown, submitted: No
  if (!row || row.id !== id || row.ownerId !== ownerId || row.name !== name || row.slug !== slug) return null;
  return {id, name, slug};
 }
+
+export type PlatformOrganizationCreation = NonNullable<ReturnType<typeof parsePlatformOrganizationCreate>>;
+export type PlatformOrganizationCreationReference = {id:string;fingerprint:string};
+
+export function parsePlatformOrganizationCreationReference(raw:string|null):PlatformOrganizationCreationReference|null{
+ if(!raw||raw.length>150)return null;
+ try{
+  const record=invitationClaimRecord(JSON.parse(raw));
+  const id=normalizeInvitationClaimId(record?.id);
+  const fingerprint=record?.fingerprint;
+  if(!id||typeof fingerprint!=="string"||!/^[a-f0-9]{64}$/.test(fingerprint))return null;
+  return {id,fingerprint};
+ }catch{return null;}
+}
+
+export async function platformOrganizationCreationFingerprint(input:PlatformOrganizationCreation){
+ const encoded=new TextEncoder().encode(JSON.stringify([input.name,input.slug,input.ownerId,input.reason]));
+ const hash=await globalThis.crypto.subtle.digest("SHA-256",encoded);
+ return Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+
+export function platformOrganizationCreationId(input:PlatformOrganizationCreation,fingerprint:string|null,
+ saved:PlatformOrganizationCreationReference|null){
+ return saved&&saved.fingerprint===fingerprint?saved.id:input.id;
+}

@@ -168,8 +168,9 @@ function isActiveRecord(record: { status?: string | null; startsAt?: string | nu
 }
 
 function matchesSubmodule(grant: PlatformAccessGrant, submodule: string | null) {
-  if (!submodule) return true;
   const keys = grant.submoduleKeys ?? [];
+  // A scoped allow cannot authorize a whole-module view. An explicit deny still applies to that broader request.
+  if (!submodule) return keys.length === 0 || normalize(grant.effect) === "deny";
   return keys.length === 0 || keys.some((key) => normalize(key) === submodule);
 }
 

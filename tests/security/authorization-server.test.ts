@@ -193,6 +193,8 @@ test("the server adapter retains exact tenant and explicit deny for module-wide 
   const moduleReader = mountSession(actors[1]);
   const rejects = (code: authorization.AuthorizationReason) => ({ code, status: 403 });
 
+  assert.equal((await exactOnly.requireOrganizationAccess({ ...scope, orgId: tenants[0].slug, submodule: registryScope })).decisionSource, "grant");
+  await assert.rejects(exactOnly.requireOrganizationAccess({ ...scope, orgId: tenants[0].slug }), rejects("GRANT_DENIED"));
   await assert.rejects(exactOnly.requireOrganizationAccess({ ...scope, orgId: tenants[0].slug, submodule: "objectifs" }), rejects("GRANT_DENIED"));
   await assert.rejects(exactOnly.requireOrganizationAccess({ ...scope, orgId: tenants[1].slug }), rejects("NO_MEMBERSHIP"));
   assert.equal((await moduleReader.requireOrganizationAccess({ ...scope, orgId: tenants[1].slug, submodule: registryScope })).decisionSource, "grant");

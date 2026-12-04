@@ -104,3 +104,28 @@ test("the existing organizations registry opens the protected form and the form 
  assert.match(form,/org_field=reference&org_query=/);
  assert.match(form,/if \(pending\.current \|\| !verified \|\| created\) return/);
 });
+
+test("an interrupted creation recovers only its exact normalized request ID from the same browser session",async()=>{
+ const recovery=contract as unknown as {
+  parsePlatformOrganizationCreate(input:unknown):typeof request|null;
+  platformOrganizationCreationFingerprint(input:typeof request):Promise<string>;
+  parsePlatformOrganizationCreationReference(raw:string|null):{id:string;fingerprint:string}|null;
+  platformOrganizationCreationId(input:typeof request,fingerprint:string|null,saved:{id:string;fingerprint:string}|null):string;
+ };
+ const fingerprint=await recovery.platformOrganizationCreationFingerprint(request);
+ const record=JSON.stringify({id:request.id,fingerprint});
+ assert.doesNotMatch(record,/QA Synthetic Company|qa-company|Synthetic provisioning proof|10000000-0000-4000-8000-000000000002/);
+ const previous=recovery.parsePlatformOrganizationCreationReference(record);
+ const input=recovery.parsePlatformOrganizationCreate({...request,id:request.ownerId,name:` ${request.name} `});
+ assert.ok(input);
+ assert.equal(await recovery.platformOrganizationCreationFingerprint(input),fingerprint);
+ assert.equal(recovery.platformOrganizationCreationId(input,fingerprint,previous),request.id);
+ for(const change of [{name:"QA Another Company"},{slug:"qa-different-company"},{ownerId:request.id},{reason:"Different provisioning proof"}]){
+  const different:typeof request={...input,...change};
+  const differentFingerprint=await recovery.platformOrganizationCreationFingerprint(different);
+  assert.notEqual(differentFingerprint,fingerprint);
+  assert.equal(recovery.platformOrganizationCreationId(different,differentFingerprint,previous),input.id);
+ }
+ assert.equal(recovery.platformOrganizationCreationId(input,null,previous),input.id);
+ assert.equal(recovery.parsePlatformOrganizationCreationReference('{"id":"../../admin","fingerprint":"bad"}'),null);
+});
