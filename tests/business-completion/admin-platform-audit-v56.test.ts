@@ -213,3 +213,24 @@ test("designation audit exposes only bounded reason and before and after names f
   {...target,result:"deny"},{...target,target_id:null},
  ])assert.equal(parseAdminPlatformAuditPage({...page,rows:[restricted]},0,50),null);
 });
+test("the platform audit projects both administrator role transitions without accepting ungoverned details",()=>{
+ const actor="10000000-0000-4000-8000-000000000001",tenant="10000000-0000-4000-8000-000000000002",target="10000000-0000-4000-8000-000000000003";
+ const row={id:"120",organization_id:tenant,actor_user_id:actor,target_id:target,action_key:"admin.set_membership_role",target_type:"membership",
+  result:"success",occurred_at:"2026-12-04T00:00:00.000Z",authority_source:"platform_superadmin",before_role:"member",after_role:"admin",
+  reason:"Appoint test company administrator"};
+ const parse=(change:Record<string,unknown>)=>parseAdminPlatformAuditPage({scope:"platform",offset:0,limit:50,total:1,rows:[{...row,...change}]},0,50)?.rows[0];
+ assert.deepEqual(parse({private:"ignored"}),row);
+ const restored=parse({before_role:"admin",after_role:"member"});
+ assert.equal(restored?.before_role,"admin");
+ assert.equal(restored?.after_role,"member");
+ assert.equal(adminAuditDisplay("before_role",row.before_role,"FR"),"Membre");
+ assert.equal(adminAuditDisplay("after_role",row.after_role,"EN"),"Administrator");
+ for(const change of [{authority_source:"tenant_owner"},{result:"failure"},{target_type:"account"},{target_id:actor},
+  {after_role:"owner"},{before_role:undefined,after_role:undefined}, {reason:"invalid\ncontrol characters"}]){
+  const legacy=parse(change);
+  assert.ok(legacy);
+  assert.equal(legacy.reason,undefined);
+  assert.equal(legacy.before_role,undefined);
+  assert.equal(legacy.after_role,undefined);
+ }
+});

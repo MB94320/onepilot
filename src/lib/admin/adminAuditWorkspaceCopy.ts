@@ -30,6 +30,7 @@ const fr={
     "admin.revoke_manual_subscription":"Révocation d’une licence manuelle",
    'admin.publish_plan_version':'Publication d’une version d’offre','admin.assign_subscription':'Attribution d’un abonnement','admin.people.read':'Consultation de l’annuaire','admin.sessions.read':'Consultation des sessions','admin.suspend_membership':'Suspension d’une appartenance','admin.reactivate_membership':'Réactivation d’une appartenance','admin.set_membership_role':'Modification du rôle','admin.access_delegation.create':'Attribution d’une délégation', 'admin.access_delegation.extend':'Prolongation d’une délégation', 'admin.access_delegation.shorten':'Réduction de la durée d’une délégation', 'admin.access_delegation.revoke':'Révocation d’une délégation','admin.change_plan':'Changement de plan','admin.modify_profile':'Modification de l’identité','admin.set_membership_modules':'Modification des modules autorisés','admin.create_project_grant':'Création d’un accès ciblé','admin.revoke_project_grant':'Révocation d’un accès ciblé','admin.create_invitation':'Préparation d’une invitation','admin.cancel_invitation':'Annulation d’une invitation','admin.attach_resource':'Rattachement d’une ressource','admin.detach_resource':'Détachement d’une ressource','admin.create_privacy_request':'Création d’une demande de confidentialité','admin.cancel_privacy_request':'Annulation d’une demande de confidentialité'},
   beforeName:'Désignation précédente',afterName:'Nouvelle désignation',
+  beforeRole:'Rôle précédent',afterRole:'Nouveau rôle',roles:{member:'Membre',admin:'Administrateur'},
   beforeOwner:'Propriétaire sortant devenu administrateur',afterOwner:'Administrateur devenu propriétaire',
   draftCode:'Code du brouillon',beforeDescription:'Description précédente',afterDescription:'Nouvelle description',
   beforeStatus:'État précédent',afterStatus:'Nouvel état',draftStatuses:{draft:'Brouillon',archived:'Archivé'},
@@ -68,6 +69,7 @@ const en:typeof fr={
     "admin.revoke_manual_subscription":"Manual licence revoked",
    'admin.publish_plan_version':'Plan version published','admin.assign_subscription':'Subscription assigned','admin.people.read':'Directory viewed','admin.sessions.read':'Sessions viewed','admin.suspend_membership':'Membership suspended','admin.reactivate_membership':'Membership reactivated','admin.set_membership_role':'Role changed','admin.access_delegation.create':'Delegation granted', 'admin.access_delegation.extend':'Delegation extended', 'admin.access_delegation.shorten':'Delegation shortened', 'admin.access_delegation.revoke':'Delegation revoked','admin.change_plan':'Plan changed','admin.modify_profile':'Identity changed','admin.set_membership_modules':'Authorized modules changed','admin.create_project_grant':'Scoped access created','admin.revoke_project_grant':'Scoped access revoked','admin.create_invitation':'Invitation prepared','admin.cancel_invitation':'Invitation cancelled','admin.attach_resource':'Resource linked','admin.detach_resource':'Resource unlinked','admin.create_privacy_request':'Privacy request created','admin.cancel_privacy_request':'Privacy request cancelled'},
   beforeName:'Previous name',afterName:'New name',
+  beforeRole:'Previous role',afterRole:'New role',roles:{member:'Member',admin:'Administrator'},
   beforeOwner:'Outgoing owner, now administrator',afterOwner:'Administrator appointed as owner',
   draftCode:'Draft code',beforeDescription:'Previous description',afterDescription:'New description',
   beforeStatus:'Previous status',afterStatus:'New status',draftStatuses:{draft:'Draft',archived:'Archived'},
@@ -92,6 +94,7 @@ export function adminAuditDisplay(key:string,value:unknown,language:keyof typeof
     return language==='FR'?String(adminDisplay(key,text)??copy.fallbackAction):copy.fallbackAction;
   }
   if(key==='result')return Object.hasOwn(copy.results,text)?copy.results[text as keyof typeof copy.results]:copy.unknown;
+  if(key==='before_role'||key==='after_role')return text==='member'||text==='admin'?copy.roles[text]:copy.unknown;
   if(key==='before_status'||key==='after_status')return Object.hasOwn(copy.draftStatuses,text)?copy.draftStatuses[text as keyof typeof copy.draftStatuses]:copy.unknown;
   if(key==='target_type')return Object.hasOwn(copy.targets,text)?copy.targets[text as keyof typeof copy.targets]:copy.unknown;
   if(key==='authority_source')return Object.hasOwn(authority,text)?authority[text as keyof typeof authority]:copy.unknown;

@@ -19,6 +19,8 @@ export type AdminPlatformAuditRow = {
  after_name?:string;
  before_owner?:string;
  after_owner?:string;
+ before_role?:"member"|"admin";
+ after_role?:"member"|"admin";
   draft_code?:string;
   before_description?:string|null;
   after_description?:string|null;
@@ -61,12 +63,17 @@ export function parseAdminPlatformAuditPage(payload:unknown,offset:number,limit:
   const governedOrganization=Boolean(actor_user_id&&organization_id&&target_id===organization_id&&
     target_type==="organization"&&result==="allow"&&authority_source==="platform_superadmin");
   const isOwnershipTransfer=action_key==="admin.transfer_company_owner";
+  const {before_role,after_role}=row;
+  const governedAdministratorChange=action_key==="admin.set_membership_role"&&target_type==="membership"&&result==="success"&&
+   authority_source==="platform_superadmin"&&Boolean(organization_id&&actor_user_id&&target_id&&target_id!==actor_user_id)&&
+   (before_role==="member"&&after_role==="admin"||before_role==="admin"&&after_role==="member");
   const isOrganizationWrite=action_key==="admin.rename_organization"||action_key==="admin.create_organization"||isOwnershipTransfer;
   const isPlanDraftWrite=planDraftActions.has(action_key);
   const isRetentionDraftWrite=retentionDraftActions.has(action_key);
   const governedDraft=Boolean((isPlanDraftWrite||isRetentionDraftWrite)&&actor_user_id&&organization_id===null&&target_id&&
    target_type==="platform"&&result==="allow"&&authority_source==="platform_superadmin");
-  const reason=((isOrganizationWrite&&governedOrganization)||governedDraft)&&typeof row.reason==="string"?row.reason:"";
+  const reason=((isOrganizationWrite&&governedOrganization)||governedDraft||governedAdministratorChange)&&typeof row.reason==="string"&&
+   (!governedAdministratorChange||!/[\u0000-\u001f\u007f]/u.test(row.reason))?row.reason:"";
   const projection={id,actor_user_id,organization_id,action_key,target_type,target_id,result,occurred_at,authority_source,
     ...(Array.from(reason).length<=500&&Array.from(reason.trim()).length>=12?{reason}:{})};
   if(isPlanDraftWrite){
@@ -91,6 +98,8 @@ export function parseAdminPlatformAuditPage(payload:unknown,offset:number,limit:
     if(!retentionBasis(before_basis)||!retentionMonths(before_months)||before_status!=="draft")return null;
     rows.push({...projection,retention_category,before_basis,after_basis,before_months,after_months,before_status,after_status});
    }
+  }else if(governedAdministratorChange&&"reason" in projection){
+   rows.push({...projection,before_role,after_role});
   }else if(isOwnershipTransfer){
    const {before_owner,after_owner}=row;
    if(!governedOrganization||typeof before_owner!=="string"||!uuidPattern.test(before_owner)||

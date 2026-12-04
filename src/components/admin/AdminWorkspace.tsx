@@ -427,6 +427,8 @@ export function AdminWorkspace({context,section,model,organizationLookup,organiz
     ['before_name',auditCopy.beforeName],['after_name',auditCopy.afterName],
   ]:[]),...(context.scope==="platform"&&detail.action_key==="admin.transfer_company_owner"?[
     ['before_owner',auditCopy.beforeOwner],['after_owner',auditCopy.afterOwner],
+  ]:[]),...(context.scope==="platform"&&detail.before_role&&detail.after_role?[
+    ['before_role',auditCopy.beforeRole],['after_role',auditCopy.afterRole],
   ]:[]),...(context.scope==="platform"&&typeof detail.draft_code==="string"?[
     ['draft_code',auditCopy.draftCode],
     ...(detail.before_status?[['before_name',auditCopy.beforeName],['before_description',auditCopy.beforeDescription],['before_status',auditCopy.beforeStatus]]:[]),
