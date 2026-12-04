@@ -20,7 +20,7 @@ const labels={
   governanceExtendLinked:"Prolonger aussi la délégation Gouvernance",
   governanceExtendBounds:"Le serveur vérifie les droits de délégation et la durée de lecture du projet pour la nouvelle échéance.",
   source:"Source",assignmentRegister:"Registre des affectations projet",declared:"Actions du profil sur ce projet",read:"Lecture",profileCapabilities:"Lecture Projets et Finance",suspendedAt:"Suspension",revokedAt:"Révocation",
-  loading:"Lecture des affectations…",unavailable:"Registre des affectations indisponible.",catalogUnavailable:"Catalogue des profils indisponible",commandsUnavailable:"Réessayez avant de modifier une affectation.",
+  loading:"Lecture des affectations…",readAgain:"Relire les affectations",unavailable:"Registre des affectations indisponible.",catalogUnavailable:"Catalogue des profils indisponible",commandsUnavailable:"Réessayez avant de modifier une affectation.",
   project:"Projet",select:"Sélectionner un projet",starts:"Début facultatif",ends:"Échéance",unlimited:"Sans échéance",
   duration:"Durée",selectDuration:"Choisir une durée",temporary:"Temporaire",permanent:"Permanente",recordedEnd:"Échéance sélectionnée",
   empty:"Aucun profil projet enregistré.",confirmed:"Affectation relue et confirmée par le serveur.",error:"La confirmation serveur n’a pas abouti. Relisez la fiche avant de réessayer.",
@@ -36,7 +36,7 @@ const labels={
   governanceExtendLinked:"Also extend the governance delegation",
   governanceExtendBounds:"The server checks delegation authority and project read access for the new expiry.",
   source:"Source",assignmentRegister:"Project assignment register",declared:"Profile actions for this project",read:"Read",profileCapabilities:"Projects and Finance read access",suspendedAt:"Suspension",revokedAt:"Revocation",
-  loading:"Loading assignments…",unavailable:"The assignment register is unavailable.",catalogUnavailable:"Profile catalogue unavailable",commandsUnavailable:"Retry before changing an assignment.",
+  loading:"Loading assignments…",readAgain:"Reload assignments",unavailable:"The assignment register is unavailable.",catalogUnavailable:"Profile catalogue unavailable",commandsUnavailable:"Retry before changing an assignment.",
   project:"Project",select:"Select a project",starts:"Optional start",ends:"Expiry",unlimited:"No expiry",
   duration:"Duration",selectDuration:"Choose a duration",temporary:"Temporary",permanent:"Permanent",recordedEnd:"Selected expiry",
   empty:"No project profile recorded.",confirmed:"The server confirmed the assignment on readback.",error:"Server confirmation failed. Check the user record before retrying.",
@@ -66,6 +66,7 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
  const [extendLinked,setExtendLinked]=useState(false);
  const [governanceRead,setGovernanceRead]=useState<{key:string;offer:AdminProjectDelegationOffer|null}|null>(null);
  const [readFailed,setReadFailed]=useState(false);
+ const [readRevision,setReadRevision]=useState(0);
  const [role,setRole]=useState<AdminProjectRole|"">("");
  const [project,setProject]=useState("");
  const [starts,setStarts]=useState("");
@@ -114,7 +115,7 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
   }
   void load();
   return ()=>controller.abort();
- },[tenantId,userId,primaryRole]);
+ },[tenantId,userId,primaryRole,readRevision]);
 
  const governanceAction=role==="project_director"?"APPROVE":"WRITE";
  const governanceKey=dialog?.action==="create"&&role!==""&&governanceProfiles.includes(role)
@@ -139,9 +140,21 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
   return ()=>controller.abort();
  },[governanceKey,tenantId,userId,project,governanceAction]);
 
+ function reloadAssignments(){
+  setDialog(null);
+  setRows(null);
+  setProfiles(null);
+  setGovernanceProfiles([]);
+  setUnifiedRead(false);
+  setReadFailed(false);
+  setError(false);
+  setReadRevision(revision=>revision+1);
+ }
+
  if(readFailed)return <section aria-label={copy.title} className="space-y-2 text-sm">
   <h3 className="font-semibold">{copy.title}</h3>
   <P6CoverageNotice title={copy.unavailable} tone="warning">{copy.scope}</P6CoverageNotice>
+  <P6Button type="button" onClick={reloadAssignments}>{copy.readAgain}</P6Button>
  </section>;
  if(!rows)return <p role="status" className="text-sm">{copy.loading}</p>;
  const availableProfiles=profiles??[];
@@ -223,7 +236,8 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
     <P6Button type="button" disabled={error} onClick={()=>open({action:"revoke",row})}>{copy.revoke}</P6Button>
    </div>}
   </li>)}</ul>}
-  {error&&<P6CoverageNotice title={copy.error} tone="warning">{copy.scope}</P6CoverageNotice>}
+  {error&&<><P6CoverageNotice title={copy.error} tone="warning">{copy.scope}</P6CoverageNotice>
+   <P6Button type="button" disabled={pending} onClick={reloadAssignments}>{copy.readAgain}</P6Button></>}
   {eligible.length>0&&availableProfiles.length>0&&<P6Button type="button" disabled={error} onClick={()=>open({action:"create"},Date.now())}>{copy.assign}</P6Button>}
   {dialog&&<P6Modal title={dialog.action==="create"?copy.assign:copy[dialog.action]} open loading={pending} destructive={dialog.action==="revoke"||dialog.action==="suspend"}
     onClose={()=>{if(!pending)setDialog(null);}} onConfirm={valid?submit:undefined}>
