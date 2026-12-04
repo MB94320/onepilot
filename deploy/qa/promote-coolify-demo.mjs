@@ -63,6 +63,27 @@ async function verifyPreparedRef() {
   assert.equal(ref.object.sha, commit, 'The prepared release branch does not match the CI-qualified commit');
 }
 
+async function verifyQueueIsIdle() {
+  const pageSize = 100;
+  const seen = new Set();
+  let total;
+  for (let skip = 0; total === undefined || skip < total; skip += pageSize) {
+    const page = await api('GET', `/deployments/applications/${uuid}?skip=${skip}&take=${pageSize}`);
+    assert.ok(Number.isSafeInteger(page?.count) && page.count >= 0, 'Coolify did not return a valid deployment count');
+    total ??= page.count;
+    assert.equal(page.count, total, 'The Coolify deployment queue changed during verification');
+    assert.ok(Array.isArray(page.deployments) && page.deployments.length === Math.min(pageSize, total - skip),
+      'Coolify did not return a complete deployment page');
+    for (const row of page.deployments) {
+      assert.match(row?.deployment_uuid ?? '', /^[a-z0-9-]{16,50}$/, 'Coolify did not identify a deployment');
+      assert.ok(!seen.has(row.deployment_uuid), 'The Coolify deployment queue changed during verification');
+      seen.add(row.deployment_uuid);
+      assert.ok(['finished', 'failed', 'cancelled-by-user', 'skipped'].includes(row.status),
+        'DEMO has an active deployment or an unrecognized deployment status');
+    }
+  }
+}
+
 async function verifyPublicRelease(expectedCommit) {
   const redirect = await fetch('http://demo.p6one.com/login', { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
   assert.ok([301, 308].includes(redirect.status), 'The public ingress must redirect HTTP to HTTPS');
@@ -70,6 +91,10 @@ async function verifyPublicRelease(expectedCommit) {
   const request = path => fetch('https://demo.p6one.com' + path, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
   const login = await request('/login');
   assert.equal(login.status, 200);
+  if (requiresUpstreamPortProof) {
+    assert.equal(login.headers.get('x-p6one-demo-upstream-port'), '3000',
+      'The HTTPS ingress must attest that its DEMO upstream uses port 3000');
+  }
   const servedCommit = login.headers.get('x-p6one-release');
   assert.match(servedCommit ?? '', shaPattern, 'The public release header does not identify a commit');
   if (expectedCommit) assert.equal(servedCommit, expectedCommit, 'The public origin is serving a different commit');
@@ -95,8 +120,10 @@ assert.equal(app.docker_compose_location, '/compose.coolify.yaml');
 const domains = typeof app.docker_compose_domains === 'string'
   ? JSON.parse(app.docker_compose_domains) : app.docker_compose_domains;
 assert.deepEqual(Object.keys(domains ?? {}), ['app'], 'Unexpected exposed Coolify services');
-assert.ok(domains.app.domain === 'https://demo.p6one.com:3000' || domains.app.domain === 'https://demo.p6one.com:3000/',
-  'The configured Coolify domain must route only to DEMO');
+const configuredDomain = domains.app?.domain;
+const hasExplicitUpstreamPort = ['https://demo.p6one.com:3000', 'https://demo.p6one.com:3000/'].includes(configuredDomain);
+const requiresUpstreamPortProof = ['https://demo.p6one.com', 'https://demo.p6one.com/'].includes(configuredDomain);
+assert.ok(hasExplicitUpstreamPort || requiresUpstreamPortProof, 'The configured Coolify domain must route only to DEMO');
 assert.equal(app.settings?.is_auto_deploy_enabled, false, 'Disable the early push trigger before enabling delivery after CI');
 if (checkOnly) {
   assert.match(app.git_commit_sha ?? '', shaPattern, 'A pinned initial rollback commit is required');
@@ -124,12 +151,7 @@ assert.ok(Array.isArray(rollback.images) && rollback.images.some(image => image.
   'The previously served commit must have a local Coolify rollback image');
 console.log(`DEMO_PREVIOUS_COMMIT=${previousCommit}`);
 
-assert.match(String(app.id ?? ''), /^[0-9]+$/, 'The DEMO application ID is required to inspect its queue');
-const active = await api('GET', '/deployments');
-assert.ok(active && typeof active === 'object' && Object.values(active).every(row => row?.application_id != null),
-  'Coolify did not return recognizable deployment queue entries');
-assert.ok(!Object.values(active).some(row => String(row.application_id) === String(app.id)),
-  'DEMO already has a queued or running deployment');
+await verifyQueueIsIdle();
 await verifyPreparedRef();
 const queued = await api('POST', '/deploy', { uuid });
 assert.equal(queued.deployments?.length, 1);

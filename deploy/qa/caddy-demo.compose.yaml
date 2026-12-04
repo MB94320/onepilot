@@ -51,7 +51,9 @@ services:
             }
           }
           header >X-Robots-Tag "noindex, nofollow"
-          reverse_proxy app:3000
+          reverse_proxy app:3000 {
+            header_down X-P6one-Demo-Upstream-Port {http.reverse_proxy.upstream.port}
+          }
         }
         CADDYFILE
     logging:
