@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
  [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$Build,
- [Parameter(Mandatory=$true)][ValidateSet('projects-only','none')][string]$Mode
+ [Parameter(Mandatory=$true)][ValidateSet('projects-only','quality-bundle','none')][string]$Mode
 )
 $ErrorActionPreference='Stop'
 $ref='rstazhtzkfftspusooqc'
