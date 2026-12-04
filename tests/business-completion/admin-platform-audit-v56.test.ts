@@ -18,6 +18,24 @@ const event={
  occurred_at:"2026-10-25T10:27:00Z",authority_source:"tenant_admin",
 };
 
+test("the ownership event exposes only exact identities, transitions and reason in the platform drawer",async()=>{
+ const transfer={...event,id:"30000000-0000-4000-8000-000000000001",target_id:organizationId,
+  action_key:"admin.transfer_company_owner",target_type:"organization",result:"allow",authority_source:"platform_superadmin",
+  reason:"Transfer a synthetic company",before_owner:"20000000-0000-4000-8000-000000000001",
+  after_owner:"20000000-0000-4000-8000-000000000002"};
+ const page={scope:"platform",total:1,limit:50,offset:0,rows:[{...transfer,metadata:{session_id:"private"}}]};
+ assert.deepEqual(parseAdminPlatformAuditPage(page,0,50),{rows:[transfer],total:1});
+ const model=await readAdminModel(fixture(page).db,platform,"audit",0);
+ assert.equal(model.rows[0]?.before_owner,transfer.before_owner);
+ assert.equal(model.rows[0]?.after_owner,transfer.after_owner);
+ assert.equal(model.rows[0]?.reason,transfer.reason);
+ assert.equal(adminAuditDisplay("action_key",transfer.action_key,"FR"),"Transfert de propriété de l’entreprise");
+ assert.equal(adminAuditDisplay("action_key",transfer.action_key,"EN"),"Organization ownership transferred");
+ for(const change of [{reason:"short"},{before_owner:null},{after_owner:transfer.before_owner},{after_owner:actorId},
+  {target_id:transfer.before_owner},{authority_source:"tenant_owner"},{result:"deny"}])
+  assert.equal(parseAdminPlatformAuditPage({...page,rows:[{...transfer,...change}]},0,50),null);
+});
+
 test("the Audit registry projects only governed plan-draft values and localizes the event and status",async()=>{
  const draft={...event,id:"30000000-0000-4000-8000-000000000001",organization_id:null,target_id:organizationId,
   action_key:"admin.update_plan_draft",target_type:"platform",result:"allow",authority_source:"platform_superadmin",

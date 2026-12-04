@@ -6,6 +6,7 @@ import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import {P6Button,P6SectionCard} from "@/components/p6/P6Primitives";
 import {P6ReasonField} from "@/components/p6/P6ReasonField";
 import {AdminOrganizationClassification} from "@/components/admin/AdminOrganizationClassification";
+import {AdminOrganizationOwner} from "@/components/admin/AdminOrganizationOwner";
 import {parsePlatformOrganizationDesignation,projectPlatformOrganizationDesignation} from "@/lib/admin/adminPlatformOrganizationDesignation";
 
 const endpoint="/api/platform/admin/organizations/designation";
@@ -99,7 +100,9 @@ export function AdminOrganizationDesignation({organization,language}:{organizati
   </form>}
   {issue&&<P6Button className="mt-2" disabled={busy} onClick={reload}>{labels.reload}</P6Button>}
  </P6SectionCard>
-  {loaded?.id===organization&&<div className="mt-4"><AdminOrganizationClassification key={organization}
-   organization={organization} language={language}/></div>}
+  {loaded?.id===organization&&<div className="mt-4 space-y-4">
+   <AdminOrganizationClassification key={organization} organization={organization} language={language}/>
+   <AdminOrganizationOwner key={organization} organization={organization} language={language}/>
+  </div>}
  </div>;
 }

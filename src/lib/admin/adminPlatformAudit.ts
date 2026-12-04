@@ -17,6 +17,8 @@ export type AdminPlatformAuditRow = {
  reason?:string;
  before_name?:string;
  after_name?:string;
+ before_owner?:string;
+ after_owner?:string;
   draft_code?:string;
   before_description?:string|null;
   after_description?:string|null;
@@ -58,7 +60,8 @@ export function parseAdminPlatformAuditPage(payload:unknown,offset:number,limit:
   const authority_source=["platform_superadmin","tenant_owner","tenant_admin"].includes(row.authority_source??"")?row.authority_source:null;
   const governedOrganization=Boolean(actor_user_id&&organization_id&&target_id===organization_id&&
     target_type==="organization"&&result==="allow"&&authority_source==="platform_superadmin");
-  const isOrganizationWrite=action_key==="admin.rename_organization"||action_key==="admin.create_organization";
+  const isOwnershipTransfer=action_key==="admin.transfer_company_owner";
+  const isOrganizationWrite=action_key==="admin.rename_organization"||action_key==="admin.create_organization"||isOwnershipTransfer;
   const isPlanDraftWrite=planDraftActions.has(action_key);
   const isRetentionDraftWrite=retentionDraftActions.has(action_key);
   const governedDraft=Boolean((isPlanDraftWrite||isRetentionDraftWrite)&&actor_user_id&&organization_id===null&&target_id&&
@@ -88,6 +91,12 @@ export function parseAdminPlatformAuditPage(payload:unknown,offset:number,limit:
     if(!retentionBasis(before_basis)||!retentionMonths(before_months)||before_status!=="draft")return null;
     rows.push({...projection,retention_category,before_basis,after_basis,before_months,after_months,before_status,after_status});
    }
+  }else if(isOwnershipTransfer){
+   const {before_owner,after_owner}=row;
+   if(!governedOrganization||typeof before_owner!=="string"||!uuidPattern.test(before_owner)||
+      typeof after_owner!=="string"||!uuidPattern.test(after_owner)||before_owner===after_owner||
+      before_owner===actor_user_id||after_owner===actor_user_id||!("reason" in projection))return null;
+   rows.push({...projection,before_owner,after_owner});
   }else if(action_key==="admin.rename_organization"){
    const {before_name,after_name}=row;
    if(!governedOrganization||typeof before_name!=="string"||

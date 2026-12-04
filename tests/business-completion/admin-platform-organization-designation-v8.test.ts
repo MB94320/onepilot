@@ -129,6 +129,7 @@ test("reloading a conflicting designation preserves the proposed name and reason
   "@/components/p6/P6Primitives":{P6Button:"button",P6SectionCard:"section"},
   "@/components/p6/P6ReasonField":{P6ReasonField:"textarea"},
   "@/components/admin/AdminOrganizationClassification":{AdminOrganizationClassification:"classification"},
+  "@/components/admin/AdminOrganizationOwner":{AdminOrganizationOwner:"ownership"},
   "@/lib/admin/adminPlatformOrganizationDesignation":designation,
  };
  const fetchFixture=async(_url:string,request?:RequestInit)=>{

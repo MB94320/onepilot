@@ -425,6 +425,8 @@ export function AdminWorkspace({context,section,model,organizationLookup,organiz
   </P6Drawer>}
   {!isOrganizations&&detail && <P6Drawer title={isSubscription?copy.details:isUsers?userCopy.details:isInvitation?invitationCopy.details:isAudit?auditCopy.details:isSessions?sessionCopy.details:isPrivacy?privacyCopy.details:isSeatRegister?seatCopy.details:"Détail"} onClose={()=>setDetail(null)}><p className="mb-4 text-sm font-bold">{contextLabel}</p>{invitationExplanation&&<div className="mb-4"><P6CoverageNotice title={invitationExplanation.title} tone={invitationExplanation.tone}>{invitationExplanation.description}</P6CoverageNotice></div>}<dl className="space-y-3">{(isAudit?[...entries,['id',auditCopy.eventId],['target_id',auditCopy.targetId],...(context.scope==="platform"&&detail.action_key==="admin.rename_organization"?[
     ['before_name',auditCopy.beforeName],['after_name',auditCopy.afterName],
+  ]:[]),...(context.scope==="platform"&&detail.action_key==="admin.transfer_company_owner"?[
+    ['before_owner',auditCopy.beforeOwner],['after_owner',auditCopy.afterOwner],
   ]:[]),...(context.scope==="platform"&&typeof detail.draft_code==="string"?[
     ['draft_code',auditCopy.draftCode],
     ...(detail.before_status?[['before_name',auditCopy.beforeName],['before_description',auditCopy.beforeDescription],['before_status',auditCopy.beforeStatus]]:[]),
