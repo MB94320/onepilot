@@ -11,6 +11,17 @@ function date(value: unknown): number|null {
  const time=Date.parse(value+'T00:00:00Z');
  return Number.isFinite(time)&&new Date(time).toISOString().slice(0,10)===value?time:null;
 }
+
+const terminalPlanningStatus=new Set(['done','completed','closed','cancelled','archived']);
+export function planningOverdueTaskCount(tasks:readonly PlanningTask[],asOf:string):number {
+ const cutOff=date(asOf);
+ if(cutOff===null)throw new RangeError('A valid planning review date is required.');
+ return tasks.filter(task=>{
+  if(task.archived_at||terminalPlanningStatus.has(String(task.status).toLowerCase()))return false;
+  const due=date(task.due_date);
+  return due!==null&&due<cutOff;
+ }).length;
+}
 export function canonicalDuration(task: PlanningTask): number|null {
  const start=date(task.start_date),end=date(task.due_date);
  if(['milestone','jalon'].includes(String(task.task_kind??task.task_type).toLowerCase()))return start!==null||end!==null?0:null;

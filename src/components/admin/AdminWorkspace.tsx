@@ -63,7 +63,7 @@ const invitationStatusTones={pending:'warning',sent:'info',accepted:'success',ex
 const invitationDeliveryTones={READY_TO_SEND:'warning',SENT:'success',CANCELLED:'danger',UNAVAILABLE:'neutral'} as const;
 const moduleKeys=(value:unknown):string[]=>Array.isArray(value)?value.filter((key):key is string=>typeof key==='string'):String(value??'').split(/,\s*/).filter(Boolean);
 
-export function AdminWorkspace({context,section,model,organizationLookup}: {context:AdminContext;section:AdminSection;model:ReadModel;organizationLookup?:PlatformOrganizationLookup}) {
+export function AdminWorkspace({context,section,model,organizationLookup,organizationDetail}: {context:AdminContext;section:AdminSection;model:ReadModel;organizationLookup?:PlatformOrganizationLookup;organizationDetail?:{row:AdminRow|null;unavailable:boolean}}) {
  const [localDetail,setLocalDetail]=useState<AdminRow|null>(null);
  const [,updateWorkspace]=useWorkspaceQuery(adminSubscriptionWorkspaceDefaults);
  const [,updateUsersWorkspace]=useWorkspaceQuery(adminUsersWorkspaceDefaults);
@@ -117,7 +117,8 @@ export function AdminWorkspace({context,section,model,organizationLookup}: {cont
  const selectedPrivacy=isPrivacy&&!model.unavailable?adminPrivacySelection(model.rows,privacyValues,context.activeTenantId):null;
  const privacyPaginationSearch=adminPrivacyPaginationSearch(search);
  const organizationValues=isOrganizations?search.getAll('admin_organization'):[];
- const selectedOrganization=isOrganizations&&!model.unavailable?adminOrganizationSelection(model.rows,organizationValues):null;
+ const exactOrganization=organizationDetail?.row?adminOrganizationSelection([organizationDetail.row],organizationValues):null;
+ const selectedOrganization=isOrganizations&&!model.unavailable?adminOrganizationSelection(model.rows,organizationValues)??exactOrganization:null;
  const securityValues=isSecurity?search.getAll('admin_security_user'):[];
  const selectedSecurity=isSecurity&&!model.unavailable?adminSecuritySelection(model.rows,securityValues,context.activeTenantId):null;
  const identityValues=isIdentity?search.getAll('admin_identity'):[];
@@ -316,7 +317,7 @@ export function AdminWorkspace({context,section,model,organizationLookup}: {cont
    {isPrivacy&&privacyValues.length>0&&!selectedPrivacy&&<P6CoverageNotice title={privacyCopy.unavailable} tone="warning"
      action={<P6Button onClick={()=>setDetail(null)}>{privacyCopy.back}</P6Button>}>{privacyCopy.unavailableDetail}</P6CoverageNotice>}
    {isOrganizations&&organizationValues.length>0&&!selectedOrganization&&<P6CoverageNotice title={organizationCopy.unavailable} tone="warning"
-     action={<P6Button onClick={()=>setDetail(null)}>{organizationCopy.back}</P6Button>}>{organizationCopy.unavailableDetail}</P6CoverageNotice>}
+     action={<P6Button onClick={()=>setDetail(null)}>{organizationCopy.back}</P6Button>}>{organizationDetail?.unavailable?organizationCopy.detailSourceUnavailable:organizationCopy.unavailableDetail}</P6CoverageNotice>}
    {isSecurity&&securityValues.length>0&&!selectedSecurity&&<P6CoverageNotice title={securityCopy.unavailable} tone="warning"
      action={<P6Button onClick={()=>setDetail(null)}>{securityCopy.back}</P6Button>}>{securityCopy.unavailableDetail}</P6CoverageNotice>}
    {isIdentity&&identityValues.length>0&&!selectedIdentity&&<P6CoverageNotice title={identityCopy.unavailable} tone="warning"

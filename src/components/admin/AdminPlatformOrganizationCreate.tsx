@@ -86,7 +86,7 @@ export function AdminPlatformOrganizationCreate({verified}:{verified:boolean}) {
    {!verified ? <P6CoverageNotice title={labels.mfa} tone="warning">{labels.description}</P6CoverageNotice> : created ?
     <div role="status" className="space-y-2">
      <p className="font-semibold">{created.name}</p><p>{labels.created}</p>
-     <Link href={`${registry}?org_field=reference&org_query=${created.id}`} className={goldenSecondaryButtonClassName}>{labels.open}</Link>
+     <Link href={`${registry}?org_field=reference&org_query=${created.id}&admin_organization=${created.id}`} className={goldenSecondaryButtonClassName}>{labels.open}</Link>
     </div> :
     <form onSubmit={submit} className="max-w-3xl space-y-3">
      <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">

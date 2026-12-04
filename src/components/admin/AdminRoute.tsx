@@ -8,7 +8,7 @@ import { AdminAccessDenied } from "./AdminAccessDenied";
 import { AdminPlatformRuntimeSettings } from "./AdminPlatformRuntimeSettings";
 import { readAdminPlatformRuntimeConfiguration } from "@/lib/server/admin/platformRuntimeConfiguration";
 
-export async function AdminRoute({scope,reference,section="overview",page=0,organizationLookup}: {scope:AdminScope;reference?:string;section?:string;page?:number;organizationLookup?:PlatformOrganizationLookup}) {
+export async function AdminRoute({scope,reference,section="overview",page=0,organizationLookup,organizationReference}: {scope:AdminScope;reference?:string;section?:string;page?:number;organizationLookup?:PlatformOrganizationLookup;organizationReference?:string}) {
  let context:AdminContext|null=null;
  let authorizedSection:AdminSection|null=null;
  let denial:ReturnType<typeof adminDenial>=null;
@@ -29,8 +29,16 @@ export async function AdminRoute({scope,reference,section="overview",page=0,orga
   readAdminSection(context,authorizedSection,Number.isSafeInteger(page) && page>=0 ? page : 0,organizationLookup),
   isPlatformSettings?readAdminPlatformRuntimeConfiguration(context):null,
  ]);
+ // Deep links can outlive a page or a filter. Use the same guarded administrative registry for the exact reference.
+ const detail=context.scope==="platform"&&authorizedSection==="organizations"&&organizationReference&&
+  organizationLookup?.state!=="invalid"&&!model.unavailable&&!model.rows.some(row=>row.id===organizationReference)
+  ?await readAdminSection(context,"organizations",0,{state:"search",field:"reference",value:organizationReference}):null;
+ const organizationDetail=detail?{
+  row:detail.rows.find(row=>row.id===organizationReference)??null,
+  unavailable:detail.unavailable!==null,
+ }:undefined;
  // A context switch must also discard any open drawer/local selection from the previous tenant.
- const workspace=<AdminWorkspace key={`${context.scope}:${context.activeTenantId ?? "platform"}`} context={context} section={authorizedSection} model={model} organizationLookup={organizationLookup}/>;
+ const workspace=<AdminWorkspace key={`${context.scope}:${context.activeTenantId ?? "platform"}`} context={context} section={authorizedSection} model={model} organizationLookup={organizationLookup} organizationDetail={organizationDetail}/>;
  if(isPlatformSettings)return <div className="space-y-4">
   {workspace}<AdminPlatformRuntimeSettings configuration={configuration}/>
  </div>;

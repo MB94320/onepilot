@@ -19,7 +19,7 @@ const fr = {
   company: 'Entreprise', unknown: 'Non renseigné', unknownType: 'Type inconnu',
   details: 'Fiche de l’organisation', back: 'Revenir au registre',
   empty: 'Aucune organisation dans ce lot',
-  unavailable: 'Organisation indisponible', unavailableDetail: 'Cette organisation ne figure pas dans le lot autorisé actuellement chargé.',
+  unavailable: 'Organisation indisponible', unavailableDetail: 'Aucune organisation accessible ne correspond à cette référence.', detailSourceUnavailable: 'La lecture de cette fiche n’a pas pu être confirmée. Actualisez la page pour réessayer.',
   sourceUnavailable: 'Registre des organisations indisponible', sourceDetail: 'La lecture des organisations n’a pas pu être confirmée. Actualisez la page pour réessayer.',
   help: {
     why: 'Consulter les organisations de la plateforme.',
@@ -35,7 +35,7 @@ const en: typeof fr = {
   company: 'Company', unknown: 'Not provided', unknownType: 'Unknown type',
   details: 'Organization details', back: 'Back to the register',
   empty: 'No organizations on this page',
-  unavailable: 'Organization unavailable', unavailableDetail: 'This organization is absent from the authorized page currently loaded.',
+  unavailable: 'Organization unavailable', unavailableDetail: 'No accessible organization matches this reference.', detailSourceUnavailable: 'The organization details could not be loaded. Refresh the page to try again.',
   sourceUnavailable: 'Organization register unavailable', sourceDetail: 'The organizations could not be loaded. Refresh the page to try again.',
   help: {
     why: 'Review the organizations on the platform.',

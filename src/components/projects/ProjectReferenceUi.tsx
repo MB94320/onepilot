@@ -35,6 +35,7 @@ import { P6SectionCard as HrSectionCard, P6SemanticBadge } from "@/components/p6
 import type { GoldenColumn } from "@/components/golden/GoldenTable";
 import { P6DataTable } from "@/components/p6/P6DataTable";
 import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
+import { planningOverdueTaskCount, type PlanningTask } from "@/lib/business/projectPlanning";
 
 type DynamicValue = ReturnType<typeof JSON.parse>;
 type AnyRow = Record<string, DynamicValue>;
@@ -129,6 +130,18 @@ function AlertColumn({
       </GoldenBlock>
     </div>
   );
+}
+
+export function ProjectPlanningAlerts({tasks,asOf}:{tasks:readonly PlanningTask[];asOf:string}) {
+  const english=useP6SelectorLanguage()==="EN";
+  return <ProjectAlertsPanel title={english?"Planning alerts":"Alertes de planification"}
+    description={english?"Due dates of tasks in the authorized planning scope.":"Échéances des tâches du périmètre de planification autorisé."}
+    items={[{
+      label:english?"Overdue tasks":"Tâches en retard",
+      count:planningOverdueTaskCount(tasks,asOf),
+      impact:english?"Delays may affect the schedule, workload and commitments.":"Les retards peuvent affecter le planning, la charge et les engagements.",
+      action:english?"Review the critical path and the remaining work.":"Revoir le chemin critique et le reste à faire.",
+    }]}/>;
 }
 
 export function ProjectAlertsPanel({

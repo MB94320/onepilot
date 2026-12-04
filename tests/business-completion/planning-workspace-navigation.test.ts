@@ -28,11 +28,14 @@ test('one canonical planning selector follows the KPI and scope in the shared Go
  assert.match(source,/<P6WorkflowSelector label=\{english\?"Planning view":"Vue Projet"\} items=\{tabs\}/);
  assert.doesNotMatch(source,/P6ViewSwitcher|Représentation du planning|Alertes du planning/);
  const shell=readFileSync(new URL('../../src/components/p6/P6Primitives.tsx',import.meta.url),'utf8');
- assert.match(source,/<P6PageShell[\s\S]*?composition=\{\{[\s\S]*?kpis:[\s\S]*?scope: <Filters[\s\S]*?selector: <>[\s\S]*?label=\{english\?"Planning view":"Vue Projet"\}/);
+ assert.match(source,/<P6PageShell[\s\S]*?composition=\{\{[\s\S]*?kpis:[\s\S]*?scope: qualityActionsWithoutVisibleRows \? undefined : <Filters[\s\S]*?selector: <>[\s\S]*?label=\{english\?"Planning view":"Vue Projet"\}/);
  assert.match(shell,/const pageSlots = \["navigation", "header", "form", "kpis", "scope", "selector"\]/);
  assert.match(shell,/pageSlots\.map\(slot=>composition\[slot\]&&<div key=\{slot\} data-p6-page-slot=\{slot\}/);
  assert.match(source,/planningWorkspaceQuery\(current,change\)/);
  assert.match(source,/new URLSearchParams\(window.location.search\)/);
  assert.match(source,/window.history.replaceState\(null/);
- for(const label of ['Projet','Statut','Client','Responsable','Présence de risque'])assert.ok(source.includes(`aria-label="${label}"`));
+ for(const [en,fr] of [['Project','Projet'],['Status','Statut'],['Owner','Responsable']]){
+  assert.ok(source.includes(`aria-label={actionEnglish?"${en}":"${fr}"}`));
+ }
+ for(const label of ['Client','Présence de risque'])assert.ok(source.includes(`aria-label="${label}"`));
 });

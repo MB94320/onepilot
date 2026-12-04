@@ -102,18 +102,18 @@ test('Timeline keeps a readable parent card for a milestone matched independentl
  assert.match(page,/enriched\.projects\.filter\(row=>timelineProjectMatches\(row,filters,projectClientFilterKey\(row\),visibleProjectIds\)\)/);
 });
 
-test('one project Planning grant selects WBS, Gantt and critical path on the same scoped route',()=>{
+test('one project Planning grant selects all four views on the same scoped route',()=>{
  const projectId='50000000-0000-4000-8000-000000000067';
  const legacyQuery=new URLSearchParams({access:'wbs',projectId});
  assert.deepEqual(delegatedPlanningRequest(Object.fromEntries(legacyQuery)),{kind:'delegated',projectId,view:'wbs'});
- for(const view of ['wbs','gantt','critical'] as const){
+ for(const view of ['wbs','gantt','critical','alerts'] as const){
   const query=new URLSearchParams(planningWorkspaceQuery(legacyQuery,{view}));
   assert.deepEqual(delegatedPlanningRequest(Object.fromEntries(query)),{kind:'delegated',projectId,view});
   assert.deepEqual(delegatedPlanningRequest({view,projectId}),{kind:'standard'});
  }
  for(const query of [{access:'wbs'},{access:'wbs',projectId:'all'},{access:['wbs','wbs'],projectId},
   {access:'wbs',projectId,view:['gantt','wbs']},{access:'wbs',projectId:[projectId,projectId],view:'gantt'},
-  {access:'wbs',projectId,view:'alerts'},{access:'wbs',projectId,view:'edit'}]){
+  {access:'wbs',projectId,view:'edit'}]){
   assert.deepEqual(delegatedPlanningRequest(query),{kind:'invalid'});
  }
  const route=readFileSync('src/app/[orgId]/(protected)/(project-planning-access)/projects/gantt/page.tsx','utf8');

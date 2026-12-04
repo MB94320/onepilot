@@ -56,7 +56,7 @@ test("scoped planning badges and history share the current exact project authori
  const path="/projects/gantt";
  const read=readScopedProjectNavigation(candidate,tenant);
  const url=(view:string)=>new URLSearchParams({access:"wbs",view,projectId:project,q:"confidential",recordId:"not-an-authority"});
- for(const view of ["wbs","gantt","critical"]){
+ for(const view of ["wbs","gantt","critical","alerts"]){
   const search=url(view);
   const selected=scopedPlanningNavigation(path,search,read);
   assert.equal(selected.kind,"scoped");
@@ -73,7 +73,7 @@ test("scoped planning badges and history share the current exact project authori
  const other=url("gantt");
  other.set("projectId","30000000-0000-4000-8000-000000000001");
  assert.equal(recentBusinessRoute(path,other,[],false,read),null);
- assert.equal(recentBusinessRoute(path,url("alerts"),["projects"],false,read),null);
+ assert.equal(recentBusinessRoute(path,url("edit"),["projects"],false,read),null);
  assert.equal(recentBusinessRoute("/projects/workflow",url("gantt"),["projects"],false,read),null);
  assert.equal(recentBusinessRoute(path,new URLSearchParams({q:"confidential"}),["projects"],false,null)?.href,path);
 });

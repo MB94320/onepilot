@@ -3,8 +3,12 @@ import {scopedWorkspaceRoutes} from '../business/scopedWorkspaceRoutes.ts';
 
 export const planningWorkspaceViews = ['wbs','gantt','critical','alerts'] as const;
 export type PlanningWorkspaceView = typeof planningWorkspaceViews[number];
-export const delegatedPlanningViews = ['wbs','gantt','critical'] as const satisfies readonly PlanningWorkspaceView[];
+export const delegatedPlanningViews = ['wbs','gantt','critical','alerts'] as const satisfies readonly PlanningWorkspaceView[];
 export type DelegatedPlanningView = typeof delegatedPlanningViews[number];
+
+export function planningWorkspaceViewLabels(english:boolean):Record<PlanningWorkspaceView,string>{
+ return {wbs:"WBS",gantt:"Gantt",critical:english?"Critical path":"Chemin critique",alerts:english?"Alerts":"Alertes"};
+}
 
 const projectIdPattern=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 

@@ -112,6 +112,7 @@ import {ProjectTimelineMilestoneDrawer} from "@/components/projects/ProjectTimel
 import ProjectWbsBoard from "@/components/projects/ProjectWbsBoard";
 import {
   ProjectAlertsPanel,
+  ProjectPlanningAlerts,
   ProjectOriginBadge,
   ProjectPriorityBadge,
   ProjectProgress,
@@ -2461,7 +2462,7 @@ function Alerts({ data, mode }: { data: ProjectData; mode: ProjectPageMode }) {
                 "Compléter les sources, justifier les écarts et faire valider le snapshot mensuel.",
             },
           ]
-        : mode === "gantt" ? baseItems.slice(0,1) : mode === "timeline"
+        : mode === "timeline"
           ? [
               {
                 label: "Échéances en retard",
@@ -3608,7 +3609,9 @@ export default function ProjectManagementPage({
           <ProjectAnalyticsPanel orgId={orgId} mode={mode} view={dedicatedView} unavailable={data.performanceUnavailable} data={analyticsData} projectActions={{canExport,onView:openRow,onEdit:canManage ? setEditing : undefined,onArchive:canArchive ? row=>archive.mutate({row,restore:false}) : undefined,onReactivate:canArchive ? row=>archive.mutate({row,restore:true}) : undefined}} />
         </>
       )}
-      {!portfolioEmpty && !qualityActionsWithoutVisibleRows && tab === "alerts" && (mode === "performance" && (data.performanceUnavailable?.tasks || data.performanceUnavailable?.actions || data.performanceUnavailable?.risks || data.performanceUnavailable?.deliverables)
+      {!portfolioEmpty && !qualityActionsWithoutVisibleRows && tab === "alerts" && (mode === "gantt"
+        ? <ProjectPlanningAlerts tasks={rows} asOf={today()}/>
+        : mode === "performance" && (data.performanceUnavailable?.tasks || data.performanceUnavailable?.actions || data.performanceUnavailable?.risks || data.performanceUnavailable?.deliverables)
         ? <P6EmptyState title={english ? "Alert sources unavailable" : "Sources des alertes indisponibles"} />
         : <Alerts data={mode === "portfolio" || mode === "performance" || mode === "actions" ? {...data, ...analyticsData} : data} mode={mode} />)}
       {mode!=="portfolio"&&searchParams.has('recordId')&&!selected&&(

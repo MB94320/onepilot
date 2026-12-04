@@ -117,7 +117,7 @@ const activeMember = {organization_id: tenant, organization: "Fixture", role: "m
 const fixtureUser = {id: target, email: "fixture-member@example.test"};
 type Modal = {title:string;confirmLabel:string;onConfirm?:()=>Promise<void>;onClose:()=>void;loading?:boolean};
 
-function mountRevocation(language: "FR" | "EN", fetchCommand: typeof fetch) {
+function mountRevocation(language: "FR" | "EN", fetchCommand: typeof fetch, userActions=false) {
  const fallback = createRequire(import.meta.url);
  const states: unknown[] = [];
  const refs: {current:unknown}[] = [];
@@ -133,10 +133,18 @@ function mountRevocation(language: "FR" | "EN", fetchCommand: typeof fetch) {
    return refs[index]??(refs[index]={current:initial});
   }},
   "next/navigation": {useRouter:()=>({refresh:()=>{refreshes++;}})},
-  "@/lib/admin/adminContext": {adminCanOfferMembershipRevocation},
+  "@/lib/admin/adminContext": {adminCanOfferMembershipRevocation,adminCanOfferMembershipRoleChange:()=>false,adminCanOfferMembershipExpiry:()=>false},
+  "@/components/p6/p6SelectorLanguage": {useP6SelectorLanguage:()=>language},
+  "@/lib/admin/adminAccessDelegation": {adminDelegationOptionsForRecipient:()=>[]},
   "@/lib/p6-ui/reason": {validAuditReason},
   "@/components/p6/P6Primitives": {
+   P6ActionMenu: ({extraItems}:{extraItems?:{label:string;onSelect:()=>void}[]})=>{
+    const action=extraItems?.find(item=>item.label==="Suspend membership");
+    open=action?.onSelect;
+    return React.createElement("button",{type:"button"},action?.label);
+   },
    P6Modal: ({children,...props}:React.PropsWithChildren<Modal>)=>{
+    if((props as Modal & {open?:boolean}).open===false)return null;
     modal=props;
     return React.createElement("section",{role:"dialog","aria-label":props.title},children);
    },
@@ -161,7 +169,7 @@ function mountRevocation(language: "FR" | "EN", fetchCommand: typeof fetch) {
   open=undefined;
   editReason=undefined;
   modal=undefined;
-  const html=renderToStaticMarkup(React.createElement(exports.AdminMembershipRevocationAction,{
+  const html=renderToStaticMarkup(React.createElement(userActions?exports.AdminUserProductActions:exports.AdminMembershipRevocationAction,{
    context,row:fixtureUser,membership:activeMember,language,...props,
   }));
   return {html,modal};
@@ -245,4 +253,31 @@ test("the direct control stays hidden for protected, foreign and revoked members
  ])assert.equal(view.render(props).html,"");
  const details=readFileSync("src/components/admin/AdminUserDetails.tsx","utf8");
  assert.match(details,/membership\.organization_id===context\.activeTenantId&&[\s\S]*?<AdminMembershipRevocationAction[^>]+membership=\{membership\}/);
+});
+
+test("suspension waits for readback after an ambiguous response and sends one command",async()=>{
+ const pending=Promise.withResolvers<Response>();
+ const calls:unknown[]=[];
+ const view=mountRevocation("EN",async(_input,init)=>{
+  calls.push(JSON.parse(String(init?.body)));
+  return pending.promise;
+ },true);
+ const props={context:{...context,membershipLifecycleActions:["suspend_membership"]},
+  row:{...fixtureUser,memberships:[activeMember]},options:{modules:[],projects:[],grants:[]}};
+ assert.match(view.render(props).html,/Suspend membership/);
+ view.open();
+ assert.equal(view.render(props).modal?.title,"Suspend membership");
+ view.reason("Suspend the synthetic membership");
+ const confirm=view.render(props).modal?.onConfirm;
+ assert.ok(confirm);
+ const results=Promise.all([confirm(),confirm()]);
+ assert.deepEqual(calls,[{action:"suspend_membership",targetId:target,tenantId:tenant,
+  reason:"Suspend the synthetic membership",payload:{}}]);
+ pending.resolve(Response.json({verified:false,error:"MUTATION_VERIFICATION_PENDING"},{status:409}));
+ await results;
+ const next=view.render(props);
+ assert.equal(next.modal?.onConfirm,undefined);
+ assert.match(next.html,/Reload the user details before trying again/);
+ next.modal?.onClose();
+ assert.equal(view.refreshes(),1);
 });

@@ -1,8 +1,25 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {planningOverdueTaskCount} from '../../src/lib/business/projectPlanning.ts';
 import {projectPlanningNetworks,readProjectPlanningCollection} from '../../src/lib/projects/projectCriticalPath.ts';
 import {projectRecordDependencies,projectRecordSelectionQuery,readPlanningWorkspace,readProjectRecordDependencyFrom,readProjectRecordSelection,resolveProjectRecordSelection} from '../../src/lib/projects/planningWorkspaceNavigation.ts';
+
+test('standard and delegated Planning share the task alerts panel and overdue computation',()=>{
+ const asOf='2026-12-03';
+ const overdue={status:'in_progress',due_date:'2026-12-01'};
+ const excluded=[
+  {status:'done'}, {status:'closed'}, {status:'completed'}, {status:'cancelled'}, {archived_at:'2026-12-02'},
+  {due_date:asOf}, {due_date:null}, {due_date:'2026-11-31'}, {due_date:'2026-12-08'},
+ ];
+ assert.equal(planningOverdueTaskCount([overdue,...excluded.map(item=>({...overdue,...item}))],asOf),1);
+ assert.throws(()=>planningOverdueTaskCount([overdue],'unknown'),RangeError);
+ const standard=readFileSync('src/components/projects/ProjectManagementPage.tsx','utf8');
+ const delegated=readFileSync('src/components/projects/DelegatedProjectWbs.tsx','utf8');
+ assert.match(standard,/<ProjectPlanningAlerts tasks=\{rows\} asOf=\{today\(\)\}/);
+ assert.match(delegated,/view==="alerts"&&<ProjectPlanningAlerts tasks=\{tasks\}/);
+ assert.doesNotMatch(delegated,/from\(.+(risks|deliverables)/);
+});
 
 const route=readFileSync('src/app/[orgId]/(protected)/(project-planning-access)/projects/gantt/page.tsx','utf8');
 const page=readFileSync('src/components/projects/ProjectManagementPage.tsx','utf8');

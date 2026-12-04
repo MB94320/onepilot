@@ -1,3 +1,5 @@
+import {createRequire} from 'node:module';
+import ts from 'typescript';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
@@ -73,4 +75,49 @@ test('the mounted register uses localized presentation and displays source error
   assert.equal(adminOrganizationValue('created_at', organization.created_at, 'EN'), '2026/11/14');
   assert.equal(adminOrganizationValue('slug', null, 'EN'), 'Not provided');
   assert.equal(adminOrganizationsCopy('EN').back, 'Back to the register');
+});
+
+test('an exact company deep link outside the current page uses the guarded register without changing its rows', async () => {
+  const {outputText}=ts.transpileModule(read('src/components/admin/AdminRoute.tsx'),{
+    compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX},
+  });
+  const context=resolveAdminContext({scope:'platform',founder:true,actorId:'synthetic-admin',tenant:null,membership:null,entitled:true,entitlements:[]});
+  const other={...organization,id:'b1111111-1111-4111-8111-111111111111'};
+  const calls:unknown[][]=[];
+  let list={rows:[other],unavailable:null as string|null};
+  let detail={rows:[organization],unavailable:null as string|null};
+  const page={} as {AdminRoute(props:{scope:'platform';section:'organizations';page:number;organizationReference:string}):Promise<{
+   props:{model:typeof list;organizationDetail?:{row:typeof organization|null;unavailable:boolean}};
+  }>};
+  const imports:Record<string,unknown>={
+   'next/navigation':{},
+   '@/lib/server/admin/context':{getAdminContext:async()=>context},
+   '@/lib/server/admin/readModel':{
+    readAdminSection:async(...args:unknown[])=>{
+     calls.push(args);
+     return args.length===4&&(args[3] as {field?:string}|undefined)?.field==='reference'?detail:list;
+    },
+   },
+   '@/lib/admin/adminContext':{requireAdminSection},
+   './AdminWorkspace':{AdminWorkspace:'main'},'./AdminAccessDenied':{},'./AdminPlatformRuntimeSettings':{},
+   '@/lib/server/admin/platformRuntimeConfiguration':{},
+  };
+  const require=createRequire(import.meta.url);
+  new Function('require','exports',outputText)((path:string)=>imports[path]??require(path),page);
+  const open=()=>page.AdminRoute({scope:'platform',section:'organizations',page:3,organizationReference:organization.id});
+  const offPage=await open();
+  assert.deepEqual(offPage.props.model.rows,[other]);
+  assert.deepEqual(offPage.props.organizationDetail,{row:organization,unavailable:false});
+  assert.deepEqual(calls,[[context,'organizations',3,undefined],[context,'organizations',0,{
+   state:'search',field:'reference',value:organization.id,
+  }]]);
+
+  list={rows:[organization],unavailable:null};
+  calls.length=0;
+  assert.equal((await open()).props.organizationDetail,undefined);
+  assert.equal(calls.length,1);
+
+  list={rows:[other],unavailable:null};
+  detail={rows:[],unavailable:'not verified'};
+  assert.deepEqual((await open()).props.organizationDetail,{row:null,unavailable:true});
 });

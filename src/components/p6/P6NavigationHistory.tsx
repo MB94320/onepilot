@@ -4,6 +4,7 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/AuthContext";
 import { recentBusinessRoute } from "@/lib/business/navigation";
+import { planningWorkspaceViewLabels } from "@/lib/projects/planningWorkspaceNavigation";
 import { getShellCopy, getShellModuleLabel, getShellRecentRouteLabel, useShellLanguage } from "@/lib/p6-ui/shellCopy";
 import { useP6Tenant } from "./P6TenantContext";
 
@@ -38,6 +39,7 @@ export function useP6RecentVisits() {
   const key = useHistoryKey(); const tenant = useP6Tenant();
   const language = useShellLanguage();
   const copy = getShellCopy(language);
+  const planningViewLabels=planningWorkspaceViewLabels(language==="EN");
   const subscribe = useCallback((notify: () => void) => { window.addEventListener(changeEvent, notify); window.addEventListener("storage", notify); return () => { window.removeEventListener(changeEvent, notify); window.removeEventListener("storage", notify); }; }, []);
   const snapshot = useCallback(() => key ? read(key) : "[]", [key]);
   const raw = useSyncExternalStore(subscribe, snapshot, () => "[]");
@@ -53,8 +55,7 @@ export function useP6RecentVisits() {
     if(!route)return [];
     const {entry,scoped}=route;
     const moduleLabel = getShellModuleLabel(copy, entry.module, entry.label);
-    const view=scoped?.view==="critical"?(language==="EN"?"Critical path":"Chemin critique"):scoped?.view==="gantt"?"Gantt":"WBS";
     return [{href:base.slice(0,-1)+route.href,visitedAt:item.visitedAt,moduleLabel,
-      label:scoped?`${view} · ${scoped.label}`:getShellRecentRouteLabel(copy,path,moduleLabel)}];
+      label:scoped?`${planningViewLabels[scoped.view]} · ${scoped.label}`:getShellRecentRouteLabel(copy,path,moduleLabel)}];
   });
 }

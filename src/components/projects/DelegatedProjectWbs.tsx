@@ -4,6 +4,7 @@ import {usePathname,useRouter,useSearchParams} from "next/navigation";
 import ProjectWbsBoard from "./ProjectWbsBoard";
 import ProjectGanttBoard from "./ProjectGanttBoard";
 import ProjectPertGroup from "./ProjectPertGroup";
+import {ProjectPlanningAlerts} from "./ProjectReferenceUi";
 import {ProjectPlanningTaskDrawer} from "./ProjectPlanningTaskDrawer";
 import {P6DataTable} from "@/components/p6/P6DataTable";
 import {P6EmptyState} from "@/components/p6/P6Primitives";
@@ -11,7 +12,7 @@ import {P6ViewSwitcher} from "@/components/p6/P6ViewSwitcher";
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {goldenPanelClassName,goldenSectionTitleClassName} from "@/components/golden/GoldenPage";
 import {projectPlanningNetworks} from "@/lib/projects/projectCriticalPath";
-import {delegatedPlanningViews,planningWorkspaceQuery,projectRecordDependencies,projectRecordSelectionQuery,readProjectRecordSelection,resolveProjectRecordSelection,type DelegatedPlanningView} from "@/lib/projects/planningWorkspaceNavigation";
+import {delegatedPlanningViews,planningWorkspaceQuery,planningWorkspaceViewLabels,projectRecordDependencies,projectRecordSelectionQuery,readProjectRecordSelection,resolveProjectRecordSelection,type DelegatedPlanningView} from "@/lib/projects/planningWorkspaceNavigation";
 import type {readDelegatedPlanning} from "@/lib/server/projects/delegatedPlanning";
 
 type PlanningResult=Awaited<ReturnType<typeof readDelegatedPlanning>>;
@@ -35,7 +36,7 @@ function DelegatedPlanningReady({result,view}:{result:Extract<PlanningResult,{st
  const selected=view==="wbs"?null:resolveProjectRecordSelection(tasks,readProjectRecordSelection(query));
  const network=view==="critical"||selected?projectPlanningNetworks(tasks,dependencies,tasks)[0]?.network:undefined;
  const targets=projectRecordDependencies(selected,tasks,network,organizationId);
- const viewLabels={wbs:"WBS",gantt:"Gantt",critical:english?"Critical path":"Chemin critique"};
+ const viewLabels=planningWorkspaceViewLabels(english);
  const openTask=(id:string)=>router.replace(`${pathname}?${projectRecordSelectionQuery(query,id)}`,{scroll:false});
 
  return <div className="space-y-4">
@@ -53,6 +54,7 @@ function DelegatedPlanningReady({result,view}:{result:Extract<PlanningResult,{st
   {view==="critical"&&(network?<ProjectPertGroup project={project} tasks={tasks} network={network}
    hiddenActivities={0} selectedTaskId={selected?.id??""} canExport={false} onViewTask={task=>openTask(String(task.id))}/>:
    <P6EmptyState title={english?"No project network available":"Aucun réseau projet disponible"}/>)}
+  {view==="alerts"&&<ProjectPlanningAlerts tasks={tasks} asOf={new Date().toISOString().slice(0,10)}/>}
   {selected&&<ProjectPlanningTaskDrawer row={selected} network={network} dependencyTargets={targets}
    onClose={()=>openTask("")} onOpenDependency={id=>{if(targets.has(id))openTask(id);}}/>}
  </div>;
