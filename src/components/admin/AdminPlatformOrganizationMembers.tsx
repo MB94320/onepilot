@@ -22,7 +22,8 @@ const copy={
   denied:"Cette consultation exige une session Super Admin AAL2 et une société de recette autorisée.",
   unavailable:"La consultation des adhésions est indisponible.",active:"Active",suspended:"Suspendue",revoked:"Révoquée",expired:"Expirée",pending:"En attente",none:"Aucune",
   action:"Administration",grant:"Nommer administrateur",remove:"Retirer le rôle administrateur",cancel:"Annuler",confirm:"Confirmer",reason:"Motif (12 caractères minimum)",
-  conflict:"L’adhésion a changé. Actualisez le registre avant de continuer.",commandError:"Le rôle n’a pas pu être vérifié. Actualisez le registre.",saved:"Rôle enregistré et journalisé."},
+  conflict:"L’adhésion a changé. Actualisez le registre avant de continuer.",commandError:"Le rôle n’a pas pu être modifié. Actualisez le registre.",saved:"Rôle enregistré, journalisé et relu.",
+  verificationPending:"Le résultat de la commande reste à vérifier. Relisez le rôle de ce compte avant une nouvelle modification.",readRole:"Relire le rôle"},
  EN:{open:"View test memberships",title:"Administrative memberships",reference:"Account reference",role:"Primary role",state:"Membership status",ends:"Expiry (UTC)",
   next:"Next page",first:"First page",retry:"Retry",empty:"No memberships on this page.",
   search:"Find an account",exactReference:"Account UUID",clear:"Back to list",
@@ -31,7 +32,8 @@ const copy={
   denied:"This view requires an AAL2 Super Admin session and an authorized test company.",
   unavailable:"Memberships are unavailable right now.",active:"Active",suspended:"Suspended",revoked:"Revoked",expired:"Expired",pending:"Pending",none:"None",
   action:"Administration",grant:"Appoint administrator",remove:"Remove administrator role",cancel:"Cancel",confirm:"Confirm",reason:"Reason (12 characters minimum)",
-  conflict:"The membership changed. Refresh the register before continuing.",commandError:"The role could not be verified. Refresh the register.",saved:"Role saved and audited."},
+  conflict:"The membership changed. Refresh the register before continuing.",commandError:"The role could not be changed. Refresh the register.",saved:"Role saved, audited and verified.",
+  verificationPending:"The command result still needs verification. Read this account’s role again before making another change.",readRole:"Read the role again"},
 } as const;
 
 const roles={owner:["Propriétaire","Owner"],admin:["Administrateur","Administrator"],member:["Membre","Member"],
@@ -49,7 +51,8 @@ export function AdminPlatformOrganizationMembers({organization,language}:{organi
  const [busy,setBusy]=useState(false);
  const [target,setTarget]=useState<{id:string;role:"member"|"admin"}|null>(null);
  const [commandBusy,setCommandBusy]=useState(false);
- const [commandStatus,setCommandStatus]=useState<"saved"|"conflict"|"commandError"|null>(null);
+ const [commandStatus,setCommandStatus]=useState<"saved"|"conflict"|"commandError"|"verificationPending"|null>(null);
+ const needsReadback=commandStatus==="verificationPending";
  const surface=useRef<HTMLElement>(null);
  const hasActions=page?.members.some(member=>member.can_manage_administrator)??false;
  const dates=new Intl.DateTimeFormat(language==="EN"?"en-GB":"fr-FR",{dateStyle:"short",timeStyle:"short",timeZone:"UTC"});
@@ -63,27 +66,29 @@ export function AdminPlatformOrganizationMembers({organization,language}:{organi
   {key:"ends_at",label:labels.ends,value:member=>expiryLabel(member.ends_at)},
  ];
  const restitutionScope=platformOrganizationMembersPath(organization,query);
- const allowRestitution=Boolean(page?.members.length&&!busy&&!issue&&!commandBusy);
+ const allowRestitution=Boolean(page?.members.length&&!busy&&!issue&&!commandBusy&&!needsReadback);
  const authorizeRestitution=(signal?:AbortSignal)=>{
   if(!page||!allowRestitution)return Promise.reject(Error(labels.unavailable));
   return authorizePlatformOrganizationMembersRestitution(organization,query,page,signal);
  };
 
  async function read(selection:PlatformOrganizationMembersQuery){
-  if(busy)return;
+  if(busy)return false;
   setBusy(true);setIssue(null);setFailedQuery(selection);
   try{
    const response=await fetch(platformOrganizationMembersPath(organization,selection),{cache:"no-store"});
-   if([401,403,404].includes(response.status)){setPage(null);setIssue("denied");return;}
+   if([401,403,404].includes(response.status)){setPage(null);setIssue("denied");return false;}
    const next=response.ok?platformOrganizationMembersPage(await response.json(),organization,selection.after,selection.member):null;
    if(next){setPage(next);setQuery(selection);}
    else setIssue("unavailable");
-  }catch{setIssue("unavailable");}
+   return next!==null;
+  }catch{setIssue("unavailable");return false;}
   finally{setBusy(false);}
  }
 
  function find(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
+  if(needsReadback)return;
   const member=normalizeInvitationClaimId(reference.trim());
   if(!member){setInvalidReference(true);return;}
   setTarget(null);setCommandStatus(null);setInvalidReference(false);
@@ -92,38 +97,47 @@ export function AdminPlatformOrganizationMembers({organization,language}:{organi
 
  async function save(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
-  if(!target||commandBusy||busy)return;
+  if(!target||commandBusy||busy||needsReadback)return;
   const reason=new FormData(event.currentTarget).get("reason");
   setCommandBusy(true);setCommandStatus(null);
   try{
    const result=await changeCompanyAdministrator({organization,target:target.id,expectedRole:target.role,reason});
    if(result.state!=="saved"){
-    setCommandStatus(result.state==="conflict"?"conflict":"commandError");
+    setCommandStatus(result.state==="verification_pending"?"verificationPending":result.state==="conflict"?"conflict":"commandError");
     return;
    }
    setCommandStatus("saved");setTarget(null);
    await read(query);
-  }catch{setCommandStatus("commandError");}
+  }catch{setCommandStatus("verificationPending");}
   finally{setCommandBusy(false);}
  }
 
+ async function readRoleAgain(){
+  if(!needsReadback||!target||busy)return;
+  setReference(target.id);
+  if(await read({after:null,member:target.id})){
+   setTarget(null);setCommandStatus(null);
+  }
+ }
+
  return <div className="space-y-2">
-  {!page&&!issue&&<P6Button loading={busy} onClick={()=>void read(firstPage)}>{labels.open}</P6Button>}
+  {!page&&!issue&&!needsReadback&&<P6Button loading={busy} onClick={()=>void read(firstPage)}>{labels.open}</P6Button>}
   {issue&&<p role="alert" className="text-[13px]">{labels[issue]}</p>}
-  {issue==="unavailable"&&<P6Button loading={busy} onClick={()=>void read(failedQuery)}>{labels.retry}</P6Button>}
+  {issue==="unavailable"&&!needsReadback&&<P6Button loading={busy} onClick={()=>void read(failedQuery)}>{labels.retry}</P6Button>}
   {page&&<form onSubmit={find} className="flex flex-wrap items-end gap-2">
    <label className="grid gap-1 text-[13px]">{labels.exactReference}
-    <input type="search" value={reference} required maxLength={36} disabled={busy||commandBusy} aria-invalid={invalidReference}
+    <input type="search" value={reference} required maxLength={36} disabled={busy||commandBusy||needsReadback} aria-invalid={invalidReference}
      className={goldenInputClassName} onChange={event=>{setReference(event.target.value);setInvalidReference(false);}}/>
    </label>
-   <P6Button type="submit" disabled={commandBusy} loading={busy}>{labels.search}</P6Button>
-   {query.member&&<P6Button type="button" disabled={busy||commandBusy} onClick={()=>{
+   <P6Button type="submit" disabled={commandBusy||needsReadback} loading={busy}>{labels.search}</P6Button>
+   {query.member&&<P6Button type="button" disabled={busy||commandBusy||needsReadback} onClick={()=>{
     setReference("");setInvalidReference(false);setTarget(null);setCommandStatus(null);void read(firstPage);
    }}>{labels.clear}</P6Button>}
    {invalidReference&&<p role="alert" className="w-full text-[13px]">{labels.invalidReference}</p>}
   </form>}
   {commandStatus&&<p role={commandStatus==="saved"?"status":"alert"} className="text-[13px]">{labels[commandStatus]}</p>}
-  {target&&!issue&&<form key={target.id} onSubmit={save} className="space-y-2">
+  {needsReadback&&<P6Button type="button" loading={busy} onClick={()=>void readRoleAgain()}>{labels.readRole}</P6Button>}
+  {target&&!issue&&!needsReadback&&<form key={target.id} onSubmit={save} className="space-y-2">
    <p className="text-[13px] font-semibold">{target.role==="admin"?labels.remove:labels.grant} · {target.id}</p>
    <label className="grid max-w-lg gap-1 text-[13px]">{labels.reason}<textarea name="reason" required minLength={12} maxLength={500} disabled={commandBusy} className={goldenInputClassName}/></label>
    <div className="flex flex-wrap gap-2">
@@ -131,7 +145,7 @@ export function AdminPlatformOrganizationMembers({organization,language}:{organi
     <P6Button type="button" disabled={commandBusy} onClick={()=>{setTarget(null);setCommandStatus(null);}}>{labels.cancel}</P6Button>
    </div>
   </form>}
-  {page&&!issue&&(page.members.length===0?<p role="status" className="text-[13px]">{query.member?labels.noMatch:labels.empty}</p>:
+  {page&&!issue&&!needsReadback&&(page.members.length===0?<p role="status" className="text-[13px]">{query.member?labels.noMatch:labels.empty}</p>:
    <P6ExportPolicyProvider key={restitutionScope} value={{allowed:allowRestitution,authorize:authorizeRestitution,
     copy:{allowed:allowRestitution,authorize:authorizeRestitution}}}>
    <P6FullscreenSurface surfaceRef={surface} aria-label={labels.title} className="space-y-2 bg-white dark:bg-slate-950">
@@ -159,7 +173,7 @@ export function AdminPlatformOrganizationMembers({organization,language}:{organi
     </div>
    </P6FullscreenSurface>
    </P6ExportPolicyProvider>)}
-  {page&&!issue&&<div className="flex flex-wrap gap-2">
+  {page&&!issue&&!needsReadback&&<div className="flex flex-wrap gap-2">
    {query.after&&<P6Button disabled={busy||commandBusy} onClick={()=>{setTarget(null);void read(firstPage);}}>{labels.first}</P6Button>}
    {page.next_after&&<P6Button disabled={busy||commandBusy} onClick={()=>{setTarget(null);void read({after:page.next_after,member:null});}}>{labels.next}</P6Button>}
    {commandStatus&&commandStatus!=="saved"&&<P6Button disabled={busy||commandBusy} onClick={()=>{setTarget(null);setCommandStatus(null);void read(query);}}>{labels.retry}</P6Button>}
