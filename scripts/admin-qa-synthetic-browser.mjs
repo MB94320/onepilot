@@ -35,12 +35,14 @@ function syntheticTotp(secret){
  return ((hash.readUInt32BE(hash.at(-1)&15)&0x7fffffff)%1000000).toString().padStart(6,"0");
 }
 
-export async function signInSynthetic(page,email,credential){
+export async function signInSynthetic(page,email,credential,{destination="/profile",alreadyAtLogin=false}={}){
+ const target=new URL(destination,origin);
+ if(!destination.startsWith("/")||target.origin!==origin)throw new Error("Unapproved synthetic sign-in destination.");
  let stage="login";
  try{
-  await page.goto(origin+"/login?next=%2Fprofile",{waitUntil:"domcontentloaded"});
+  if(!alreadyAtLogin)await page.goto(origin+"/login?next="+encodeURIComponent(destination),{waitUntil:"domcontentloaded"});
   const loginUrl=new URL(page.url());
-  if(loginUrl.origin!==origin||loginUrl.pathname!=="/login")throw Error();
+  if(loginUrl.origin!==origin||loginUrl.pathname!=="/login"||loginUrl.searchParams.get("next")!==destination)throw Error();
   await page.waitForLoadState("networkidle",{timeout:15000});
   await page.locator("#login-email").fill(email);
   await page.locator("#login-password").fill(credential.password);
@@ -55,7 +57,7 @@ export async function signInSynthetic(page,email,credential){
   if(remaining<4000)await new Promise(resolve=>setTimeout(resolve,remaining+300));
   await page.locator("#login-mfa").fill(syntheticTotp(credential.totp));
   await page.locator("form button[type=submit]").click();
-  stage="profile";
-  await page.waitForURL(url=>url.origin===origin&&url.pathname==="/profile",{timeout:20000});
+  stage="destination";
+  await page.waitForURL(url=>url.href===target.href,{timeout:20000});
  }catch{throw new Error("Synthetic sign-in failed at "+stage);}
 }

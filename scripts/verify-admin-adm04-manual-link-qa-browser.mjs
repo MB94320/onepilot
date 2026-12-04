@@ -50,7 +50,10 @@ try{
  assert.equal(redirect.pathname,"/login");
  assert.equal(redirect.searchParams.get("next"),path,"La connexion doit garder le lien sans code.");
 
- await signInSynthetic(page,partialRecipientEmail,recipient);
+ const login=await page.goto(origin+path,{waitUntil:"domcontentloaded"});
+ assert.equal(login?.status(),200);
+ assert.equal(page.url(),redirect.href);
+ await signInSynthetic(page,partialRecipientEmail,recipient,{destination:path,alreadyAtLogin:true});
  const profile=await page.request.get(origin+"/api/account/profile/read",{maxRedirects:0,timeout:10000});
  assert.equal(profile.status(),200);
  const identity=await profile.json();
@@ -58,8 +61,6 @@ try{
  assert.equal(identity.account?.founder,false);
  assert.equal(identity.security?.aal,"aal2");
 
- const loaded=await page.goto(origin+path,{waitUntil:"domcontentloaded"});
- assert.equal(loaded?.status(),200);
  for(let attempt=1;attempt<=2;attempt++){
   const url=new URL(page.url());
   assert.equal(url.origin,origin);
@@ -76,13 +77,16 @@ try{
   assert.equal(await code.getAttribute("type"),"password");
   assert.ok(await code.evaluate(input=>input.required));
   assert.ok(await page.getByRole("button",{name:/^(Vérifier|Verify)$/}).isDisabled());
-  if(attempt===1)await page.reload({waitUntil:"domcontentloaded"});
+  if(attempt===1){
+   const reloaded=await page.reload({waitUntil:"domcontentloaded"});
+   assert.equal(reloaded?.status(),200);
+  }
  }
  await assertQaBuild(page,build);
  assert.equal(mutationAttempts,0,"Une mutation inattendue a été bloquée.");
  console.log("ADM04_QA_MANUAL_LINK_PASS",JSON.stringify({
   build,tenant:partialTargetTenant,invitation:historicalInvitation,aal:"aal2",member:"ASTERIA writer",
-  anonymousRedirect:true,prefillAfterF5:true,codeRequired:true,codeInUrl:false,invitationMutations:0,
+  anonymousRedirect:true,returnAfterMfa:true,prefillAfterF5:true,codeRequired:true,codeInUrl:false,invitationMutations:0,
  }));
 }catch(error){
  console.error("ADM04_QA_MANUAL_LINK_FAILED",error instanceof Error?error.message.split("\n")[0]:"Échec inattendu");
