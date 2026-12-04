@@ -12,6 +12,7 @@ const resources = new Map([
 for (const [name, policy] of Object.entries(PILOT_ROUTE_POLICIES)) {
   test(`${name}: admin org autorisé, membre scopé, tenant B refusé`, async () => {
     const makePort = (granted: boolean, role = "admin"): AuthorizationPort => ({
+      getInvitationModuleVeto: async () => false,
       getVerifiedUser: async () => ({ id: "user-a" }),
       resolveOrganizationId: async (reference) => reference === "tenant-a" ? "org-a" : reference === "tenant-b" ? "org-b" : null,
       getMembership: async (organizationId) => organizationId === "org-a" ? { role, status: "active" } : null,
@@ -44,6 +45,7 @@ test("les trois routes détail refusent un UUID cross-tenant", async () => {
   for (const name of ["presaleDetail", "orderDetail", "projectDetail"] as const) {
     const policy = PILOT_ROUTE_POLICIES[name];
     const port: AuthorizationPort = {
+      getInvitationModuleVeto: async () => false,
       getVerifiedUser: async () => ({ id: "user-a" }), resolveOrganizationId: async () => "org-a",
       getMembership: async () => ({ role: "admin", status: "active" }), getPlatformSuperadmin: async () => null,
       getGrants: async () => [{ effect: "allow", moduleKey: policy.module, submoduleKeys: [policy.submodule], actionKeys: [policy.action], accessLevel: policy.action === "edit" ? "edit" : "view", status: "active" }],

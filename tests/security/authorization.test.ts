@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PILOT_ROUTE_POLICIES } from "../../src/lib/server/authorization/pilotRoutes.ts";
-import { canonicalTenantTarget } from "../../src/lib/server/authorization/canonicalTenantTarget.ts";
+import { canonicalInvitationModuleVeto, canonicalTenantModule, canonicalTenantTarget } from "../../src/lib/server/authorization/canonicalTenantTarget.ts";
 import {
   createOrganizationAccessGuard,
   OrganizationAuthorizationError,
@@ -21,6 +21,7 @@ const baseRequest = { orgId: "tenant-a", module: "projects", submodule: "plannin
 function makePort(overrides: Partial<AuthorizationPort> = {}) {
   const audits: Parameters<AuthorizationPort["audit"]>[0][] = [];
   const port: AuthorizationPort = {
+    getInvitationModuleVeto: async () => false,
     getVerifiedUser: async () => ({ id: "user-a" }),
     resolveOrganizationId: async (reference) => reference === "tenant-a" ? "org-a" : reference === "tenant-b" ? "org-b" : null,
     getMembership: async (organizationId) => organizationId === "org-a" ? { role: "manager", status: "active" } : null,
@@ -64,6 +65,80 @@ test("autorise un membership actif avec allow explicite", async () => {
   assert.equal(decision.organizationId, "org-a");
   assert.equal(decision.decisionSource, "grant");
   assert.equal(audits.at(-1)?.decision, "allow");
+});
+
+test("le veto du périmètre d’invitation précède autorisation par rôle et habilitation directe", async () => {
+  const checks: Array<Parameters<AuthorizationPort["getInvitationModuleVeto"]>> = [];
+  const { port, audits } = makePort({
+    getInvitationModuleVeto: async (...args) => { checks.push(args); return args[1].module === "finance"; },
+    getGrants: async () => [baseGrant, { ...baseGrant, moduleKey: "finance" }],
+  });
+  const access = createOrganizationAccessGuard(port);
+  const request = { ...baseRequest, module: "finance" as const };
+  await expectError(access(request), "GRANT_DENIED", 403);
+  await expectError(access({ ...request, allowedRoles: ["manager"], authorizeMembershipRoles: true }), "GRANT_DENIED", 403);
+  assert.equal((await access(baseRequest)).decisionSource, "grant");
+  await expectError(access({ ...request, orgId: "tenant-b" }), "NO_MEMBERSHIP", 403);
+  await expectError(access({ ...request, resource: { type: "project", id: "resource-b" } }), "RESOURCE_TENANT_MISMATCH", 404);
+  assert.deepEqual(checks, [
+    ["org-a", { module: "finance", submodule: "planning" }],
+    ["org-a", { module: "finance", submodule: "planning" }],
+    ["org-a", { module: "projects", submodule: "planning" }],
+  ]);
+  assert.equal(audits[0].reason, "GRANT_DENIED");
+});
+
+test("un contrôle du plafond indisponible bloque l’autorisation malgré une habilitation directe", async () => {
+  const { port, audits } = makePort({ getInvitationModuleVeto: async () => { throw new Error("CANONICAL_TENANT_DECISION_UNAVAILABLE"); } });
+  const access = createOrganizationAccessGuard(port);
+  await expectError(access(baseRequest), "AUTHORIZATION_BACKEND_ERROR", 503);
+  assert.deepEqual(audits.map(({decision,reason}) => [decision,reason]), [["deny","AUTHORIZATION_BACKEND_ERROR"]]);
+});
+
+test("les décisions canoniques exactes ne déclenchent pas une seconde lecture du plafond", async () => {
+  const calls: string[] = [];
+  const { port } = makePort({
+    getGrants: async () => [],
+    getInvitationModuleVeto: async () => { calls.push("duplicate"); throw new Error("UNEXPECTED_VETO_READ"); },
+  });
+  const founder = createOrganizationAccessGuard({ ...port,
+    getMembership: async () => ({ role: "admin", status: "active" }),
+    getPlatformSuperadmin: async () => ({ status: "active" }),
+    getCanonicalTenantDecision: async (_organization, request) => { calls.push(request.module); return request.module === "projects"; },
+  });
+  assert.equal((await founder(baseRequest)).decisionSource, "canonical_tenant");
+  await expectError(founder({ ...baseRequest, module: "finance" }), "GRANT_DENIED", 403);
+  const project = createOrganizationAccessGuard({ ...port,
+    getCanonicalProjectRead: async (_organization, id) => { calls.push(id); return true; },
+  });
+  assert.equal((await project({ ...baseRequest, submodule: "portefeuille projets", resource: { type: "project", id: "resource-a" } })).decisionSource, "canonical_tenant");
+  await expectError(project(baseRequest), "GRANT_DENIED", 403);
+  assert.deepEqual(calls, ["projects", "finance", "resource-a"]);
+});
+
+test("l’aperçu d’un rôle conserve le veto attaché à l’acteur réel dans le tenant", async () => {
+  const { port } = makePort({
+    getPlatformSuperadmin: async () => ({ status: "active" }),
+    getInvitationModuleVeto: async () => true,
+  });
+  const access = createOrganizationAccessGuard(port);
+  await expectError(access({ ...baseRequest, allowedRoles: ["owner"], authorizeMembershipRoles: true }, {
+    simulation: { organizationId: "org-a", role: "owner", sessionId: "preview-a" },
+  }), "GRANT_DENIED", 403);
+});
+
+test("le contrat canonique détecte le veto sans exposer de détail d’adhésion", () => {
+  assert.equal(canonicalTenantModule({module: "hr", submodule: "temps & activités"}), "resources");
+  assert.equal(canonicalTenantModule({module: "workspace", submodule: "administration"}), "admin");
+  assert.equal(canonicalTenantModule({module: "workspace", submodule: "support"}), "workspace");
+  assert.equal(canonicalInvitationModuleVeto({allowed: false, code: "GRANT_DENIED", source: "invitation_module_ceiling"}), true);
+  assert.equal(canonicalInvitationModuleVeto({allowed: false, code: "ROLE_DENIED", source: "role"}), false);
+  assert.equal(canonicalInvitationModuleVeto({allowed: false, code: "GRANT_DENIED", source: "explicit_deny"}), false);
+  assert.equal(canonicalInvitationModuleVeto({allowed: true, code: "ALLOW", source: "additional_project_role"}), false);
+  assert.equal(canonicalInvitationModuleVeto({allowed: false, code: "FORBIDDEN", source: "identity"}), true);
+  assert.equal(canonicalInvitationModuleVeto({allowed: true, code: "ALLOW", source: "invitation_module_ceiling"}), null);
+  assert.equal(canonicalInvitationModuleVeto({allowed: false, code: "ERROR", source: "invalid"}), null);
+  assert.equal(canonicalInvitationModuleVeto(null), null);
 });
 
 test("refuse un membership suspendu", async () => {

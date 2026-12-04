@@ -116,6 +116,7 @@ export type AuthorizationPort = {
   resolveOrganizationId: (reference: string) => Promise<string | null>;
   getMembership: (organizationId: string, userId: string) => Promise<MembershipRecord | null>;
   getPlatformSuperadmin: (userId: string) => Promise<PlatformSuperadminRecord | null>;
+  getInvitationModuleVeto: (organizationId: string, request: Pick<OrganizationAccessRequest,"module"|"submodule">) => Promise<boolean>;
   getGrants: (organizationId: string, userId: string) => Promise<readonly PlatformAccessGrant[]>;
   getCanonicalTenantDecision?: (organizationId: string, request: OrganizationAccessRequest) => Promise<boolean | null>;
   getCanonicalProjectRead?: (organizationId: string, projectId: string) => Promise<boolean>;
@@ -282,6 +283,14 @@ export function createOrganizationAccessGuard(port: AuthorizationPort) {
       if (request.resource && !await port.resourceBelongsToOrganization({ organizationId, ...request.resource })) {
         return deny("RESOURCE_TENANT_MISMATCH", 404);
       }
+      // Canonical allow decisions already evaluate the invitation ceiling.
+      // A legacy allow must apply the same veto before authorizing any action.
+      const requireLegacyModule = async (tenantId: string) => {
+        if (!membership) return;
+        const veto = await port.getInvitationModuleVeto(tenantId, { module: request.module, submodule });
+        if (typeof veto !== "boolean") return deny("AUTHORIZATION_BACKEND_ERROR", 503);
+        if (veto) return deny("GRANT_DENIED", 403);
+      };
 
       if (superadminRecord && isActiveRecord(superadminRecord, now) && !request.requirePlatformSuperadmin
         && port.getCanonicalTenantDecision) {
@@ -299,12 +308,14 @@ export function createOrganizationAccessGuard(port: AuthorizationPort) {
           action: request.action, decisionSource: "canonical_tenant" };
       }
       if (platformSuperadmin) {
+        await requireLegacyModule(organizationId);
         try { await audit("allow", "PLATFORM_SUPERADMIN"); } catch { throw new OrganizationAuthorizationError("AUDIT_UNAVAILABLE", 503); }
         return { userId, organizationId, organizationReference, role, platformSuperadmin: true, module: request.module, submodule, action: request.action, decisionSource: "platform_superadmin" };
       }
 
       if (simulatedRole) {
         if (!request.authorizeMembershipRoles || !request.allowedRoles?.includes(simulatedRole)) return deny("ROLE_DENIED", 403);
+        await requireLegacyModule(organizationId);
         try { await audit("allow", "ALLOWED"); } catch { throw new OrganizationAuthorizationError("AUDIT_UNAVAILABLE", 503); }
         return { userId, organizationId, organizationReference, role: simulatedRole, platformSuperadmin: false, simulatedRole, simulationSessionId, module: request.module, submodule, action: request.action, decisionSource: "role_simulation" };
       }
@@ -313,6 +324,7 @@ export function createOrganizationAccessGuard(port: AuthorizationPort) {
       const active = scoped.filter((grant) => isActiveRecord(grant, now));
       if (active.some((grant) => normalize(grant.effect || "allow") === "deny")) return deny("EXPLICIT_DENY", 403);
       if (request.authorizeMembershipRoles && role && request.allowedRoles?.includes(role)) {
+        await requireLegacyModule(organizationId);
         try { await audit("allow", "ALLOWED"); } catch { throw new OrganizationAuthorizationError("AUDIT_UNAVAILABLE", 503); }
         return { userId, organizationId, organizationReference, role, platformSuperadmin: false, module: request.module, submodule, action: request.action, decisionSource: "membership_role" };
       }
@@ -328,6 +340,7 @@ export function createOrganizationAccessGuard(port: AuthorizationPort) {
         }
         return deny("GRANT_DENIED", 403);
       }
+      await requireLegacyModule(organizationId);
       try { await audit("allow", "ALLOWED"); } catch { throw new OrganizationAuthorizationError("AUDIT_UNAVAILABLE", 503); }
       return { userId, organizationId, organizationReference, role, platformSuperadmin: false, module: request.module, submodule, action: request.action, decisionSource: "grant" };
     } catch (error) {

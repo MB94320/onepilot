@@ -1,5 +1,22 @@
 import type { OrganizationAccessRequest } from "./requireOrganizationAccessCore.ts";
 
+export function canonicalTenantModule({module,submodule}: Pick<OrganizationAccessRequest,"module"|"submodule">) {
+  return module === "hr" ? "resources"
+    : module === "workspace" && submodule === "administration" ? "admin"
+      : module;
+}
+
+/** Decode the restriction only. A compatible response never grants a right. */
+export function canonicalInvitationModuleVeto(value: unknown): boolean | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const {allowed, code, source} = value as Record<string, unknown>;
+  if (typeof allowed !== "boolean" || typeof source !== "string" || !source.trim()) return null;
+  if (source === "invitation_module_ceiling") return allowed === false && code === "GRANT_DENIED" ? true : null;
+  if (allowed) return code === "ALLOW" ? false : null;
+  if (code === "FORBIDDEN") return source === "identity" ? true : null;
+  return code === "GRANT_DENIED" || code === "ENTITLEMENT_DENIED" || code === "ROLE_DENIED" || code === "TENANT_DENIED" ? false : null;
+}
+
 /** Exact mapping from the legacy route vocabulary to the canonical contract. */
 export function canonicalTenantTarget(request: OrganizationAccessRequest) {
   const permission = {
@@ -8,9 +25,7 @@ export function canonicalTenantTarget(request: OrganizationAccessRequest) {
   }[request.action];
   if (!permission) return null;
 
-  const moduleKey = request.module === "hr" ? "resources"
-    : request.module === "workspace" && request.submodule === "administration" ? "admin"
-      : request.module;
+  const moduleKey = canonicalTenantModule(request);
   if (moduleKey === "workspace") return null;
   const resource = request.resource;
   if (!resource) {

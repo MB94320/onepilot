@@ -10,6 +10,7 @@ for (const [name,type,kind,legacy] of [['presaleDetail','presale_offer','quote',
  test(`${name}: canonical tenant identity retains edit, role denial and cross-tenant denial`,async()=>{
   const events:string[]=[];
   const makePort=(role:string,tenant='tenant-a'):AuthorizationPort=>({
+   getInvitationModuleVeto: async () => false,
    getVerifiedUser:async()=>({id:'actor'}),resolveOrganizationId:async()=>tenant,
    getMembership:async()=>({role,status:'active'}),getPlatformSuperadmin:async()=>null,
    getGrants:async()=>[{moduleKey:'commerce',accessLevel:'view',status:'active'}],

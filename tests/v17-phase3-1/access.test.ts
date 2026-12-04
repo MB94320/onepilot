@@ -8,6 +8,7 @@ const projectRequest: OrganizationAccessRequest = { orgId: "tenant-a", ...PILOT_
 
 function port(overrides: Partial<AuthorizationPort> = {}): AuthorizationPort {
   return {
+    getInvitationModuleVeto: async () => false,
     getVerifiedUser: async () => ({ id: "user-a" }),
     resolveOrganizationId: async (reference) => reference === "tenant-a" ? "org-a" : reference === "tenant-b" ? "org-b" : null,
     getMembership: async (organizationId) => organizationId === "org-a" ? { role: "member", status: "active" } : null,

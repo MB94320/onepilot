@@ -30,6 +30,7 @@ function setup(){
  const state={session:true,read:true,share:true,explicitDeny:false,record:documentId as string|null,
   version:{id:versionId,organization_id:tenantId,document_id:documentId} as {id:string;organization_id:string;document_id:string}|null};
  const requireOrganizationAccess=createOrganizationAccessGuard({
+  getInvitationModuleVeto: async () => false,
   getVerifiedUser:async()=>state.session?{id:'user-fixture'}:null,
   resolveOrganizationId:async value=>value===tenantId?tenantId:null,
   getMembership:async()=>({role:'reader',status:'active'}),

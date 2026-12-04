@@ -7,6 +7,7 @@ import { PILOT_ROUTE_POLICIES } from "../../src/lib/server/authorization/pilotRo
 
 const request: OrganizationAccessRequest = { orgId: "tenant-a", ...PILOT_ROUTE_POLICIES.projectDetail, resource: { type: "project", id: "project-a" } };
 const basePort: AuthorizationPort = {
+  getInvitationModuleVeto: async () => false,
   getVerifiedUser: async () => ({ id: "founder" }),
   resolveOrganizationId: async () => "org-a",
   getMembership: async () => ({ role: "owner", status: "active" }),

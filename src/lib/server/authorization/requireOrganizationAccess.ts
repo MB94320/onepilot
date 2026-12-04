@@ -1,7 +1,7 @@
 import "server-only";
 
 import { cookies, headers } from "next/headers";
-import { canonicalTenantTarget } from "./canonicalTenantTarget";
+import { canonicalInvitationModuleVeto, canonicalTenantModule, canonicalTenantTarget } from "./canonicalTenantTarget";
 import type { AdminMembership } from "@/lib/admin/adminContext";
 import { founderDemoTenantPermission, founderDemoTenantResolution, isCanonicalFounderDemoTenant } from "@/lib/server/auth/effectiveTenantEntitlements";
 import { createClient } from "@/lib/supabase/server";
@@ -89,6 +89,17 @@ export async function requireOrganizationAccess(request: OrganizationAccessReque
       return error || data !== true ? null : { status: "active" };
     },
 
+    async getInvitationModuleVeto(organizationId, request) {
+      if (!tenant || tenant.id !== organizationId) throw new Error("CANONICAL_TENANT_MISMATCH");
+      const { data, error } = await supabase.rpc("p6one_authorization_decision" as never, {
+        p_organization_id: organizationId, p_module_key: canonicalTenantModule(request), p_permission_key: "READ",
+        p_scope_key: "tenant", p_scope_id: null,
+      } as never);
+      if (error) throw error;
+      const veto = canonicalInvitationModuleVeto(data);
+      if (veto === null) throw new Error("CANONICAL_TENANT_DECISION_UNAVAILABLE");
+      return veto;
+    },
 
     async getCanonicalTenantDecision(organizationId, request) {
       if (!tenant || tenant.id !== organizationId ||

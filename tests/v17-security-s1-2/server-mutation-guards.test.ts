@@ -12,6 +12,7 @@ const PROJECT_A = "50000000-0000-4000-8000-000000000001";
 
 function port(overrides: Partial<AuthorizationPort> = {}): AuthorizationPort {
   return {
+    getInvitationModuleVeto: async () => false,
     getVerifiedUser: async () => ({ id: "10000000-0000-4000-8000-000000000001" }),
     resolveOrganizationId: async (value) => value === "org-a" ? ORG_A : value === "org-b" ? ORG_B : null,
     getMembership: async (org) => org === ORG_A ? { role: "member", status: "active" } : null,

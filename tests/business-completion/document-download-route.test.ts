@@ -10,6 +10,7 @@ import * as documentAuthority from '../../src/lib/business/documentExportAuthori
 import * as documentReferences from '../../src/lib/business/documentReferences.ts';
 import * as metadata from '../../src/lib/business/documentMasterMetadata.ts';
 import * as paging from '../../src/lib/hr/resourcePagedCollection.ts';
+import {readProjectCatalogueEvidence} from '../../src/lib/server/projectCatalogueEvidenceRead.ts';
 import {createOrganizationAccessGuard,OrganizationAuthorizationError,type AuthorizationAuditEvent} from '../../src/lib/server/authorization/requireOrganizationAccessCore.ts';
 
 const routePath='src/app/api/organizations/[orgId]/documents/download-reference/route.ts';
@@ -364,6 +365,7 @@ function masterWorkflow() {
   resolveOrganizationId:async reference=>reference===tenant?tenant:null,
   getMembership:async()=>({role:'reader',status:'active'}),
   getPlatformSuperadmin:async()=>null,
+  getInvitationModuleVeto: async () => false,
   getGrants:async()=>grants.export?[{moduleKey:'documents',submoduleKeys:['catalogue'],canExport:true}]:[],
   resourceBelongsToOrganization:async()=>assert.fail('Unexpected additional resource permission check'),
   audit:async event=>{decisions.push(event);},
@@ -380,6 +382,7 @@ function masterWorkflow() {
    return grants.session?{tenants:[{id:tenant,slug:'asteria'}],allowedModules:grants.read?['documents']:[]}:null;
   }},
   '@/lib/server/authorization/requireOrganizationAccess':{requireOrganizationAccess,OrganizationAuthorizationError},
+  '@/lib/server/projectCatalogueEvidenceRead':{readProjectCatalogueEvidence},
   '@/lib/server/authorization/pilotRoutes':{},
   '@/lib/projects/deliverableDocumentEvidence':{},
  };
