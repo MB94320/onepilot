@@ -11,8 +11,14 @@ export const browserArgs=origin===privateOrigin
 export async function assertQaBuild(page,expected) {
  if(origin===publicOrigin){
   if(!/^[a-f0-9]{40}$/.test(expected))throw new Error("The public recipe requires the full expected Git commit.");
-  const release=await page.evaluate(async ()=>(await fetch("/login",{cache:"no-store",redirect:"error"})).headers.get("x-p6one-release"));
-  if(release!==expected)throw new Error("The public origin is serving a different Git commit.");
+  // An authenticated request to /login redirects. Verify the deployment without reusing the actor's cookies.
+  const probeContext=await page.context().browser().newContext();
+  try{
+   const response=await probeContext.request.head(origin+"/login",{maxRedirects:0,timeout:10000});
+   if(response.status()!==200||response.headers()["x-p6one-release"]!==expected)throw new Error("The public origin is serving a different Git commit.");
+  }finally{
+   await probeContext.close();
+  }
   return;
  }
  const status=await page.evaluate(async path=>(await fetch(path,{cache:"no-store"})).status,"/_next/static/"+expected+"/_buildManifest.js");
