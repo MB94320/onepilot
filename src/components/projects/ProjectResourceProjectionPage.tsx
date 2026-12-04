@@ -38,15 +38,20 @@ export function ProjectResourceProjectionPage({organizationId,projectId}:{organi
  const tenantReady=Boolean(!loading&&!switching&&!tenantError&&active&&(active.id===organizationId||active.slug===organizationId));
  const canReadProject=tenantReady&&allowedModules.includes('projects');
  const canReadResources=tenantReady&&allowedModules.includes('resources');
+ const view=context.resource_projection==='skills'?'skills':'capacity';
+ const from=search.get('capacity_from')??'',to=search.get('capacity_to')??'';
+ const periodFromUrl=search.getAll('capacity_from').length===1&&search.getAll('capacity_to').length===1&&staffingCapacityPeriod(from,to);
+ const summaries=search.getAll('resource_summary');
+ const scopedCapacity=canReadProject&&!canReadResources&&periodFromUrl&&view==='capacity'
+  &&summaries.length===1&&summaries[0]==='staffing';
  const query=useQuery<Result>({
-  retry:false,enabled:canReadProject,queryKey:['project-resource-projection',organizationId,projectId,active?.id],
+  retry:false,enabled:canReadProject&&!scopedCapacity,queryKey:['project-resource-projection',organizationId,projectId,active?.id],
   queryFn:async({signal})=>readProjectStaffingResponse(
    await fetch('/api/organizations/'+encodeURIComponent(organizationId)+'/projects/'+encodeURIComponent(projectId)+'/staffing',{signal,cache:'no-store'}),
    projectId,
   ),
  });
  const readCopy=projectStaffingReadCopy(query.error,english);
- const view=context.resource_projection==='skills'?'skills':'capacity';
  const data=canReadProject&&query.isSuccess?query.data:undefined;
  const skills=canReadResources?data?.skills:null;
  const selected=search.getAll('resource_skill');
@@ -56,8 +61,6 @@ export function ProjectResourceProjectionPage({organizationId,projectId}:{organi
  const staffingNeeds=skill&&data&&skills&&!query.isFetching
   ?projectSkillStaffingNeeds(organizationId,data.project.id,skill.id,skills.needs,skills.links,new URLSearchParams(search.toString())):null;
  const forecast=data?.assignments.filter(row=>['planned','confirmed','active'].includes(row.assignment_status)).slice().sort((a,b)=>a.start_date.localeCompare(b.start_date))[0];
- const from=search.get('capacity_from')??'',to=search.get('capacity_to')??'';
- const periodFromUrl=search.getAll('capacity_from').length===1&&search.getAll('capacity_to').length===1&&staffingCapacityPeriod(from,to);
  const defaultFrom=periodFromUrl?from:forecast?.start_date??'';
  const defaultTo=periodFromUrl?to:forecast?.end_date??'';
  const canExport=canReadResources&&data?.workload?.canExportWorkload===true;
@@ -76,7 +79,11 @@ export function ProjectResourceProjectionPage({organizationId,projectId}:{organi
    onChange={resource_projection=>setContext({resource_projection,...(resource_projection==='capacity'?{resource_skill:''}:{})})}
    items={[{key:'capacity',label:text('Capacité et charges','Capacity and workload')},{key:'skills',label:text('Compétences requises','Required skills')}]}/></>,
  }}>
-  {loading||switching?<P6Loading/>:!canReadProject?<P6EmptyState title={text('Accès Projet non confirmé','Project access not confirmed')}/>:query.isPending?<P6Loading/>
+  {loading||switching?<P6Loading/>:!canReadProject?<P6EmptyState title={text('Accès Projet non confirmé','Project access not confirmed')}/>
+   :scopedCapacity?<ProjectStaffingCapacityTotals key={[organizationId,projectId,from,to].join(':')}
+    organizationId={organizationId} projectId={projectId} initialStart={from} initialEnd={to} english={english}
+    onPeriodChange={(capacity_from,capacity_to)=>setCapacityPeriod({capacity_from,capacity_to})}/>
+   :query.isPending?<P6Loading/>
    :query.error?<P6EmptyState title={readCopy.title} description={readCopy.description} action={<P6Button onClick={()=>void query.refetch()}>{readCopy.retry}</P6Button>}/>
    :data&&<>{view==='capacity'?<>
     {canReadResources&&<ProjectStaffingCapacityTotals key={[organizationId,projectId,defaultFrom,defaultTo].join(':')} organizationId={organizationId} projectId={projectId}

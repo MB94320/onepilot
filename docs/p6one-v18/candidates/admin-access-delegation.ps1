@@ -1,4 +1,4 @@
-param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService,[switch]$ProjectResponsibilityProfiles,[switch]$NarrowerWindow,[switch]$LicencePermanentOffer,[switch]$ProjectGovernanceDelegation,[switch]$TenantSubmodule)
+param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService,[switch]$ProjectResponsibilityProfiles,[switch]$NarrowerWindow,[switch]$LicencePermanentOffer,[switch]$ProjectGovernanceDelegation,[switch]$TenantSubmodule,[switch]$ProjectStaffingSubmodule)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -6,6 +6,7 @@ $stage=Join-Path ([IO.Path]::GetTempPath()) ('p6-admin-delegation-'+[guid]::NewG
 $container='p6one-admin-delegation-'+[guid]::NewGuid().ToString('N')
 $utf=[System.Text.UTF8Encoding]::new($false)
 $started=$false
+$TenantSubmodule=$TenantSubmodule -or $ProjectStaffingSubmodule
 $ProjectGovernanceDelegation=$ProjectGovernanceDelegation -or $TenantSubmodule
 $NarrowerWindow=$NarrowerWindow -or $ProjectGovernanceDelegation
 $PilotageSelfService=$PilotageSelfService -or $NarrowerWindow
@@ -98,7 +99,6 @@ try {
     $sqlFiles+=@('admin-planning-external-read.sql','admin-planning-external-read-rollback.sql',
       'admin-planning-external-read.test.pg.sql')
   }
-
   if($PlanningDeleteBoundary){
     $sqlFiles+=@('project-wbs-delete-boundary.sql','project-wbs-delete-boundary-rollback.sql',
       'project-wbs-delete-boundary.test.pg.sql','project-wbs-before-delete.fixture.sql')
@@ -159,6 +159,31 @@ try {
     $anchor='\ir admin-access-delegation-project-governance-rollback.sql'
     if(!$source.Contains($anchor)){throw 'Missing the live-equivalent project governance rollback anchor'}
     [IO.File]::WriteAllText($path,$source.Replace($anchor,('\ir admin-access-delegation-tenant-submodule.test.pg.sql'+[char]10+$anchor)),$utf)
+  }
+  if($ProjectStaffingSubmodule){
+    $files=@('admin-access-delegation-project-staffing.sql','admin-access-delegation-project-staffing-rollback.sql',
+      'admin-access-delegation-project-staffing.test.pg.sql')
+    foreach($file in $files){
+      Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
+      $sqlFiles+=$file
+    }
+    $path=Join-Path $stage 'admin-access-delegation-tenant-submodule.test.pg.sql'
+    $source=[IO.File]::ReadAllText($path)
+    $anchor='\ir admin-access-delegation-tenant-submodule-rollback.sql'
+    if(!$source.Contains($anchor)){throw 'Missing the live-equivalent tenant submodule rollback anchor'}
+    [IO.File]::WriteAllText($path,$source.Replace($anchor,('\ir admin-access-delegation-project-staffing.test.pg.sql'+[char]10+$anchor)),$utf)
+    $repo=[IO.Path]::GetFullPath((Join-Path $root '../../..'))
+    $body=[IO.File]::ReadAllText((Join-Path $repo 'supabase/migrations/20261129173708_p6one_demo_founder_module_reads.sql')).Replace("`r`n","`n")
+    $source=[IO.File]::ReadAllText((Join-Path $repo 'supabase/migrations/20261129135641_p6one_project_capacity_inputs.sql')).Replace("`r`n","`n")
+    $capacity=[regex]::Match($body,'(?s)CREATE OR REPLACE FUNCTION p6one_project_capacity_private\.staffing_capacity\(.*?\$function\$;')
+    $wrapper=[regex]::Match($source,'(?s)CREATE FUNCTION public\.p6one_project_staffing_capacity\(.*?\$fn\$;')
+    if(!$capacity.Success -or !$wrapper.Success){throw 'Missing active capacity definitions'}
+    $file='project-staffing-capacity-before.fixture.sql'
+    [IO.File]::WriteAllText((Join-Path $stage $file),($capacity.Value+[char]10+$wrapper.Value+[char]10+
+      'GRANT USAGE ON SCHEMA p6one_project_capacity_private TO authenticated;'+[char]10+
+      'REVOKE ALL ON FUNCTION p6one_project_capacity_private.staffing_capacity(uuid,uuid,date,date),public.p6one_project_staffing_capacity(uuid,uuid,date,date) FROM PUBLIC;'+[char]10+
+      'GRANT EXECUTE ON FUNCTION p6one_project_capacity_private.staffing_capacity(uuid,uuid,date,date),public.p6one_project_staffing_capacity(uuid,uuid,date,date) TO authenticated;'),$utf)
+    $sqlFiles+=$file
   }
   if($ExternalPlanning){
     $planningFixture=Join-Path $stage 'admin-planning-read-context.test.pg.sql'

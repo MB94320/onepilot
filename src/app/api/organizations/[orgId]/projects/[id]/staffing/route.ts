@@ -9,7 +9,7 @@ import {validStaffingInput,staffingSafeColumns} from '@/lib/projects/staffingCon
 import {canExportProjectResourceWorkload,readProjectResourceProjection} from '@/lib/server/projects/resourceProjection';
 import {projectStaffingReferences,readProjectResourceScope,readProjectStaffingView} from '@/lib/projects/projectResourceScope';
 import {readProjectResourceSkills} from '@/lib/server/projects/resourceSkillsProjection';
-import {readStaffingCapacityTotals,staffingCapacityPeriod} from '@/lib/projects/staffingCapacityTotals';
+import {readProjectStaffingWorkload,readStaffingCapacityTotals,staffingCapacityPeriod} from '@/lib/projects/staffingCapacityTotals';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 const headers={'Cache-Control':'private, no-store'};
 type Context={params:Promise<{orgId:string;id:string}>};
@@ -23,17 +23,21 @@ class StaffingSourceError extends Error {
  readonly source:keyof typeof sourceErrors;
  constructor(source:keyof typeof sourceErrors){super(source);this.source=source;}
 }
-async function scoped(context:Context){
+async function staffingContext(context:Context){
  const {orgId,id}=await context.params;let ctx:Awaited<ReturnType<typeof getUiContext>>;try{ctx=await getUiContext(orgId);}catch(error){throw new OrganizationAuthorizationError(error instanceof Error&&error.message==='TENANT_DENIED'?'GRANT_DENIED':'AUTHORIZATION_BACKEND_ERROR',error instanceof Error&&error.message==='TENANT_DENIED'?403:503);}const tenant=ctx?.tenants.find(t=>t.id===orgId||t.slug===orgId);
  if(!ctx||!tenant||!ctx.allowedModules.includes('projects'))throw new OrganizationAuthorizationError('GRANT_DENIED',403);
  const db=await createClient();
+ return {db,orgId,id,tenant,founder:ctx.isFounder};
+}
+async function scoped(context:Context){
+ const contextData=await staffingContext(context),{db,tenant,id}=contextData;
  // Reuse the exact project READ guard and its safe Resource/WBS projection. No private HR fields.
  const projected=await readProjectResourceScope((name,args)=>db.rpc(name as never,args as never),tenant.id,id);
  const scope=projectStaffingReferences(projected,id.toLowerCase());
  if(scope.kind==='denied')throw new OrganizationAuthorizationError('GRANT_DENIED',403);
  if(scope.kind==='not-found')throw new StaffingSourceError('missing');
  if(scope.kind!=='available')throw new StaffingSourceError('project');
- return {db,orgId,id,tenant,founder:ctx.isFounder,references:scope.references};
+ return {...contextData,references:scope.references};
 }
 function failure(error:unknown){
  if(error instanceof StaffingSourceError){const {status,...body}=sourceErrors[error.source];return NextResponse.json(body,{status,headers});}
@@ -64,16 +68,18 @@ export async function GET(request:Request,context:Context){try{
   if(!result.data)throw new StaffingSourceError('missing');
   return NextResponse.json({project:result.data},{headers});
  }
- const s=await scoped(context);
  if(search.getAll('view').length===1&&search.get('view')==='capacity-totals'){
   const from=search.get('from')??'',to=search.get('to')??'';
   if(search.getAll('from').length!==1||search.getAll('to').length!==1||!staffingCapacityPeriod(from,to))
    return NextResponse.json({error:'RESOURCE_HORIZON_UNAVAILABLE'},{status:400,headers});
-  const result=await s.db.rpc('p6one_project_staffing_capacity' as never,{p_organization_id:s.tenant.id,p_project_id:s.references.project.id,p_from:from,p_to:to} as never);
+  const {db,tenant,id}=await staffingContext(context);
+  if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))return NextResponse.json({error:'INVALID_PROJECT_REFERENCE'},{status:400,headers});
+  const result=await db.rpc('p6one_project_staffing_capacity' as never,{p_organization_id:tenant.id,p_project_id:id.toLowerCase(),p_from:from,p_to:to} as never);
   if(result.error?.code==='42501')return NextResponse.json({error:'RESOURCE_READ_DENIED'},{status:403,headers});
-  const metrics=result.error?null:readStaffingCapacityTotals(result.data,from,to);
+  const metrics=result.error?null:readStaffingCapacityTotals(result.data,from,to)??readProjectStaffingWorkload(result.data,from,to);
   return metrics?NextResponse.json(metrics,{headers}):NextResponse.json({error:'RESOURCE_SOURCE_UNAVAILABLE'},{status:503,headers});
  }
+ const s=await scoped(context);
  if(search.getAll('view').length===1&&search.get('view')==='workload-export-authority'){
   const read=await s.db.rpc('p6one_authorize' as never,{p_organization_id:s.tenant.id,p_module_key:'resources',p_permission_key:'READ'} as never);
   if(read.error)throw new OrganizationAuthorizationError('AUTHORIZATION_BACKEND_ERROR',503);

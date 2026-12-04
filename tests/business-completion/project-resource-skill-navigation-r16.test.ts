@@ -170,6 +170,10 @@ test('the Project comparison opens only the active skill and verified staffing n
  const restricted=render();
  assert.match(restricted,/Your current permissions do not allow access to resource measures/);
  assert.doesNotMatch(restricted,/Scoped totals|Canonical workload detail|Authorized export/);
+ search.set('resource_summary','staffing');
+ const scoped=render();
+ assert.match(scoped,/Scoped totals/);
+ assert.doesNotMatch(scoped,/Canonical workload detail|Authorized export/);
 });
 
 test('Project skill return keeps the canonical project and skill and validates the current visible requirement',()=>{

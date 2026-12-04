@@ -115,6 +115,21 @@ test("project records inherit the exact Governance offer for writing or approval
  assert.ok(contract.validAdminAccessDelegationPayload("create_access_delegation",{...write,scope_id:project,ends_at:end}));
 });
 
+test("the project staffing offer always binds READ, the project and a finite expiry",()=>{
+ const staffing={module_key:"resources",permission_key:"READ",scope_key:"resources.staffing"};
+ const expiry="2026-12-03T08:20:00Z";
+ const mock={organization_id:tenant,user_id:user,scope_key:staffing.scope_key,scope_id:project,checked_at:start,
+   options:[{...staffing,max_ends_at:expiry}]};
+ assert.deepEqual(contract.adminProjectDelegationOffers(mock,tenant,user,project,"resources.staffing"),mock.options);
+ assert.equal(contract.adminProjectDelegationOffers({...mock,options:[{...staffing,max_ends_at:null}]},
+  tenant,user,project,"resources.staffing"),null);
+ assert.equal(contract.adminProjectDelegationOffers(mock,tenant,user,project,"project"),null);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([staffing],"external"),[]);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...staffing,scope_id:project,ends_at:expiry}),true);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...staffing,scope_id:project}),false);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...staffing,permission_key:"WRITE",scope_id:project,ends_at:expiry}),false);
+});
+
 test("the Pilotage offer and write stay on the exact tenant scope and expiry",async()=>{
  const personal={module_key:"pilotage",permission_key:"READ",scope_key:"pilotage.access_sharing"};
  const expires="2026-12-03T08:20:00Z";

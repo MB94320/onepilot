@@ -9,7 +9,7 @@ import {P6ChartCard} from '@/components/p6/P6ChartCard';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {P6Button,P6CoverageNotice,P6KpiGrid,P6SectionCard} from '@/components/p6/P6Primitives';
 import {formatP6Date,formatP6Number} from '@/lib/p6-ui/formatters';
-import {readStaffingCapacityTotals,staffingCapacityPeriod} from '@/lib/projects/staffingCapacityTotals';
+import {readProjectStaffingWorkload,readStaffingCapacityTotals,staffingCapacityPeriod} from '@/lib/projects/staffingCapacityTotals';
 
 export function ProjectStaffingCapacityTotals({organizationId,projectId,initialStart,initialEnd,english,showPeriodChart=false,absenceOnly=false,showStaffingKpis=false,onPeriodChange}:{
  organizationId:string;projectId:string;initialStart:string;initialEnd:string;english:boolean;showPeriodChart?:boolean;absenceOnly?:boolean;showStaffingKpis?:boolean ;onPeriodChange?:(start:string,end:string)=>void;
@@ -22,15 +22,18 @@ export function ProjectStaffingCapacityTotals({organizationId,projectId,initialS
  const locale=english?'en':'fr';
  const dateId=useId();
  const query=useQuery({
-  queryKey:['project-staffing-capacity-totals',organizationId,projectId,period.start,period.end],
+  queryKey:['project-staffing-capacity-totals',organizationId,projectId,period.start,period.end,absenceOnly],
   enabled:periodValid,retry:false,
   queryFn:async({signal})=>{
    const search=new URLSearchParams({view:'capacity-totals',from:period.start,to:period.end});
    const response=await fetch('/api/organizations/'+encodeURIComponent(organizationId)+'/projects/'+encodeURIComponent(projectId)+'/staffing?'+search,{cache:'no-store',signal});
    if(!response.ok)throw Error(response.status===403?'denied':'unavailable');
-   const result=readStaffingCapacityTotals(await response.json(),period.start,period.end);
-   if(!result)throw Error('unavailable');
-   return result;
+   const data:unknown=await response.json();
+   const totals=readStaffingCapacityTotals(data,period.start,period.end);
+   if(totals)return {kind:'full' as const,totals};
+   const scoped=!absenceOnly?readProjectStaffingWorkload(data,period.start,period.end):null;
+   if(scoped)return {kind:'scoped' as const,totals:scoped};
+   throw Error('unavailable');
   },
  });
  const labels={
@@ -41,7 +44,9 @@ export function ProjectStaffingCapacityTotals({organizationId,projectId,initialS
   availableHours:text('Charge restant disponible','Remaining availability'),
   undercoverageHours:text('Besoin non couvert','Unfilled demand'),
  };
- const totals=query.isError?undefined:query.data;
+ const data=query.isError?undefined:query.data;
+ const scoped=data?.kind==='scoped'?data.totals:null;
+ const totals=data?.kind==='full'?data.totals:undefined;
  const observed=totals?.status==='empty'?undefined:totals;
  const numericHours=(hours:number|null|undefined)=>typeof hours==='number'?formatP6Number(hours,{locale})+' h':null;
  const keys=absenceOnly?(['absenceHours'] as const):(Object.keys(labels) as (keyof typeof labels)[]);
@@ -74,7 +79,13 @@ export function ProjectStaffingCapacityTotals({organizationId,projectId,initialS
    {query.error.message==='denied'?text('Lecture réservée aux acteurs habilités du projet en AAL2.','Read access requires AAL2 and project permission.')
     :text('Les mesures ne sont pas accessibles pour cette période.','Capacity metrics are unavailable for this period.')}
   </P6CoverageNotice>}
-  {showStaffingKpis&&<P6KpiGrid>
+  {scoped&&<P6KpiGrid>
+    <ResourceKpiCard icon={Users} label={labels.assignedHours} value={numericHours(scoped.assignedHours)}
+      description={text('Affectations de ce projet sur la période.','Assignments to this project during the period.')}/>
+    <ResourceKpiCard icon={AlertTriangle} label={labels.undercoverageHours} value={numericHours(scoped.undercoverageHours)}
+      description={text('Besoins de ce projet restant sans couverture.','Unfilled demand on this project.')}/>
+  </P6KpiGrid>}
+  {showStaffingKpis&&!scoped&&<P6KpiGrid>
     <ResourceKpiCard icon={CalendarClock} label={labels.netHours} value={numericHours(observed?.netHours)}
       description={text('Capacité contractuelle moins les absences approuvées.','Contractual capacity less approved absences.')}/>
     <ResourceKpiCard icon={Users} label={labels.assignedHours} value={numericHours(observed?.assignedHours)}

@@ -9,6 +9,7 @@ import {domainLabel} from "@/lib/p6-ui/domainLabels";
 import {validAuditReason} from "@/lib/p6-ui/reason";
 import {formatP6DateTime} from "@/lib/p6-ui/formatters";
 import {delegatedWbsPath} from "@/lib/projects/planningWorkspaceNavigation";
+import {nexaStaffingWeek} from "@/lib/hr/nexaFounderRecords";
 import {
  adminAccessDelegationRule,adminDelegationExpiry,adminPilotageDelegationOffers,adminProjectDelegationOffers,canShortenDelegation,isShorterDelegationExpiry,isAdminPilotageDelegationOption,isAdminProjectDelegationOption,isAdminProjectDelegationScope,PILOTAGE_ACCESS_SHARING_SCOPE,sameDelegationOption,validAdminAccessDelegationPayload,
  type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminAccessDelegationRule,type AdminProjectDelegationOffer,
@@ -30,6 +31,7 @@ const fr={
  projectApproval:"Approbations prévues par les workflows sur ce projet. Le droit de lecture du bénéficiaire et sa session renforcée restent requis.",
  governance:"Comptes rendus du projet",governanceWrite:"Créer, modifier et réviser les comptes rendus du projet.",
  governanceApprove:"Valider les comptes rendus du projet. Le droit de lecture du bénéficiaire et sa session renforcée restent requis.",
+ staffingScope:"Staffing du projet",staffingRead:"Lecture de la charge et du besoin non couvert du projet. Lecture Projet et session renforcée requises.",staffingLink:"Lien Staffing du bénéficiaire",
  pilotageScope:"Accès et partage",pilotageRead:"Lecture des seules règles du bénéficiaire dans cette organisation.",checkingPilotage:"Vérification du périmètre et de l’échéance…",
  pilotageUnavailable:"Impossible de vérifier l’offre pour ce compte.",pilotageDenied:"Cette consultation ne peut pas être attribuée à ce compte.",
  checkingProject:"Vérification des droits sur ce projet…",projectUnavailable:"Le catalogue de ce projet est indisponible.",
@@ -49,6 +51,7 @@ const en:typeof fr={
  projectApproval:"Approvals supported by this project's workflows. The recipient still needs read access and a verified MFA session.",
  governance:"Project records",governanceWrite:"Create, edit and revise reports for this project.",
  governanceApprove:"Validate the project records. The recipient still needs project read access and a verified MFA session.",
+ staffingScope:"Project staffing",staffingRead:"View project workload and unfilled demand. Requires project read access and a verified MFA session.",staffingLink:"Recipient staffing link",
  pilotageScope:"Access and sharing",pilotageRead:"Read only this recipient’s rules within this organization.",checkingPilotage:"Checking scope and expiry…",
  pilotageUnavailable:"The offer for this account could not be verified.",pilotageDenied:"This read-only access cannot be granted to this account.",
  checkingProject:"Checking access to this project…",projectUnavailable:"The catalogue for this project is unavailable.",
@@ -164,7 +167,8 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
    :Boolean(selectedRule&&(operation==="revoke"||validExpiry)));
  const date=(value:string)=>formatP6DateTime(value,{locale,timeZone:"UTC"});
  const scopeTitle=(scope:string)=>({
-  [PILOTAGE_ACCESS_SHARING_SCOPE]:copy.pilotageScope,"projects.planning":copy.planning,"projects.governance":copy.governance,project:copy.project,
+  [PILOTAGE_ACCESS_SHARING_SCOPE]:copy.pilotageScope,"projects.planning":copy.planning,"projects.governance":copy.governance,
+  "resources.staffing":copy.staffingScope,project:copy.project,
  } as Record<string,string>)[scope]??scope;
  const ruleTitle=(rule:AdminAccessDelegationRule)=>[
   domainLabel(rule.module_key,locale),rule.permission_key,scopeTitle(rule.scope_key),
@@ -194,8 +198,11 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
       const active=Date.parse(rule.starts_at)<=openedAt&&(rule.ends_at===null||Date.parse(rule.ends_at)>openedAt);
       const href=active&&isAdminProjectDelegationOption(rule)&&rule.scope_key==="projects.planning"
        ?delegatedWbsPath(tenantReference,rule.scope_id):null;
+      const staffing=tenantReference&&rule.scope_key==="resources.staffing"&&isAdminProjectDelegationOption(rule)&&rule.revoked_at===null
+       ?`/${encodeURIComponent(tenantReference)}/projects/${encodeURIComponent(rule.scope_id)}/ressources?resource_summary=staffing&capacity_from=${nexaStaffingWeek.from}&capacity_to=${nexaStaffingWeek.to}`:null;
       return <li key={rule.id}>{ruleTitle(rule)} · {date(rule.starts_at)} — {rule.ends_at?date(rule.ends_at):copy.noEnd}
        {href&&<> · <Link href={href} prefetch={false} className="font-semibold underline">{copy.wbsLink}</Link></>}
+       {staffing&&<> · <Link href={staffing} prefetch={false} className="font-semibold underline">{copy.staffingLink}</Link></>}
       </li>;
      })}
     </ul>}
@@ -223,6 +230,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
      </select>
     </label>
     {selected?.scope_key==="projects.planning"&&<p className="text-xs sm:col-span-2">{copy.planningRead}</p>}
+    {selected?.scope_key==="resources.staffing"&&<p className="text-xs sm:col-span-2">{copy.staffingRead}</p>}
     {selected?.scope_key==="projects.governance"&&<p className="text-xs sm:col-span-2">
      {selected.permission_key==="APPROVE"?copy.governanceApprove:copy.governanceWrite}
     </p>}

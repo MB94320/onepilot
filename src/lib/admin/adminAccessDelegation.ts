@@ -4,7 +4,7 @@ export const ADMIN_ACCESS_DELEGATION_ACTIONS = [
 export type AdminAccessDelegationAction = (typeof ADMIN_ACCESS_DELEGATION_ACTIONS)[number];
 export type AdminAccessDelegationOption = {module_key:string;permission_key:string;scope_key:string};
 export type AdminProjectDelegationOffer = AdminAccessDelegationOption & {max_ends_at:string|null};
-export type AdminProjectDelegationScope = "project" | "projects.planning" | "projects.governance";
+export type AdminProjectDelegationScope = "project" | "projects.planning" | "projects.governance" | "resources.staffing";
 export const PILOTAGE_ACCESS_SHARING_SCOPE = "pilotage.access_sharing";
 export type AdminAccessDelegationRule = AdminAccessDelegationOption & {
  id:string; organization_id:string; user_id:string; scope_id:string;
@@ -21,11 +21,12 @@ export const sameDelegationOption=(a:AdminAccessDelegationOption,b:AdminAccessDe
  a.module_key===b.module_key&&a.permission_key===b.permission_key&&a.scope_key===b.scope_key;
 
 export function isAdminProjectDelegationScope(value:unknown):value is AdminProjectDelegationScope{
- return value==="project"||value==="projects.planning"||value==="projects.governance";
+ return value==="project"||value==="projects.planning"||value==="projects.governance"||value==="resources.staffing";
 }
 
 export function isAdminProjectDelegationOption(value:AdminAccessDelegationOption){
  if(value.scope_key==="projects.planning")return value.module_key==="projects"&&value.permission_key==="READ";
+ if(value.scope_key==="resources.staffing")return value.module_key==="resources"&&value.permission_key==="READ";
  if(value.scope_key==="projects.governance")return value.module_key==="projects"&&
   (value.permission_key==="WRITE"||value.permission_key==="APPROVE");
  if(value.scope_key!=="project")return false;
@@ -77,7 +78,7 @@ function adminScopedDelegationOffers(value:unknown,tenant:string,recipient:strin
   const end=rawOptions[index].max_ends_at;
   const personal = scope===PILOTAGE_ACCESS_SHARING_SCOPE;
   if(parsed.scope_key!==scope||!(personal?isAdminPilotageDelegationOption(parsed):isAdminProjectDelegationOption(parsed))
-    ||(personal&&end===null)
+    ||((personal||scope==="resources.staffing")&&end===null)
     ||(end!==null&&(!adminAccessDelegationTimestamp(end)||Date.parse(end)<=Date.parse(row.checked_at))))return null;
   offers.push({...parsed,max_ends_at:end});
  }
@@ -132,7 +133,7 @@ export function validAdminAccessDelegationPayload(action:AdminAccessDelegationAc
  if(action==="extend_access_delegation"||action==="shorten_access_delegation")
   return Object.keys(patch).length===1&&adminAccessDelegationTimestamp(patch.ends_at);
  const selected=option(patch);
- return selected!==null&&(isAdminProjectDelegationOption(selected)||
+ return selected!==null&&(selected.scope_key!=="resources.staffing"||adminAccessDelegationTimestamp(patch.ends_at))&&(isAdminProjectDelegationOption(selected)||
   (isAdminPilotageDelegationOption(selected)&&adminAccessDelegationTimestamp(patch.ends_at)))&&uuid(patch.scope_id)&&
   (patch.starts_at==null||adminAccessDelegationTimestamp(patch.starts_at))&&
   (patch.ends_at==null||adminAccessDelegationTimestamp(patch.ends_at))&&

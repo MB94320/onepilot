@@ -112,6 +112,8 @@ test('Staffing GET recalculates comparison only from a complete project and tena
  const otherProject='c2900000-0000-4000-8000-000000000009';
  const needs=Array.from({length:501},(_,i)=>({id:'need-'+i,project_id:projectId,code:'NEED-'+i,title:'Open staffing need',staffing_status:'open'}));
  const reads:{table:string;from:number;to:number}[]=[];
+ const capacityCalls:Record<string,unknown>[]=[];
+ const workload={scope:'project_staffing',periodStart:'2027-03-01',periodEnd:'2027-03-05',status:'complete',assignedHours:7,undercoverageHours:5};
  let scenario:'full'|'empty'|'partial'|'duplicate'|'foreign'|'scope-other'|'denied'|'skills-limit'='full';
  let compared=0;
  class AuthorizationError extends Error{
@@ -141,6 +143,11 @@ test('Staffing GET recalculates comparison only from a complete project and tena
   }},
   '@/lib/supabase/server':{createClient:async()=>({
    async rpc(name:string,args:Record<string,unknown>){
+    if(name==='p6one_project_staffing_capacity'){
+     capacityCalls.push(args);
+     return args.p_project_id===projectId&&scenario!=='denied'?{data:workload,error:null}
+      :{data:null,error:{code:'42501',message:'permission denied'}};
+    }
     assert.equal(name,'p6_project_resource_scope');
     assert.deepEqual(args,{p_tenant:tenant,p_project:projectId});
     const id=scenario==='scope-other'?otherProject:projectId;
@@ -208,6 +215,18 @@ test('Staffing GET recalculates comparison only from a complete project and tena
  scenario='denied';
  assert.equal((await request()).status,403);
  assert.equal((await request('nexa')).status,403);
+ assert.equal(reads.length,earlier);
+ assert.equal(compared,3);
+ const readTotals=(organization=orgId,id=projectId)=>GET(new Request('http://local.test/api/organizations/'+organization+'/projects/'+id+
+  '/staffing?view=capacity-totals&from=2027-03-01&to=2027-03-05'),{params:Promise.resolve({orgId:organization,id})});
+ scenario='full';
+ const totals=await readTotals();
+ assert.equal(totals.status,200);
+ assert.deepEqual(await totals.json(),workload);
+ assert.deepEqual(capacityCalls[0],{p_organization_id:tenant,p_project_id:projectId,p_from:'2027-03-01',p_to:'2027-03-05'});
+ assert.equal((await readTotals('nexa')).status,403);
+ assert.equal((await readTotals(orgId,otherProject)).status,403);
+ assert.equal(capacityCalls.length,2);
  assert.equal(reads.length,earlier);
  assert.equal(compared,3);
 });
@@ -405,4 +424,10 @@ test('the authorized Staffing totals allow only the measure envelope and a valid
  assert.equal(staffingTotals.staffingCapacityPeriod(from,to),true);
  assert.equal(staffingTotals.staffingCapacityPeriod('2027-02-30',to),false);
  assert.equal(staffingTotals.staffingCapacityPeriod(from,'2027-06-06'),false);
+ const scoped={periodStart:from,periodEnd:to,scope:'project_staffing',status:'complete',assignedHours:7,undercoverageHours:5};
+ assert.deepEqual(staffingTotals.readProjectStaffingWorkload(scoped,from,to),scoped);
+ assert.equal(staffingTotals.readStaffingCapacityTotals(scoped,from,to),null);
+ assert.equal(staffingTotals.readProjectStaffingWorkload({...scoped,absenceHours:4},from,to),null);
+ assert.equal(staffingTotals.readProjectStaffingWorkload({...scoped,assignedHours:null},from,to),null);
+ assert.equal(staffingTotals.readProjectStaffingWorkload(scoped,'2027-03-02',to),null);
 });
