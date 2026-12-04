@@ -31,6 +31,19 @@ export function supportMandateCommand(input:unknown){
  const reason=typeof row.reason==="string"?row.reason.trim():"";
  if(typeof organization!=="string"||!supportMandateId.test(organization)||!supportParty(party)||typeof id!=="string"||
     !supportMandateId.test(id)||!boundedReason(reason))return null;
- if(party==="platform"?(action!=="request"&&action!=="withdraw"):(action!=="approve"&&action!=="decline"&&action!=="revoke"))return null;
+ if(party==="platform"){
+  if(action!=="request"&&action!=="withdraw")return null;
+ }else if(action!=="approve"&&action!=="decline"&&action!=="revoke")return null;
  return {organization:organization.toLowerCase(),party,action,id:id.toLowerCase(),reason} as const;
+}
+
+const actionState={request:"pending",approve:"approved",decline:"declined",withdraw:"withdrawn",revoke:"revoked"} satisfies Record<SupportAction,SupportState>;
+
+export function supportMandateCommandReceipt(raw:unknown,command:NonNullable<ReturnType<typeof supportMandateCommand>>){
+ const page=projectSupportMandate(raw,command.organization,command.party);
+ const mandate=page?.mandate;
+ if(!mandate||mandate.id!==command.id||mandate.state!==actionState[command.action])return null;
+ if(command.action==="request"&&mandate.decision_reason!==null)return null;
+ const recordedReason=command.action==="request"?mandate.reason:mandate.decision_reason;
+ return recordedReason===command.reason?page:null;
 }

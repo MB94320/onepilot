@@ -2,7 +2,7 @@
 
 import {cookies} from "next/headers";
 import {activeAdminMembership,requireAdminSection} from "@/lib/admin/adminContext";
-import {projectSupportMandate,supportMandateCommand,supportMandateId,supportParty,type SupportParty} from "@/lib/admin/adminSupportMandate";
+import {projectSupportMandate,supportMandateCommand,supportMandateCommandReceipt,supportMandateId,supportParty,type SupportParty} from "@/lib/admin/adminSupportMandate";
 import {isOvhDemoDeployment} from "@/lib/auth/ovhDemoDeployment";
 import {getAdminContext} from "@/lib/server/admin/context";
 import {ROLE_SIMULATION_COOKIE} from "@/lib/server/authorization/requireOrganizationAccess";
@@ -33,13 +33,19 @@ export async function readSupportMandate(organization:string,party:SupportParty)
 export async function saveSupportMandate(raw:unknown){
  const command=supportMandateCommand(raw);
  if(!command)return {state:"invalid"} as const;
+ let submitted=false;
  try{
   const db=await supportDatabase(command.organization,command.party);
   if(!db)return {state:"unavailable"} as const;
-  const response=await db.rpc("p6_admin_support_mandate_command" as never,{p_tenant:command.organization,p_party:command.party,
+  const target={p_tenant:command.organization,p_party:command.party};
+  submitted=true;
+  const response=await db.rpc("p6_admin_support_mandate_command" as never,{...target,
    p_action:command.action,p_request:command.id,p_reason:command.reason} as never);
-  if(response.error)return {state:response.error.code==="40001"?"conflict":"unavailable"} as const;
-  const page=projectSupportMandate(response.data,command.organization,command.party);
-  return page?.mandate?.id===command.id?{state:"saved",page} as const:{state:"unavailable"} as const;
- }catch{return {state:"unavailable"} as const;}
+  if(response.error)return {state:response.error.code==="40001"?"conflict":
+   response.error.code==="42501"||response.error.code==="22023"?"unavailable":"verification_pending"} as const;
+  if(!supportMandateCommandReceipt(response.data,command))return {state:"verification_pending"} as const;
+  const persisted=await db.rpc("p6_admin_support_mandate" as never,target as never,{get:true});
+  const page=persisted.error?null:supportMandateCommandReceipt(persisted.data,command);
+  return page?{state:"saved",page} as const:{state:"verification_pending"} as const;
+ }catch{return {state:submitted?"verification_pending":"unavailable"} as const;}
 }
