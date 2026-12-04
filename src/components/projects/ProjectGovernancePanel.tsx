@@ -15,6 +15,7 @@ import {goldenInputClassName, goldenDatasetSelectClassName} from '@/components/g
 import {formatP6Date, formatP6DateTime, formatP6Number} from '@/lib/p6-ui/formatters';
 import {canOperateProjectRecord,findProjectRecordReceipt,hasProjectRecordScope,projectRecordFields,projectRecordKinds,projectRecordLabels,sendProjectRecordIntent,validateProjectRecordRequest,type ProjectRecordIntent,type ProjectRecordContent,type ProjectRecordKind,type ProjectRecordOperation,type RaciRow} from '@/lib/business/projectGovernance';
 import {CanonicalQualityRecordForm} from '@/components/quality/CanonicalQualityRecordForm';
+import {projectCollaboratorResponsibilities} from '@/lib/projects/projectCollaboratorResponsibilities';
 
 type Task = {id: string; code: string; wbs: string; name: string; startDate: string|null; dueDate: string|null; plannedHours: number; responsibleId: string|null};
 type Snapshot = BaselineSnapshotData & {project: {id: string; code: string; name: string}; tasks: Task[]; risks: {id: string; code: string; title: string; status: string}[]};
@@ -44,7 +45,7 @@ function ProjectGovernanceForScope({orgId,projectId,canExport=false,activeOrgani
   const canonicalProjectId=projectId.toLowerCase();
   const url = `/api/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/governance`;
   const query = useQuery<Detail>({queryKey: ['project-governance', activeOrganization, canonicalProjectId, actorId],
-   retry:false,queryFn:async ({signal})=>{
+   retry:false,refetchOnMount:'always',queryFn:async ({signal})=>{
     const response = await fetch(url, {signal, cache: 'no-store'});
     const data = await response.json(); if (!response.ok) throw Error(data.message);
     if(!hasProjectRecordScope(data,activeOrganization,canonicalProjectId))
@@ -52,6 +53,7 @@ function ProjectGovernanceForScope({orgId,projectId,canExport=false,activeOrgani
     return data as Detail;
   }});
   const [selectedId, setSelectedId] = useState('');
+  const [selectedCollaborator,setSelectedCollaborator]=useState('');
   const [viewing, setViewing] = useState(false);
   const [closureAction,setClosureAction]=useState(false);
   const [editor, setEditor] = useState<Editor|null>(null);
@@ -68,6 +70,9 @@ function ProjectGovernanceForScope({orgId,projectId,canExport=false,activeOrgani
   const canApproveRecord=canWriteOperation('VALIDATE_PROJECT_RECORD');
   const scopeUnavailable=text('Actualisez la fiche et vérifiez vos droits sur le projet.','Refresh the record and check your access to this project.');
   const people = data?.people ?? [];
+  const collaboration=data&&query.isSuccess&&query.isFetchedAfterMount&&!query.isFetching
+   ? projectCollaboratorResponsibilities(data,activeOrganization,canonicalProjectId) : null;
+  const selectedInProject=collaboration?.people.some(member=>member.id===selectedCollaborator)?selectedCollaborator:'';
   const person = (id?: string|null) => people.find(item => item.id === id)?.name ?? (id || 'Non renseigné');
   const personOptions = [{value: '', label: 'Choisir une ressource'}, ...people.map(item => ({value: item.id, label: item.name}))];
   async function executeIntent(intent:ProjectRecordIntent,receiptId:string|null,retry:boolean){
@@ -182,6 +187,22 @@ function ProjectGovernanceForScope({orgId,projectId,canExport=false,activeOrgani
     </P6SectionCard>}
     {query.isPending ? <p role="status">Chargement de la gouvernance…</p> : query.error ? <P6EmptyState title="Gouvernance non disponible" description={query.error.message}
       action={<P6Button loading={query.isFetching} onClick={()=>void query.refetch()}>{text('Relancer la lecture','Retry read')}</P6Button>}/> : !data?.projectRecordsV1 ? <P6EmptyState title="Contrat de gouvernance non activé" description="Aucun compte rendu n’est simulé."/> : <>
+      {collaboration&&collaboration.people.length>0&&<P6Accordion title={text('Responsabilités par collaborateur','Responsibilities by collaborator')}>
+        <div className="space-y-3">
+          <P6SearchableSelect label={text('Collaborateur','Collaborator')} value={selectedInProject}
+            options={[{value:'',label:text('Tous les collaborateurs visibles','All visible collaborators')},
+             ...collaboration.people.map(member=>({value:member.id,label:member.name}))]} onChange={setSelectedCollaborator}/>
+          <P6DataTable label={text('Responsabilités du projet','Project responsibilities')}
+            contextKey="project-governance-collaborators" canExport={canExport} canCopy={canExport}
+            rows={selectedInProject?collaboration.rows.filter(row=>row.personId===selectedInProject):collaboration.rows}
+            columns={[
+              {key:'collaborator',label:text('Collaborateur','Collaborator'),value:row=>row.collaborator},
+              {key:'task',label:text('Activité WBS','WBS activity'),value:row=>row.task},
+              {key:'wbs',label:text('Responsable du planning','Planning assignee'),value:row=>row.wbsResponsible?text('Oui','Yes'):'—'},
+              {key:'raci',label:'RACI',value:row=>row.komVersion===null?'—':`${row.raciRoles.join(' / ')} · KOM V${row.komVersion}`},
+            ]}/>
+        </div>
+      </P6Accordion>}
       <P6SectionCard title="Revue de clôture — décision distincte du RETEX" description="Une action critique ouverte, une exigence critique non conforme ou une NC ouverte interdit la clôture ; un RETEX validé ne les lève pas.">
         <P6PropertyGrid columns={2} items={[
           {label:'Décision de clôture',value:<P6SemanticBadge label={data.closeout?.review?.decision==='NO_GO'?'Clôture refusée':data.closeout?.review?.decision==='CONDITIONAL_GO'?'Clôture sous réserves':data.closeout?.canClose?'Clôture autorisée':'Non évaluée / bloquée'} tone={data.closeout?.canClose?'success':data.closeout?.review?.decision==='NO_GO'?'danger':'warning'}/>},
