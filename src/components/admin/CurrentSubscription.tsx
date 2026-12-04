@@ -7,12 +7,13 @@ import { domainLabel } from '@/lib/p6-ui/domainLabels';
 import { formatP6Number, p6MeasuredNumber } from '@/lib/p6-ui/formatters';
 import type { AdminRow } from '@/lib/server/admin/readModel';
 import { adminSubscriptionEntitlementCoverage, adminSubscriptionEntitlementSource } from '@/lib/admin/subscriptionEntitlementCoverage';
-import { currentSubscriptionDate, currentSubscriptionGuarantee, currentSubscriptionLicense, currentSubscriptionPrice } from '@/lib/admin/currentSubscription';
+import { currentSubscriptionDate, currentSubscriptionGuarantee, currentSubscriptionLicense, currentSubscriptionManualWindow, currentSubscriptionPrice } from '@/lib/admin/currentSubscription';
 
 const subscriptionCopy = {
  FR: {
   title:'Mon abonnement', description:'Conditions réellement souscrites. Aucun paiement ou prorata simulé. Un module inclus nécessite toujours des permissions et un périmètre autorisés.',
   empty:'Aucun contrat courant dans le périmètre', emptyDetail:'Vérifiez le périmètre et la disponibilité de la source des abonnements.',
+  manualTitle:'Licence manuelle', starts:'Début de validité (UTC)', ends:'Fin de validité (UTC, exclue)',
   contract:'Tarification contractuelle', historical:'Ancien tarif souscrit / version précédente. Tarif distinct du catalogue courant.',
   taxIncluded:'TTC', taxExcluded:'HT · par licence utilisateur', version:'Version', cycle:'Cycle', annual:'Annuel', monthly:'Mensuel', manual:'Manuel',
   trial:'Essai', days:'jours', day:'jour', seats:'Licences utilisateurs', purchased:'Licences souscrites', used:'Utilisées', reserved:'Réservées', available:'Disponibles',
@@ -27,6 +28,7 @@ const subscriptionCopy = {
  EN: {
   title:'My subscription', description:'Review your subscribed terms and licence usage. Each included module requires its own permissions and scope.',
   empty:'No current contract in scope', emptyDetail:'Check the selected scope and the availability of the subscription source.',
+  manualTitle:'Manual licence', starts:'Valid from (UTC)', ends:'Valid until (UTC, exclusive)',
   contract:'Contract pricing', historical:'Previously subscribed rate or version. The current catalogue has separate pricing.',
   taxIncluded:'Tax included', taxExcluded:'Excluding tax · per user licence', version:'Version', cycle:'Billing cycle', annual:'Annual', monthly:'Monthly', manual:'Manual',
   trial:'Trial', days:'days', day:'day', seats:'User licences', purchased:'Purchased licences', used:'Used', reserved:'Reserved', available:'Available',
@@ -57,6 +59,7 @@ export function CurrentSubscription({rows,licenses,guarantees,canonicalEntitleme
    const benefits=Array.isArray(row.benefits)?row.benefits.filter((label):label is string=>typeof label==='string'&&!!label.trim()):[];
    const coverage=adminSubscriptionEntitlementCoverage(row.entitlements,adminSubscriptionEntitlementSource(row.plan_version_id,canonicalPlanVersionId,canonicalEntitlements));
    const license=currentSubscriptionLicense(row,licenses);
+   const manualWindow=currentSubscriptionManualWindow(row,locale,copy.missing);
    const guarantee=currentSubscriptionGuarantee(row,guarantees);
    const seats=[
     {key:'purchased',label:copy.purchased,value:row.plan_code==='solo'?1:license?.licensed_seats},
@@ -71,8 +74,8 @@ export function CurrentSubscription({rows,licenses,guarantees,canonicalEntitleme
    return <article key={row.id} className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
     <div>
      <h3 className="break-words font-semibold">{String(row.plan_name??copy.missing)} · {String(row.organization??copy.missing)}</h3>
-     <p className="text-xl font-bold">{currentSubscriptionPrice(amount,row.currency,cycle,locale)??copy.contract}</p>
-     {version!==null&&version<=2?<p className="text-xs font-semibold text-amber-800 dark:text-amber-200">{copy.historical}</p>
+     <p className="text-xl font-bold">{manualWindow?copy.manualTitle:currentSubscriptionPrice(amount,row.currency,cycle,locale)??copy.contract}</p>
+     {manualWindow?null:version!==null&&version<=2?<p className="text-xs font-semibold text-amber-800 dark:text-amber-200">{copy.historical}</p>
       :<p className="text-xs">{row.plan_code==='solo'?copy.taxIncluded:copy.taxExcluded}</p>}
     </div>
     <p className="text-xs">{copy.version} {number(version)} · {copy.cycle} · {copy[cycle]} · {copy.trial} · {trialDays===null?copy.missing:number(trialDays)+' '+(trialDays===1?copy.day:copy.days)}</p>
@@ -84,7 +87,10 @@ export function CurrentSubscription({rows,licenses,guarantees,canonicalEntitleme
      </dd></div>;
     })}</dl>
     <p className="text-xs text-slate-600 dark:text-slate-300">{copy.limit} · {number(row.included_seats)}. {copy.limitDetail}</p>
-    <p className="text-xs">{copy.renewal} · {date(row.renews_at)}</p>
+    {manualWindow?<dl className="grid grid-cols-2 gap-2 text-xs">
+     <div><dt className="font-medium">{copy.starts}</dt><dd>{manualWindow.startsAt}</dd></div>
+     <div><dt className="font-medium">{copy.ends}</dt><dd>{manualWindow.endsAt}</dd></div>
+    </dl>:<p className="text-xs">{copy.renewal} · {date(row.renews_at)}</p>}
     <p className="text-xs">{copy.guarantee} · {guaranteeText}</p>
     <div className="flex flex-wrap items-center gap-2 text-xs"><span>{copy.benefits}</span><P6OverflowList title={copy.benefits} items={benefits.map(label=>({id:label,label}))}/></div>
     <div className="flex flex-wrap items-center gap-2 text-xs"><span>{copy.modules}</span><P6OverflowList title={copy.modules} items={coverage.planModules.map(key=>({id:key,label:domainLabel(key.slice(7),locale)}))}/></div>

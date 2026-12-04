@@ -728,6 +728,14 @@ Bilan V7.0 – 1 PASS, 22 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23.
 
 Bilan V7.0 – 1 PASS, 22 PARTIAL, 0 BLOCKED, 0 FAIL, 0 NOT TESTED sur 23.
 
+### V10.1 — Recettes Administration sur DEMO
+
+- **ADM-02 / ADM-22 · PARTIAL** — Sur 267643bc91fe730e6a075610f85f83c31ac97524, Chrome Founder ouvre la fiche de la société synthétique par UUID alors que le registre reste filtré sur NEXA. La fiche revient après F5 et sa fermeture conserve le filtre du registre. EN, thème sombre, mobile et le cycle administratif commercial restent ouverts.
+- **ADM-05 · PARTIAL** — Sous propriétaire ORION AAL2, suspension de writer depuis le menu vérifiée par le reçu du SaaS. Le compte suspendu reçoit HTTP 403 après F5 et l’historique atteste la suspension. La réactivation par le menu demeure à recetter. La commande canonique a restauré l’adhésion active et l’accès HTTP 200.
+- **ADM-15 / ADM-20 · PARTIAL** — Contributeur ASTERIA AAL2, trois alertes concordantes avec les trois tâches autorisées du projet exact et persistantes après F5. L’Externe ORION sans délégation est refusé pour WBS, Gantt, Chemin critique et Alertes, y compris après F5. Le parcours positif en délégation reste à couvrir.
+- **ADM-18 · PARTIAL** — Licence pilote Pro v2 relue sous le propriétaire ORION AAL2 sur 990ac1dfb5727163aaa336ff6a85c106219da014. Contrat manuel, plafond dix places, sept modules métier dans le contexte et refus ASTERIA HTTP 403 après vérification. La couverture des sources et le cycle complet d’offre restent ouverts.
+- **X-04 · PARTIAL** — Run 47305330628, Docker et promotion DEMO réussis. Coolify uvn234pxeas91muxqyugneh5, HTTPS 200 et SHA exact 267643bc91fe730e6a075610f85f83c31ac97524. Retour applicatif disponible à 990ac1dfb5727163aaa336ff6a85c106219da014.
+
 ### V10.1 — Reprise runner et livraison Administration
 
 Préflight CI passé dans le run 47300325377. La première promotion API a servi ec7c57397f07157d878e8c99e733c3bd0dbe6a61 (1cpeocsgjjeddp4rgwcjdrpf). Le rollback Coolify qrxuwkrzclhg8vbddfcsp6ml a rétabli 0a7f3eec181db5c943e76e8cc7cb2edcd9da163c avec HTTPS 200 et le port amont 3000. Le run 47301834833 (job 144935892329), lancé automatiquement au push, a promu 990ac1dfb5727163aaa336ff6a85c106219da014 via Coolify (isdi658blnlt2mcnaityafge). HTTPS 200, SHA servi exact et port amont 3000. La recette Founder a confirmé la conservation de la référence incomplète après F5 et le résultat unique pour la référence exacte. La recette AAL2 propriétaire et contributeur a confirmé la persistance après F5 et le refus intertenant HTTP 403. Les références sont avancées par un opérateur du dépôt via Git, sans SSH vers OVHcloud.

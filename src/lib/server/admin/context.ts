@@ -82,8 +82,11 @@ export const getAdminContext = cache(async (scope: AdminScope, reference?: strin
   if (subscription.error) throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
   const entitlement = subscription.data ? await db.from("canonical_plan_entitlements" as never).select("entitlement_key,enabled").eq("plan_version_id",subscription.data.plan_version_id) : {data:[],error:null};
   if (entitlement.error) throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
-  const keys = (entitlement.data as unknown as Array<{entitlement_key:string;enabled:boolean}> ?? []).filter(e=>e.enabled).map(e=>e.entitlement_key);
-  const context = resolveAdminContext({scope, actorId:user.id, founder, tenant:{id:org.id,name:org.name,reference:org.slug || org.id}, membership, verifiedFounderTenantRole, entitled, entitlements:keys,entitlementPlanVersionId:subscription.data?.plan_version_id ?? null});
+  const entitlementRows = entitlement.data as unknown as Array<{entitlement_key:string;enabled:boolean}> | null;
+  const keys = (entitlementRows ?? []).filter(e=>e.enabled).map(e=>e.entitlement_key);
+  // RLS can hide every row while the subscription remains visible.
+  const entitlementPlanVersionId = entitlementRows?.length ? subscription.data?.plan_version_id ?? null : null;
+  const context = resolveAdminContext({scope, actorId:user.id, founder, tenant:{id:org.id,name:org.name,reference:org.slug || org.id}, membership, verifiedFounderTenantRole, entitled, entitlements:keys,entitlementPlanVersionId});
   const mayReadTenantAccessCapabilities=context.authoritySource!=="platform_superadmin"&&!(await cookies()).has(ROLE_SIMULATION_COOKIE);
   const [capability,audit,delegation,invitation] = await Promise.all([
     readMembershipCapabilities(db,org.id),

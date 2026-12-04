@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {currentSubscriptionDate,currentSubscriptionGuarantee,currentSubscriptionLicense,currentSubscriptionPrice} from '../../src/lib/admin/currentSubscription.ts';
+import {currentSubscriptionDate,currentSubscriptionGuarantee,currentSubscriptionLicense,currentSubscriptionManualWindow,currentSubscriptionPrice} from '../../src/lib/admin/currentSubscription.ts';
 
 const subscription={id:'contract-a',organization_id:'tenant-a'};
 const exact={subscription_id:'contract-a',organization_id:'tenant-a',licensed_seats:15};
@@ -32,4 +32,15 @@ test('subscribed amount is locale- and currency-aware without defaulting missing
  assert.equal(currentSubscriptionPrice(90,'EUR','manual','en'),null);
  assert.equal(currentSubscriptionDate('2027-02-01T00:00:00Z','en','Not provided'),'2027/02/01');
  assert.equal(currentSubscriptionDate(undefined,'fr','Non renseigné'),'Non renseigné');
+});
+
+test('manual licences show their exact UTC validity without inventing contractual dates',()=>{
+ const row={billing_cycle:'manual',starts_at:'2026-12-03T19:00:00-05:00',ends_at:'2026-12-10T00:00:00Z'};
+ assert.deepEqual(currentSubscriptionManualWindow(row,'fr','Non renseigné'),{
+  startsAt:'04/12/2026 · 00:00',endsAt:'10/12/2026 · 00:00',
+ });
+ assert.deepEqual(currentSubscriptionManualWindow({...row,starts_at:null,ends_at:'invalid'},'en','Not provided'),{
+  startsAt:'Not provided',endsAt:'Not provided',
+ });
+ assert.equal(currentSubscriptionManualWindow({...row,billing_cycle:'annual'},'en','Not provided'),null);
 });

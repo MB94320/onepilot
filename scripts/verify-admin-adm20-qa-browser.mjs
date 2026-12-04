@@ -181,7 +181,8 @@ const planningDenied=/^(Planning access denied|Accès à la planification refus�
 const planningPath=(tenant,projectId,view)=>`/${tenant.slug}/projects/gantt?${new URLSearchParams({access:"wbs",view,projectId})}`;
 
 async function observeScopedPlanning(page,scenario){
- const viewLabels={wbs:/^WBS$/,gantt:/^Gantt$/,critical:/^(Chemin critique|Critical path)$/};
+ const viewLabels={wbs:/^WBS$/,gantt:/^Gantt$/,critical:/^(Chemin critique|Critical path)$/,alerts:/^(Alertes|Alerts)$/};
+ const views=Object.keys(viewLabels);
  const switcher=page.getByRole("group",{name:/^(Vue de planification|Planning view)$/});
  const delegated=page.getByText(/^(Délégation projet en lecture seule|Read-only project delegation)$/);
  const denied=page.getByRole("heading",{name:planningDenied}).first();
@@ -195,6 +196,7 @@ async function observeScopedPlanning(page,scenario){
   assert.equal(await delegated.isVisible(),false,"A denied route rendered project data.");
  };
  await open(scenario.tenant,planningProject,"wbs");
+ let alertCount=null;
  if(expected==="visible"){
   await delegated.waitFor({timeout:20000});
   const title=page.getByRole("heading",{name:/^(Planification|Planning) · /}).first();
@@ -210,7 +212,7 @@ async function observeScopedPlanning(page,scenario){
   await verifyWbs();
   await page.reload({waitUntil:"domcontentloaded"});
   await verifyWbs();
-  for(const view of ["gantt","critical"]){
+  for(const view of views.slice(1)){
    const selector=switcher.getByRole("button",{name:viewLabels[view]});
    await selector.click();
    await page.waitForURL(url=>url.origin===origin&&url.searchParams.get("view")===view&&url.searchParams.get("projectId")===planningProject);
@@ -218,9 +220,16 @@ async function observeScopedPlanning(page,scenario){
     await selector.and(page.locator('[aria-pressed="true"]')).waitFor({timeout:20000});
     assert.equal(await title.innerText(),projectHeading,"Switching views changed the exact project.");
     if(view==="gantt")await page.getByRole("button",{name:chartTask}).first().waitFor({timeout:20000});
-    else {
+    else if(view==="critical"){
      await page.getByRole("button",{name:/^(Afficher le chemin critique|Show critical path)$/}).click();
      await page.locator("[data-p6-pert]").getByRole("button",{name:chartTask}).first().waitFor({timeout:20000});
+    }else{
+     await page.getByRole("heading",{name:/^(Alertes de planification|Planning alerts)$/}).waitFor({timeout:20000});
+     const summary=page.getByText(/^(Points nécessitant une action|Items requiring action)$/,{exact:true});
+     const count=(await summary.locator("..").locator("dd").innerText()).trim();
+     assert.match(count,/^\d+$/,"The planning alert count must be displayed for the authorized project.");
+     if(alertCount===null)alertCount=Number(count);
+     else assert.equal(Number(count),alertCount,"The displayed alert count changed after reloading the same project.");
     }
    };
    await verifyContent();
@@ -234,19 +243,19 @@ async function observeScopedPlanning(page,scenario){
   await assertDenied();
   await page.reload({waitUntil:"domcontentloaded"});
   await assertDenied();
-  for(const view of ["gantt","critical"]){
+  for(const view of views.slice(1)){
    await open(scenario.tenant,planningProject,view);
    await assertDenied();
   }
  }
- for(const view of ["wbs","gantt","critical"]){
+ for(const view of views){
   await open(scenario.tenant,otherProject,view);
   await assertDenied();
  }
- await open(scenario.other,scenario.other.project,"gantt");
+ await open(scenario.other,scenario.other.project,"alerts");
  await assertDenied();
  await assertQaBuild(page,build);
- console.log("ADM20_PLANNING_REPRESENTATIONS",{scenario:scenarioKey,expected,project:planningProject,views:Object.keys(viewLabels),f5:true,otherProjectDenied:true,foreignTenantDenied:true});
+ console.log("ADM20_PLANNING_REPRESENTATIONS",{scenario:scenarioKey,expected,project:planningProject,views,f5:true,alertCount,otherProjectDenied:true,foreignTenantDenied:true});
 }
 
 const email=actorEmail(scenario);

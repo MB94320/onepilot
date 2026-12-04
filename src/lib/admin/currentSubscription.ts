@@ -1,4 +1,4 @@
-import {formatP6Currency, formatP6Date, p6MeasuredNumber} from '../p6-ui/formatters.ts';
+import {formatP6Currency, formatP6Date, formatP6DateTime, p6MeasuredNumber} from '../p6-ui/formatters.ts';
 
 import {accountSubscriptionReceipt} from "../subscription/accountSubscriptionConfirmation.ts";
 
@@ -46,4 +46,10 @@ export function currentSubscriptionPrice(amount: unknown, currency: unknown, cyc
 
 export function currentSubscriptionDate(value: unknown, locale: 'fr'|'en', fallback: string) {
   return formatP6Date(typeof value === 'string' ? value : null, {locale, fallback});
+}
+
+export function currentSubscriptionManualWindow(row: SubscriptionRow, locale: 'fr'|'en', fallback: string) {
+  if (row.billing_cycle !== 'manual') return null;
+  const format = (value: unknown) => formatP6DateTime(typeof value === 'string' ? value : null, {locale, timeZone:'UTC', fallback});
+  return {startsAt: format(row.starts_at), endsAt: format(row.ends_at)};
 }

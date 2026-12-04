@@ -52,7 +52,7 @@ test('the active Admin subscription route reconciles tenant context only and loc
  assert.match(workspace,/canonicalPlanVersionId=\{context\.scope==='tenant'\?context\.entitlementPlanVersionId:null\}/);
  assert.match(workspace,/language=\{language\}/);
  assert.match(subscription,/adminSubscriptionEntitlementSource\(row\.plan_version_id,canonicalPlanVersionId,canonicalEntitlements\)/);
- assert.match(serverContext,/entitlementPlanVersionId:subscription\.data\?\.plan_version_id \?\? null/);
+ assert.match(serverContext,/entitlementPlanVersionId = entitlementRows\?\.length \? subscription\.data\?\.plan_version_id \?\? null : null/);
  assert.match(subscription,/Plan modules match the canonical entitlement registry/);
  assert.match(subscription,/Les modules du plan correspondent au registre canonique des entitlements/);
  assert.doesNotMatch(subscription,/canonicalEntitlements.*(?:set|insert|update|upsert|delete)/i);

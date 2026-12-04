@@ -20,7 +20,6 @@ const {chromium}=require(bundle??"playwright");
 const demoCompany="7c6d9571-76da-45e1-a5e4-0ec651404afd";
 const demoApi="https://rstazhtzkfftspusooqc.supabase.co";
 const demoCompanyPath="/platform/admin/organizations?org_field=reference&org_query="+demoCompany;
-
 async function verifyPilotLicence(page){
   const company=page.getByRole("row").filter({hasText:/QA V1.*Entreprise de recette/i});
   await company.waitFor({timeout:20000});
@@ -33,18 +32,35 @@ async function verifyPilotLicence(page){
     return url.origin===demoApi && url.pathname==="/rest/v1/platform_subscriptions" &&
       response.request().method()==="GET" && url.searchParams.get("select")?.includes("is_current");
   };
-  const existing=page.waitForResponse(subscriptions,{timeout:20000});
-  await page.goto(origin+"/platform/admin/subscriptions",{waitUntil:"domcontentloaded"});
-  const source=await existing;
-  assert.ok(source.ok(),"Could not verify existing DEMO subscriptions.");
-  const rows=await source.json();
-  assert.ok(Array.isArray(rows),"Unexpected subscription register response.");
+  async function readSubscriptions(navigate){
+    const navigationStarted=Date.now();
+    const response=page.waitForResponse(candidate=>subscriptions(candidate)&&
+      candidate.request().timing().startTime>=navigationStarted,{timeout:20000}).then(async candidate=>{
+      assert.ok(candidate.ok(),"Could not verify existing DEMO subscriptions.");
+      const body=await candidate.json();
+      assert.ok(Array.isArray(body),"Unexpected subscription register response.");
+      return body;
+    });
+    const [rows]=await Promise.all([response,navigate()]);
+    return rows;
+  }
+  async function verifyPersistence(subscriptionId,planId,endsAt){
+    const rows=await readSubscriptions(()=>page.reload({waitUntil:"domcontentloaded"}));
+    const current=rows.filter(row=>row.organization_id===demoCompany&&row.is_current);
+    assert.equal(current.length,1,"The fixture must have one current subscription after F5.");
+    assert.ok(current.some(row=>row.id===subscriptionId&&row.status==="trialing"&&row.billing_cycle==="manual"&&
+      row.source==="manual_admin"&&row.plan_version_id===planId&&Date.parse(row.ends_at)===Date.parse(endsAt)),
+      "The pilot licence is missing or changed after F5.");
+  }
+  const rows=await readSubscriptions(()=>page.goto(origin+"/platform/admin/subscriptions",{waitUntil:"domcontentloaded"}));
   const current=rows.filter(row=>row.organization_id===demoCompany&&row.is_current);
   if(current.length){
     assert.equal(current.length,1,"The fixture has multiple current subscriptions. No changes were made.");
-    assert.ok(current[0].status==="trialing"&&current[0].billing_cycle==="manual"&&current[0].source==="manual_admin",
-      "The fixture has an unexpected current contract. No changes were made.");
-    console.log("QA_PILOT_LICENCE_ALREADY_CURRENT",current[0].id,current[0].ends_at);
+    const [pilot]=current;
+    assert.ok(pilot.status==="trialing"&&pilot.billing_cycle==="manual"&&pilot.source==="manual_admin"&&
+      Number.isFinite(Date.parse(pilot.ends_at)), "The fixture has an unexpected current contract. No changes were made.");
+    await verifyPersistence(pilot.id,pilot.plan_version_id,pilot.ends_at);
+    console.log("QA_PILOT_LICENCE_ALREADY_CURRENT_AFTER_F5",pilot.id,pilot.ends_at);
     return;
   }
   assert.ok(rows.every(row=>row.organization_id!==demoCompany),"The fixture has subscription history. No changes were made.");
@@ -79,16 +95,7 @@ async function verifyPilotLicence(page){
   assert.equal(receipt.status,"trialing");
   assert.ok(receipt.subscription_id,"DEMO did not return a subscription reference.");
   await panel.waitFor({state:"hidden"});
-  const reloadStarted=Date.now();
-  const refreshed=page.waitForResponse(response=>subscriptions(response)&&response.request().timing().startTime>=reloadStarted,{timeout:20000})
-    .then(async response=>{
-      assert.ok(response.ok(),"Subscription persistence could not be verified.");
-      return response.json();
-    });
-  await page.reload({waitUntil:"domcontentloaded"});
-  assert.ok((await refreshed).some(row=>row.id===receipt.subscription_id && row.organization_id===demoCompany
-    && row.is_current && row.status==="trialing" && row.billing_cycle==="manual" && row.source==="manual_admin"
-    && row.plan_version_id===planId),"The pilot licence is missing after F5.");
+  await verifyPersistence(receipt.subscription_id,planId,`${expires}T00:00:00Z`);
   console.log("QA_PILOT_LICENCE_PERSISTED",receipt.subscription_id,expires);
 }
 
