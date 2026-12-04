@@ -28,3 +28,11 @@ export type AdminPlatformIntegrationRuntime = {
  deployment:"ovh_demo"|"unclassified";
  publicDemoUrl:"https://demo.p6one.com"|null;
 };
+
+export type AdminPlatformDependencyState="available"|"empty"|"unavailable";
+export type AdminPlatformIntegrationCheck={
+ checkedAt:string;
+ auth:"available";
+ subscriptions:AdminPlatformDependencyState;
+ catalogue:AdminPlatformDependencyState;
+};
