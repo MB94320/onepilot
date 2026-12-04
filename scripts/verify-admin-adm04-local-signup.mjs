@@ -1,7 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { docker } from './mfa-production-like-runtime.mjs';
+import { signupFrontend, verifySignupInBrowser } from './admin-adm04-local-signup-browser.mjs';
 import { invitationReferencePath } from '../src/lib/admin/adminInvitationClaim.ts';
 
 // Standalone proof using only preloaded local images and synthetic identities.
@@ -11,6 +13,13 @@ const label = `p6one.recipe=${network}`;
 const target = 'adm04_signup';
 const password = () => randomBytes(32).toString('hex');
 const containers = [];
+const [mode, ...rest] = process.argv.slice(2);
+assert.ok(!rest.length && (mode === undefined || mode === "--app-callback" || mode === "--browser"), "Unknown recipe mode");
+const recipeOrigin = mode ? signupFrontend : "http://p6one-local.invalid";
+const callbackSources = mode === "--app-callback" ? Object.fromEntries(
+  ["app/auth/callback/route", "lib/auth/invitationSignup", "lib/auth/loginDestination", "lib/admin/adminInvitationClaim"]
+    .map(path => [path, readFileSync(new URL("../src/" + path + ".ts", import.meta.url), "utf8")]),
+) : null;
 let networkId;
 let stage = 'container preflight';
 
@@ -30,12 +39,14 @@ async function waitFor(test) {
   throw new Error('Readiness timeout');
 }
 
-async function verifySignup(path) {
+async function verifySignup(path, callbackSources) {
   const { strict: check } = require('node:assert');
   const { createHmac, randomBytes } = require('node:crypto');
   const { AuthClient } = require('@supabase/auth-js');
   const authOrigin = 'http://auth:8080';
-  const callback = new URL('http://p6one-local.invalid/auth/callback');
+  const appOrigin = callbackSources ? "http://127.0.0.1:53263" : "http://p6one-local.invalid";
+  const callback = new URL("/auth/callback", appOrigin);
+  if (callbackSources) callback.searchParams.set("intent", "invitation-signup");
   callback.searchParams.set('next', path);
   const mailOrigin = 'http://mail:8025';
   const request = (url, init) => fetch(url, { signal: AbortSignal.timeout(5000), ...init });
@@ -69,12 +80,40 @@ async function verifySignup(path) {
     const returned = new URL(reply.headers.get('location'));
     check.equal(returned.origin, callback.origin);
     check.equal(returned.pathname, callback.pathname);
-    check.deepEqual([...returned.searchParams.keys()].sort(), ['code', 'next']);
+    check.deepEqual([...returned.searchParams.keys()].sort(), callbackSources ? ["code", "intent", "next"] : ["code", "next"]);
     check.equal(returned.searchParams.get('next'), path);
-    const exchange = await client.exchangeCodeForSession(returned.searchParams.get('code'));
-    check.equal(exchange.error, null);
-    check.equal(exchange.data.user.id, signup.data.user.id);
-    check.ok(exchange.data.user.email_confirmed_at);
+    if (callbackSources) {
+      phase = "P6ONE callback integration";
+      const ts = require("typescript");
+      function load(path, imports = {}) {
+        const source = ts.transpileModule(callbackSources[path], { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+        const exports = {};
+        new Function("exports", "require", source)(exports, name => {
+          check.ok(Object.hasOwn(imports, name));
+          return imports[name];
+        });
+        return exports;
+      }
+      process.env.NODE_ENV = "development";
+      process.env.NEXT_PUBLIC_P6ONE_LOCAL_INVITATION_SIGNUP = "1";
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:53264";
+      const route = load("app/auth/callback/route", {
+        "next/server": { NextResponse: Response },
+        "@/lib/auth/loginDestination": load("lib/auth/loginDestination"),
+        "@/lib/auth/invitationSignup": load("lib/auth/invitationSignup", {
+          "../admin/adminInvitationClaim.ts": load("lib/admin/adminInvitationClaim"),
+        }),
+        "@/lib/supabase/server": { createClient: async () => ({ auth: client }) },
+      });
+      const response = await route.GET(new Request(returned));
+      check.equal(response.headers.get("location"), appOrigin + path);
+    } else {
+      const exchange = await client.exchangeCodeForSession(returned.searchParams.get("code"));
+      check.equal(exchange.error, null);
+    }
+    const confirmed = await client.getUser();
+    check.equal(confirmed.data.user.id, signup.data.user.id);
+    check.ok(confirmed.data.user.email_confirmed_at);
 
     phase = 'MFA enrollment and verification';
     const initialAssurance = await client.mfa.getAuthenticatorAssuranceLevel();
@@ -118,7 +157,7 @@ try {
   run('auth', 'public.ecr.aws/supabase/gotrue:v2.192.0', {
     API_EXTERNAL_URL: 'http://auth:8080', GOTRUE_API_HOST: '0.0.0.0', GOTRUE_API_PORT: '8080',
     GOTRUE_DB_DRIVER: 'postgres', GOTRUE_DB_DATABASE_URL: `postgres://supabase_auth_admin:${authPassword}@db:5432/${target}?search_path=auth`,
-    GOTRUE_SITE_URL: 'http://p6one-local.invalid', GOTRUE_URI_ALLOW_LIST: 'http://p6one-local.invalid/auth/callback',
+    GOTRUE_SITE_URL: recipeOrigin, GOTRUE_URI_ALLOW_LIST: recipeOrigin + "/auth/callback",
     GOTRUE_DISABLE_SIGNUP: 'false', GOTRUE_EXTERNAL_EMAIL_ENABLED: 'true', GOTRUE_MAILER_AUTOCONFIRM: 'false',
     GOTRUE_JWT_SECRET: password(), GOTRUE_JWT_AUD: 'authenticated', GOTRUE_JWT_DEFAULT_GROUP_NAME: 'authenticated',
     GOTRUE_MFA_TOTP_ENROLL_ENABLED: 'true', GOTRUE_MFA_TOTP_VERIFY_ENABLED: 'true',
@@ -141,12 +180,17 @@ try {
   stage = 'account and confirmation proof';
   const destination = invitationReferencePath('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002');
   assert.ok(destination);
-  const result = docker(['exec', '-i', runner, 'node', '-'], `(${verifySignup})(${JSON.stringify(destination)});`);
-  assert.equal(result, 'ADM04_LOCAL_AUTH_SIGNUP_PASS');
-  console.log(result, JSON.stringify({ networkInternal: true, publishedPorts: 0, mailCaptured: 1,
-    confirmationRequired: true, pkce: true, referencesPreserved: true, invitationCodeInUrl: false, assurance: 'aal2' }));
-} catch {
-  console.error(`ADM04_LOCAL_AUTH_RUNTIME_FAILED stage=${stage}`);
+  if (mode === "--browser") {
+    await verifySignupInBrowser(runner, destination);
+  } else {
+    const result = docker(['exec', '-i', runner, 'node', '-'], `(${verifySignup})(${JSON.stringify(destination)},${JSON.stringify(callbackSources)});`);
+    assert.equal(result, 'ADM04_LOCAL_AUTH_SIGNUP_PASS');
+    console.log(result, JSON.stringify({ networkInternal: true, publishedPorts: 0, mailCaptured: 1,
+      confirmationRequired: true, pkce: true, appCallback: callbackSources !== null, referencesPreserved: true, invitationCodeInUrl: false, assurance: 'aal2' }));
+  }
+} catch (error) {
+  console.error(error instanceof Error && error.message.startsWith('ADM04_LOCAL_AUTH_BROWSER_FAILED phase=')
+    ? error.message : `ADM04_LOCAL_AUTH_RUNTIME_FAILED stage=${stage}`);
   process.exitCode = 1;
 } finally {
   try {

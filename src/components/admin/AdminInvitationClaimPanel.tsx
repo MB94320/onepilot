@@ -7,6 +7,7 @@ import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import {P6Button,P6CoverageNotice} from "@/components/p6/P6Primitives";
 import {P6ReasonField} from "@/components/p6/P6ReasonField";
 import {invitationClaimRecord,invitationClaimToken,invitationReferencePath,normalizeInvitationClaimId,parseInvitationClaimStatus} from "@/lib/admin/adminInvitationClaim";
+import {localInvitationSignupEnabled} from "@/lib/auth/invitationSignup";
 import {validAuditReason} from "@/lib/p6-ui/reason";
 import {domainLabel} from "@/lib/p6-ui/domainLabels";
 
@@ -33,6 +34,7 @@ const copy={
   secret:"Code à usage unique",
   instructions:"Transmettez le lien et le code séparément par les canaux autorisés. Le code apparaît une seule fois.",
   recipient:"Ouvrir la page de vérification",
+  accountSetup:"Transmettez ce lien de recette au destinataire pour qu’il crée et confirme son compte, puis communique sa référence.",
   copyLink:"Copier le lien de rattachement",
   linkCopied:"Lien copié.",
   linkCopyFailed:"La copie automatique est indisponible. Copiez l’adresse du lien depuis son menu.",
@@ -75,6 +77,7 @@ const copy={
   secret:"One-time code",
   instructions:"Share the link and code separately through authorized channels. The code is shown only once.",
   recipient:"Open the verification page",
+  accountSetup:"Share this test link so the recipient can create and confirm their account, then share their account reference.",
   copyLink:"Copy attachment link",
   linkCopied:"Link copied.",
   linkCopyFailed:"Automatic copy is unavailable. Copy the link address from its menu.",
@@ -147,6 +150,7 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
 
  const profile=loaded&&"profile" in loaded?loaded.profile:null;
  const limitedProfile=profile?.compatibility==="partial_ceiling";
+ const shareForSignup=loaded?.state==="unprepared"&&typeof window!=="undefined"&&localInvitationSignupEnabled(window.location.origin);
  const outsideModules=profile ? profile.outside_modules??profile.selected_modules.filter(module=>!profile.required_modules.includes(module)) : [];
  const profileMessage=profile?.compatibility==="licence_unavailable"?labels.licenceUnavailable:
   profile?.compatibility==="role_profile_unavailable"?labels.roleProfileUnavailable:
@@ -226,10 +230,13 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
     {loaded&&"expires_at" in loaded&&loaded.expires_at&&<div><dt className="font-semibold">{labels.expires}</dt>
      <dd><time dateTime={loaded.expires_at}>{new Date(loaded.expires_at).toLocaleString(language==="FR"?"fr-FR":"en-GB")}</time></dd></div>}
    </dl>
-   {referencePath&&<div className="flex flex-wrap items-center gap-2">
+  </div>}
+  {referencePath&&(token||shareForSignup)&&<div className="space-y-1 text-[13px]">
+   {!token&&<p>{labels.accountSetup}</p>}
+   <div className="flex flex-wrap items-center gap-2">
     <Link href={referencePath} className="font-semibold underline">{labels.recipient}</Link>
     <P6Button type="button" onClick={copyReferenceLink}>{labels.copyLink}</P6Button>
-   </div>}
+   </div>
    {copyStatus&&<p role="status">{labels[copyStatus]}</p>}
   </div>}
   {problem&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{labels[problem]}</p>}

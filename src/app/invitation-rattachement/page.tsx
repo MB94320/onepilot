@@ -4,6 +4,9 @@ import Link from "next/link";
 import {Suspense,useRef,useState,type FormEvent} from "react";
 import {useSearchParams} from "next/navigation";
 import AuthBrandFrame from "@/components/auth/AuthBrandFrame";
+import MfaSecurityPanel from "@/components/profile/MfaSecurityPanel";
+import {useAuth} from "@/lib/AuthContext";
+import {localInvitationSignupEnabled,syntheticInvitationEmail} from "@/lib/auth/invitationSignup";
 import InvitationSelfAccountReference from "@/components/admin/InvitationSelfAccountReference";
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import {P6Button} from "@/components/p6/P6Primitives";
@@ -19,7 +22,7 @@ const copy={
   mfa:"Reconnectez-vous au compte invité avec le double facteur, puis recommencez.",
   unavailable:"La vérification est indisponible. Contactez votre administrateur.",
   failed:"Le rattachement n’a pas pu être vérifié. Vérifiez le compte connecté et les informations reçues.",
-  back:"Retour aux organisations"
+  security:"Configurer le double facteur", back:"Retour aux organisations"
  },
  EN:{
   title:"Attach to an organization",
@@ -29,7 +32,7 @@ const copy={
   mfa:"Sign in again with the invited account using two factors, then retry.",
   unavailable:"Verification is unavailable. Contact your administrator.",
   failed:"The attachment could not be verified. Check the signed-in account and the information you received.",
-  back:"Back to organizations"
+  security:"Set up two-factor authentication", back:"Back to organizations"
  }
 } as const;
 
@@ -46,6 +49,9 @@ function InvitationAttachmentReference(){
 function InvitationAttachmentForm({reference}:{reference:ReturnType<typeof readInvitationReference>}){
  const language=useP6SelectorLanguage()==="EN"?"EN":"FR";
  const labels=copy[language];
+ const {rawUser,refreshUser}=useAuth();
+ const showEnrollment=reference&&syntheticInvitationEmail(rawUser?.email)&&
+  typeof window!=="undefined"&&localInvitationSignupEnabled(window.location.origin);
  const [organizationId,setOrganization]=useState(reference?.organizationId??"");
  const [invitationId,setInvitation]=useState(reference?.invitationId??"");
  const [token,setToken]=useState("");
@@ -77,6 +83,10 @@ function InvitationAttachmentForm({reference}:{reference:ReturnType<typeof readI
  }
 
  return <AuthBrandFrame title={labels.title} subtitle={labels.description}>
+  {showEnrollment&&<details className="mb-4 space-y-3">
+   <summary className="cursor-pointer text-sm font-semibold">{labels.security}</summary>
+   <MfaSecurityPanel rawUser={rawUser} refreshUser={refreshUser} showSummary={false}/>
+  </details>}
   <InvitationSelfAccountReference language={language}/>
   {status==="complete"?<p role="status" className="text-sm">{labels.complete}</p>:<form className="space-y-3" onSubmit={submit}>
    <label className="block space-y-1 text-[13px] font-semibold"><span>{labels.org}</span>

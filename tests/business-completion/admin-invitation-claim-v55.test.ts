@@ -5,6 +5,7 @@ import {createRequire} from "node:module";
 import ts from "typescript";
 import {createElement,type ComponentType} from "react";
 import {renderToStaticMarkup} from "react-dom/server";
+import * as signupContract from "../../src/lib/auth/invitationSignup.ts";
 import * as claimContract from "../../src/lib/admin/adminInvitationClaim.ts";
 import {decideProxyAccess} from "../../src/lib/server/proxy/accessPolicy.ts";
 
@@ -126,6 +127,9 @@ test("the mounted recipient form prefills the references and requires the separa
   "next/navigation":{useSearchParams:()=>search},
   "@/components/auth/AuthBrandFrame":{default:({children}:{children:React.ReactNode})=>createElement("main",null,children)},
   "@/components/admin/InvitationSelfAccountReference":{default:()=>null},
+  "@/components/profile/MfaSecurityPanel":{default:()=>null},
+  "@/lib/AuthContext":{useAuth:()=>({rawUser:null})},
+  "@/lib/auth/invitationSignup":{localInvitationSignupEnabled:()=>false,syntheticInvitationEmail:()=>false},
   "@/components/golden/GoldenPage":{goldenInputClassName:""},
   "@/components/p6/P6Primitives":{P6Button:({children,disabled}:{children:string;disabled:boolean})=>createElement("button",{disabled},children)},
   "@/components/p6/p6SelectorLanguage":{useP6SelectorLanguage:()=>"FR"},
@@ -286,4 +290,84 @@ test("the mounted reference workflow copies the result from the route only on ex
  await copy();
  assert.deepEqual(clipboard, [tenant]);
  assert.match(render(), /Reference copied/);
+});
+
+test("invitation signup only accepts the loopback development configuration and exact public references",()=>{
+ const local="http://127.0.0.1:53263";
+ const backend="http://127.0.0.1:53264";
+ assert.equal(signupContract.localInvitationSignupEnabled(local,backend,"1","development"),true);
+ assert.equal(signupContract.localInvitationSignupEnabled(local,backend,"1","production"),false);
+ assert.equal(signupContract.localInvitationSignupEnabled(local,backend,"0","development"),false);
+ assert.equal(signupContract.localInvitationSignupEnabled("https://demo.p6one.com",backend,"1","development"),false);
+ assert.equal(signupContract.localInvitationSignupEnabled(local,"https://example.supabase.co","1","development"),false);
+ assert.equal(signupContract.syntheticInvitationEmail("recipe@p6one.invalid"),true);
+ assert.equal(signupContract.syntheticInvitationEmail("recipe@customer.test"),false);
+ const destination=invitationReferencePath(tenant,invitation)!;
+ assert.equal(signupContract.invitationSignupDestination(destination),destination);
+ for(const invalid of [destination+"&token="+token,destination+"&invitation="+invitation,destination+"#fragment",
+  "//test.invalid"+destination,"/profile",destination.replace(invitation,"malformed")]){
+  assert.equal(signupContract.invitationSignupDestination(invalid),null);
+ }
+ const callback=new URL(signupContract.invitationSignupCallback(local,destination));
+ assert.equal(callback.pathname,"/auth/callback");
+ assert.deepEqual([...callback.searchParams],[["intent","invitation-signup"],["next",destination]]);
+});
+
+test("signup callback guards the exchange and keeps normal password recovery and safe retry",async()=>{
+ const load=createRequire(import.meta.url);
+ const {outputText}=ts.transpileModule(readFileSync("src/app/auth/callback/route.ts","utf8"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS},
+ });
+ const ordinary=load("../../src/lib/auth/loginDestination.ts");
+ let allowed=false;
+ let accepted=false;
+ let exchanges=0;
+ const imports:Record<string,unknown>={
+  "next/server":{NextResponse:Response},
+  "@/lib/auth/loginDestination":ordinary,
+  "@/lib/auth/invitationSignup":{...signupContract,localInvitationSignupCallbackOrigin:()=>allowed ? "http://127.0.0.1:53263" : null},
+  "@/lib/supabase/server":{createClient:async()=>({auth:{exchangeCodeForSession:async()=>{
+   exchanges++;
+   return {error:accepted?null:new Error("invalid code")};
+  }}})},
+ };
+ const route={} as {GET(request:Request):Promise<Response>};
+ new Function("require","exports",outputText)((path:string)=>imports[path],route);
+ const origin="http://127.0.0.1:53263";
+ const destination=invitationReferencePath(tenant,invitation)!;
+ const callback=new URL(signupContract.invitationSignupCallback(origin,destination));
+ callback.searchParams.set("code","fake-pkce-code");
+ async function redirect(url:URL){return (await route.GET(new Request(url))).headers.get("location");}
+ assert.equal(await redirect(callback),origin+"/login?error=invalid_link");
+ assert.equal(exchanges,0);
+ allowed=true;
+ const malformed=new URL(callback);
+ malformed.searchParams.set("next",destination+"&token="+token);
+ assert.equal(await redirect(malformed),origin+"/login?error=invalid_link");
+ assert.equal(exchanges,0);
+ assert.equal(await redirect(callback),origin+signupContract.invitationSignupLogin(destination)+"&error=invalid_link");
+ accepted=true;
+ assert.equal(await redirect(callback),origin+destination);
+ assert.equal(await redirect(new URL("/auth/callback?code=existing&intent=recovery",origin)),origin+"/reset-password");
+ assert.equal(exchanges,3);
+});
+
+test("a normalized development callback can recover the exact loopback Host only on the same port",()=>{
+ const values={NODE_ENV:"development",NEXT_PUBLIC_P6ONE_LOCAL_INVITATION_SIGNUP:"1",
+  NEXT_PUBLIC_SUPABASE_URL:"http://127.0.0.1:53264"};
+ const prior={...process.env};
+ try{
+  Object.assign(process.env,values);
+  const normalized=new URL("http://localhost:53263/auth/callback");
+  assert.equal(signupContract.localInvitationSignupCallbackOrigin(normalized,"127.0.0.1:53263"),"http://127.0.0.1:53263");
+  assert.equal(signupContract.localInvitationSignupCallbackOrigin(normalized,"127.0.0.1:53264"),null);
+  assert.equal(signupContract.localInvitationSignupCallbackOrigin(normalized,"demo.p6one.com"),null);
+  assert.equal(signupContract.localInvitationSignupCallbackOrigin(new URL("https://demo.p6one.com/auth/callback"),"127.0.0.1:53263"),null);
+  process.env.NODE_ENV="production";
+  assert.equal(signupContract.localInvitationSignupCallbackOrigin(normalized,"127.0.0.1:53263"),null);
+ }finally{
+  for(const key of Object.keys(values)){
+   if(prior[key]===undefined)delete process.env[key];else process.env[key]=prior[key];
+  }
+ }
 });

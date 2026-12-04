@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { createClient } from "@/lib/supabase/client";
 import { safeLoginDestination } from "@/lib/auth/loginDestination";
 import AuthBrandFrame from "@/components/auth/AuthBrandFrame";
+import LocalInvitationSignup from "@/components/auth/LocalInvitationSignup";
 import MfaChallengeForm from "@/components/auth/MfaChallengeForm";
 import { goldenInputClassName, goldenPrimaryButtonClassName, goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
 import { getAuthEntryCopy, type LoginFailure } from "@/components/auth/authEntryCopy";
@@ -107,5 +108,6 @@ export default function LoginPage() {
       <button type="submit" disabled={loading} className={`${goldenPrimaryButtonClassName} h-11 w-full disabled:cursor-wait disabled:opacity-60`}>{loading ? <><LoaderCircle className="h-4 w-4 animate-spin" />{copy.login.submitting}</> : <>{copy.login.submit}<ArrowRight className="h-4 w-4" /></>}</button>
       <p className="text-center text-xs leading-5 text-slate-600 dark:text-slate-300">{copy.login.access}</p>
     </form>}
+    {!factorId && <LocalInvitationSignup/>}
   </AuthBrandFrame>;
 }
