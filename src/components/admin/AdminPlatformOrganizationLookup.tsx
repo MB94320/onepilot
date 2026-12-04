@@ -25,16 +25,17 @@ export function AdminPlatformOrganizationLookup({lookup,total,language}:{
 }){
  const labels=copy[language];
  const applied=lookup.state==="search";
+ const draft=applied?lookup:lookup.state==="invalid"?lookup.correction:undefined;
  return <section aria-label={labels.title} className="space-y-2">
   <form action="/platform/admin/organizations" method="get" className="flex flex-wrap items-end gap-2"
-   key={applied?`${lookup.field}:${lookup.value}`:lookup.state}>
+   key={draft?`${lookup.state}:${draft.field}:${draft.value}`:lookup.state}>
    <label className="grid gap-1 text-xs">{labels.field}
-    <select name="org_field" defaultValue={applied?lookup.field:"name"} className={goldenInputClassName}>
+    <select name="org_field" defaultValue={draft?.field??"name"} className={goldenInputClassName}>
      {platformOrganizationLookupFields.map(field=><option key={field} value={field}>{labels[field]}</option>)}
     </select>
    </label>
    <label className="grid min-w-0 flex-1 gap-1 text-xs sm:max-w-80">{labels.query}
-    <input name="org_query" type="search" defaultValue={applied?lookup.value:""} maxLength={120} className={goldenInputClassName} required/>
+    <input name="org_query" type="search" defaultValue={draft?.value??""} maxLength={120} className={goldenInputClassName} required/>
    </label>
    <P6Button type="submit">{labels.find}</P6Button>
    {lookup.state!=="none"&&<Link className={goldenSecondaryButtonClassName} href="/platform/admin/organizations">{labels.clear}</Link>}

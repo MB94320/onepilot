@@ -1,3 +1,7 @@
+import { createRequire } from "node:module";
+import {createElement,type ComponentType} from "react";
+import {renderToStaticMarkup} from "react-dom/server";
+import ts from "typescript";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -35,8 +39,11 @@ test("search criteria are canonical and reject duplicate parameters",()=>{
  assert.deepEqual(parsePlatformOrganizationLookup("  ","name"),{state:"none"});
  assert.deepEqual(parsePlatformOrganizationLookup(record.id.toUpperCase(),"reference"),{state:"search",field:"reference",value:record.id});
  for(const [text,field] of [
-  [["one","two"],"name"],["Nexa",["name","slug"]],["Nexa","billing"],["nexa","reference"],["x\n","name"],["x".repeat(121),"name"],
+  [["one","two"],"name"],["Nexa",["name","slug"]],["Nexa","billing"],["x\n","name"],["x".repeat(121),"name"],
  ])assert.deepEqual(parsePlatformOrganizationLookup(text,field),{state:"invalid"});
+ assert.deepEqual(parsePlatformOrganizationLookup("A1111111-1111-","reference"),{
+  state:"invalid",correction:{field:"reference",value:"A1111111-1111-"},
+ });
 });
 
 test("the actual SDK sends a literal filter to the administrative RPC before counting and paginating",async()=>{
@@ -56,7 +63,7 @@ test("exact UUID and slug use distinct filters, and tenant or invalid criteria n
  const exact=parsePlatformOrganizationLookup(record.id,"reference");
  await assert.rejects(readAdminModel(database,tenant,"organizations",0,exact),/ROLE_DENIED/);
  assert.equal(requests.length,0);
- const invalid=await readAdminModel(database,platform,"organizations",0,parsePlatformOrganizationLookup(["duplicate"],"name"));
+ const invalid=await readAdminModel(database,platform,"organizations",0,parsePlatformOrganizationLookup(record.id.slice(0,-1),"reference"));
  assert.deepEqual(invalid.rows,[]);
  assert.equal(requests.length,0);
  const exactResult=await readAdminModel(database,platform,"organizations",0,exact);
@@ -138,4 +145,25 @@ test("an active administrative RPC denial or wrong receipt must never fall back 
   assert.ok(result.unavailable);
   assert.deepEqual(result.rows,[]);
  }
+});
+
+test("the invalid reference form shows the submitted text and selected field without claiming any result",()=>{
+ const compiled=ts.transpileModule(readFileSync("src/components/admin/AdminPlatformOrganizationLookup.tsx","utf8"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX},
+ }).outputText;
+ const lookup=parsePlatformOrganizationLookup("A1111111-1111-","reference");
+ const imports:Record<string,unknown>={
+  "next/link":{default:"a"},
+  "@/components/golden/GoldenPage":{},
+  "@/components/p6/P6Primitives":{P6Button:"button",P6CoverageNotice:"aside"},
+  "@/lib/admin/platformOrganizationLookup":{platformOrganizationLookupFields:["name","slug","reference"]},
+ };
+ const require=createRequire(import.meta.url);
+ const page={} as {AdminPlatformOrganizationLookup:ComponentType<{lookup:typeof lookup;total:number;language:"EN"}>};
+ new Function("require","exports",compiled)((path:string)=>imports[path]??require(path),page);
+ const rendered=renderToStaticMarkup(createElement(page.AdminPlatformOrganizationLookup,{lookup,total:0,language:"EN"}));
+ assert.match(rendered,/<option value="reference" selected="">Exact reference/);
+ assert.match(rendered,/<input[^>]*name="org_query"[^>]*value="A1111111-1111-"/);
+ assert.match(rendered,/enter its complete UUID/);
+ assert.doesNotMatch(rendered,/results in the register/);
 });

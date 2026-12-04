@@ -4,7 +4,7 @@ export const platformOrganizationLookupFields=["name","slug","reference"] as con
 export type PlatformOrganizationLookupField=(typeof platformOrganizationLookupFields)[number];
 export type PlatformOrganizationLookup=
  | {state:"none"}
- | {state:"invalid"}
+ | {state:"invalid";correction?:{field:"reference";value:string}}
  | {state:"search";field:PlatformOrganizationLookupField;value:string};
 
 export function parsePlatformOrganizationLookup(raw:unknown,rawField:unknown):PlatformOrganizationLookup{
@@ -16,7 +16,7 @@ export function parsePlatformOrganizationLookup(raw:unknown,rawField:unknown):Pl
  }))return {state:"invalid"};
  const value=raw.trim();
  if(!value)return {state:"none"};
- if(field==="reference"&&!organizationContractId.test(value))return {state:"invalid"};
+ if(field==="reference"&&!organizationContractId.test(value))return {state:"invalid",correction:{field,value}};
  return {state:"search",field,value:field==="reference"?value.toLowerCase():value};
 }
 
