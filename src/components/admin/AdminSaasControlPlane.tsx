@@ -42,7 +42,7 @@ import {
   assignableManualLicencePlans, customManualLicenceKinds, customManualLicenceOptions, customManualLicencePlanKind, customManualLicenceReceipt,
   customManualLicenceFeatureAvailable, customQualityAdvancedEntitlement,
   manualDemoLicenceEnvironment, manualLicenceActions, manualLicenceCapabilityCoverage, manualLicenceExtension, validCustomManualLicence,
-  manualLicenceFailure, manualLicenceLifecycleIds, manualLicenceModulePreview, manualLicenceOrganizations, manualLicencePlanAllocations, manualLicenceTargets, missingSubscriptionCapacity, readCurrentManualLicencePages, readManualLicenceOrganization, validManualLicence,
+  manualLicenceFailure, manualLicenceLifecycleIds, manualLicenceModulePreview, manualLicenceOrganizations, manualLicencePlanAllocations, manualLicenceTargets, missingSubscriptionCapacity, permanentManualLicenceReceipt, readCurrentManualLicencePages, readManualLicenceOrganization, validManualLicence,
   type CustomManualLicenceKind, type ManualLicenceAction,
 } from "@/lib/subscription/manualDemoLicence";
 
@@ -97,6 +97,7 @@ const customLicenceCopy = {
 type AssignmentDraft = {
   kind: "plan" | CustomManualLicenceKind; modules: string[]; seats: string; expectedSubscriptionId: string | null;
   includeQualityAdvanced: boolean;
+  permanentOffered: boolean;
   organizationId: string; planVersionId: string; cycle: string; status: string; startsAt: string; renewsAt: string; endsAt: string; reason: string;
 };
 type LicenceTransitionDraft = { subscription: SubscriptionView; action: ManualLicenceAction; endsAt: string; reason: string };
@@ -204,6 +205,12 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
     queryKey: ["admin-manual-subscription-targets", actorId],
     enabled: demoLicence && view === "subscriptions" && query.data?.founder === true,
     queryFn: async () => manualLicenceTargets(await supabase.rpc("p6_admin_manual_subscription_targets" as never)),
+  });
+  const permanentLicenceTargets = useQuery({
+    queryKey: ["admin-permanent-manual-subscription-targets", actorId],
+    enabled: demoLicence && view === "subscriptions" && query.data?.founder === true,
+    queryFn: async () => manualLicenceTargets(await supabase.rpc("p6_admin_manual_subscription_targets" as never,
+      {p_permanent_offered:true} as never)),
   });
   const lifecycleTargets = useQuery({
     queryKey: ["admin-manual-subscription-lifecycle-targets", actorId],
@@ -333,8 +340,13 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
     return label === domainLabel("", locale) ? key : label;
   }).join(", ");
   const preview = assignmentPreview.isFetching ? null : assignmentPreview.data;
+  const selectedAssignmentPlan=assignmentPlans.find(plan=>plan.version.id===assignment?.planVersionId);
+  const canOfferPermanent=Boolean(assignment?.kind==="plan"&&assignment.status==="active"&&selectedAssignmentPlan&&
+    !selectedAssignmentPlan.code.startsWith("qa-manual-")&&!permanentLicenceTargets.isFetching&&
+    permanentLicenceTargets.data?.ids.includes(assignment.organizationId));
   const assignmentValid = demoLicence && !!assignment &&
     assignmentOrganizations.some((organization) => organization.id === assignment.organizationId) &&
+    (!assignment.permanentOffered||canOfferPermanent)&&
     validManualLicence(assignment) && (assignment.kind === "plan"
       ? assignmentPlans.some((plan) => plan.version.id === assignment.planVersionId)
       : validCustomManualLicence(assignment.kind, assignment.modules, assignment.seats, selectableLicenceModules) &&
@@ -354,8 +366,8 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
     const organizationId = subscription?.organization_id || assignmentOrganizations[0]?.id;
     if(!assignmentOrganizations.some(({id})=>id===organizationId)||!organizationId)return;
     setAssignment({
-      kind: "plan", modules: [], seats: "", includeQualityAdvanced: false,
-      expectedSubscriptionId: null,
+      kind: "plan", modules: [], seats: "", includeQualityAdvanced: false, permanentOffered:false,
+      expectedSubscriptionId: query.data?.subscriptions.find(row=>row.organization_id===organizationId)?.id??null,
       organizationId,
       planVersionId: assignmentPlans.some((plan) => plan.version.id === planVersionId)
         ? planVersionId! : assignmentPlans[0]?.version.id || "",
@@ -450,22 +462,25 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
     operating.current = true;
     setPending(true); setFeedback(null);
     try {
+      const start=assignment.startsAt?new Date(`${assignment.startsAt}T00:00:00Z`).toISOString():null;
+      const end=assignment.endsAt?new Date(`${assignment.endsAt}T00:00:00Z`).toISOString():null;
+      const planArguments = {
+        p_organization_id:assignment.organizationId,p_plan_version_id:assignment.planVersionId,p_billing_cycle:"manual",
+        p_status:assignment.status,p_starts_at:start,p_renews_at:null,p_ends_at:end,p_reason:assignment.reason.trim(),
+      };
       const customArguments = {
         p_tenant: assignment.organizationId, p_expected_subscription: assignment.expectedSubscriptionId,
         p_kind: assignment.kind, p_modules: assignment.modules, p_seats: Number(assignment.seats),
-        p_starts_at: new Date(`${assignment.startsAt}T00:00:00Z`).toISOString(),
-        p_ends_at: new Date(`${assignment.endsAt}T00:00:00Z`).toISOString(), p_reason: assignment.reason.trim(),
+        p_starts_at:start,p_ends_at:end,p_reason:assignment.reason.trim(),
       };
       const result = assignment.kind !== "plan" ? assignment.includeQualityAdvanced
         ? await supabase.rpc("p6_admin_assign_custom_manual_licence_features" as never,
           { ...customArguments, p_features: [customQualityAdvancedEntitlement] } as never)
         : await supabase.rpc("p6_admin_assign_custom_manual_licence" as never, customArguments as never)
-        : await supabase.rpc("assign_platform_subscription", {
-        p_organization_id: assignment.organizationId, p_plan_version_id: assignment.planVersionId, p_billing_cycle: "manual",
-        p_status: assignment.status, p_starts_at: assignment.startsAt ? new Date(`${assignment.startsAt}T00:00:00Z`).toISOString() : null,
-        p_renews_at: null,
-        p_ends_at: assignment.endsAt ? new Date(`${assignment.endsAt}T00:00:00Z`).toISOString() : null, p_reason: assignment.reason.trim(),
-      });
+        : assignment.permanentOffered
+          ? await supabase.rpc("assign_platform_subscription" as never,{...planArguments,p_permanent_offered:true,
+            p_expected_subscription_id:assignment.expectedSubscriptionId} as never)
+          : await supabase.rpc("assign_platform_subscription",planArguments);
       if (result.error) {
         if (result.error.code === "40001") {
           await queryClient.invalidateQueries({ queryKey: ["admin-saas-control-plane"] });
@@ -480,6 +495,7 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
       const receipt = result.data as { subscription_id?: unknown; organization_id?: unknown; status?: unknown } | null;
       if (!receipt || typeof receipt.subscription_id !== "string" ||
           receipt.organization_id !== assignment.organizationId || receipt.status !== assignment.status ||
+          (assignment.permanentOffered&&!permanentManualLicenceReceipt(receipt,assignment.planVersionId))||
           (assignment.kind !== "plan" && !customManualLicenceReceipt(receipt, assignment))) {
         router.refresh();
         setFeedback({ tone: "error", message: english ? "The result could not be verified. Check the current licence." : "Le résultat est incertain. Vérifiez la licence courante." });
@@ -488,6 +504,7 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["admin-saas-control-plane"] }),
         queryClient.invalidateQueries({ queryKey: ["admin-manual-subscription-lifecycle-targets"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin-permanent-manual-subscription-targets"] }),
         queryClient.invalidateQueries({ queryKey: ["admin-manual-licence-history"] }),
         queryClient.invalidateQueries({ queryKey: ["admin-subscriptions-golden"] }),
         queryClient.invalidateQueries({ queryKey: ["account-access-golden"] }),
@@ -517,6 +534,7 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
     const refresh = () => Promise.all([
       queryClient.invalidateQueries({ queryKey: ["admin-saas-control-plane"] }),
       queryClient.invalidateQueries({ queryKey: ["admin-manual-subscription-lifecycle-targets"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin-permanent-manual-subscription-targets"] }),
       queryClient.invalidateQueries({ queryKey: ["admin-manual-licence-history"] }),
       queryClient.invalidateQueries({ queryKey: ["admin-subscriptions-golden"] }),
       queryClient.invalidateQueries({ queryKey: ["account-access-golden"] }),
@@ -617,16 +635,18 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
       <GoldenFormSection title={english ? "Organization and plan" : "Tenant et plan"} description={english ? "Choose an eligible organization and a current plan version." : "Choisissez une organisation éligible et une version active du plan."}>
         <label><span className="text-xs font-bold">{english?"Organization":"Organisation"}</span><select className={`${goldenInputClassName} mt-1`} value={assignment.organizationId} disabled={licenceContext.state!=="all"} onChange={(event) => {
           const organizationId = event.target.value;
-          setAssignment({ ...assignment, organizationId, kind: "plan", status: "active",
-            modules: [], seats: "", includeQualityAdvanced: false, expectedSubscriptionId: null });
+          setAssignment({ ...assignment, organizationId, kind: "plan", status: "active",permanentOffered:false,
+            modules: [], seats: "", includeQualityAdvanced: false,
+            expectedSubscriptionId:query.data?.subscriptions.find(row=>row.organization_id===organizationId)?.id??null });
         }}>{assignmentOrganizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}</select></label>
         {(selectableLicenceModules.length > 0 || assignment.kind !== "plan") && <label>
           <span className="text-xs font-bold">{english ? "Offer" : "Offre"}</span>
           <select className={`${goldenInputClassName} mt-1`} value={assignment.kind} onChange={(event) => {
             const kind = event.target.value as AssignmentDraft["kind"];
-            setAssignment({ ...assignment, kind, status: kind === "pilot" ? "trialing" : "active",
+            setAssignment({ ...assignment, kind, status: kind === "pilot" ? "trialing" : "active",permanentOffered:false,
               includeQualityAdvanced: kind !== "plan" && assignment.includeQualityAdvanced,
-              expectedSubscriptionId: kind === "plan" ? null : customOptions.data?.currentSubscriptionId ?? null });
+              expectedSubscriptionId: kind === "plan" ? query.data?.subscriptions.find(row=>row.organization_id===assignment.organizationId)?.id??null
+                : customOptions.data?.currentSubscriptionId ?? null });
           }}>
             <option value="plan">{english ? "Existing plan" : "Plan existant"}</option>
             {customManualLicenceKinds.map((kind) => <option key={kind} value={kind}>
@@ -635,16 +655,25 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
           </select>
         </label>}
         {assignment.kind === "plan" ? <>
-          <label><span className="text-xs font-bold">Plan / version</span><select className={`${goldenInputClassName} mt-1`} value={assignment.planVersionId} onChange={(event) => setAssignment({ ...assignment, planVersionId: event.target.value })}>{assignmentPlans.map((plan) => <option key={plan.version.id} value={plan.version.id}>{plan.name} · v{plan.version.version} · {plan.version.included_seats} {english ? "seats" : "sièges"}</option>)}</select></label>
-          <label><span className="text-xs font-bold">{english ? "Licence type" : "Type de licence"}</span><select className={`${goldenInputClassName} mt-1`} value={assignment.status} onChange={(event) => setAssignment({ ...assignment, status: event.target.value })}><option value="trialing">{english ? "Pilot / trial" : "Pilote / essai"}</option><option value="active">{english ? "Complimentary" : "Offerte"}</option></select></label>
+          <label><span className="text-xs font-bold">Plan / version</span><select className={`${goldenInputClassName} mt-1`} value={assignment.planVersionId} onChange={(event) => setAssignment({ ...assignment, planVersionId: event.target.value,permanentOffered:false })}>{assignmentPlans.map((plan) => <option key={plan.version.id} value={plan.version.id}>{plan.name} · v{plan.version.version} · {plan.version.included_seats} {english ? "seats" : "sièges"}</option>)}</select></label>
+          <label><span className="text-xs font-bold">{english ? "Licence type" : "Type de licence"}</span><select className={`${goldenInputClassName} mt-1`} value={assignment.status} onChange={(event) => setAssignment({ ...assignment, status: event.target.value,permanentOffered:false })}><option value="trialing">{english ? "Pilot / trial" : "Pilote / essai"}</option><option value="active">{english ? "Complimentary" : "Offerte"}</option></select></label>
         </> : <label>
           <span className="text-xs font-bold">{english ? "Seat limit" : "Limite de sièges"}</span>
           <input type="number" min="1" step="1" className={`${goldenInputClassName} mt-1`} value={assignment.seats}
             onChange={(event) => setAssignment({ ...assignment, seats: event.target.value })} />
         </label>}
         <label><span className="text-xs font-bold">{english ? 'Start' : 'Début'}</span><input type="date" max={new Date().toISOString().slice(0,10)} className={`${goldenInputClassName} mt-1`} value={assignment.startsAt} onChange={(event) => setAssignment({ ...assignment, startsAt: event.target.value })} /></label>
-        <label><span className="text-xs font-bold">{english ? 'Expiry date (UTC, exclusive)' : 'Échéance (UTC, exclue)'}</span><input type="date" required className={`${goldenInputClassName} mt-1`} value={assignment.endsAt} onChange={(event) => setAssignment({ ...assignment, endsAt: event.target.value })} /></label>
-        <div className="flex items-end"><p className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs font-semibold text-sky-900 dark:border-sky-900 dark:bg-sky-950/35 dark:text-sky-100"><CalendarClock className="mr-2 inline h-4 w-4" />{english ? "Saving replaces the current manual licence. The previous licence stays in history. Access from this licence ends at midnight UTC on the selected date." : "L’enregistrement remplace la licence manuelle courante et conserve son historique. L’accès lié à cette licence prend fin à minuit UTC à la date choisie."}</p></div>
+        {(canOfferPermanent||assignment.permanentOffered)&&<label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={assignment.permanentOffered} disabled={pending} onChange={event=>{
+            const permanentOffered=event.currentTarget.checked;
+            setAssignment({...assignment,permanentOffered,endsAt:permanentOffered?"":assignment.endsAt});
+          }}/>
+          {english?"Complimentary licence with no expiry":"Licence offerte sans échéance"}
+        </label>}
+        {!assignment.permanentOffered&&<label><span className="text-xs font-bold">{english ? 'Expiry date (UTC, exclusive)' : 'Échéance (UTC, exclue)'}</span><input type="date" required className={`${goldenInputClassName} mt-1`} value={assignment.endsAt} onChange={(event) => setAssignment({ ...assignment, endsAt: event.target.value })} /></label>}
+        <div className="flex items-end"><p className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs font-semibold text-sky-900 dark:border-sky-900 dark:bg-sky-950/35 dark:text-sky-100"><CalendarClock className="mr-2 inline h-4 w-4" />{assignment.permanentOffered
+          ? english?"The current licence stays in history. The offered access continues until an authorized administrator suspends, revokes or replaces it.":"La licence courante reste dans l’historique. L’accès offert reste actif jusqu’à sa suspension, sa révocation ou son remplacement par un administrateur habilité."
+          : english ? "Saving replaces the current manual licence. The previous licence stays in history. Access from this licence ends at midnight UTC on the selected date." : "L’enregistrement remplace la licence manuelle courante et conserve son historique. L’accès lié à cette licence prend fin à minuit UTC à la date choisie."}</p></div>
       </GoldenFormSection>
       {assignment.kind !== "plan" ? <GoldenFormSection title={english ? "Included modules" : "Modules inclus"}
         description={english ? "Select the modules included in this contract. The offer does not grant user permissions." : "Sélectionnez les modules souscrits. L’offre n’accorde aucun droit utilisateur."}>

@@ -22,6 +22,7 @@ import {
   manualLicenceModulePreview,
   manualLicencePlanAllocations,
   missingSubscriptionCapacity,
+  permanentManualLicenceReceipt,
   readCurrentManualLicencePages,
   readManualLicenceOrganization,
   validManualLicence,
@@ -41,6 +42,23 @@ test("a current manual pilot or complimentary licence requires a reason and a fu
     { startsAt: "2026-12-04" }, { endsAt: "" }, { endsAt: "2026-12-03" }, { reason: "short" },
   ]) assert.equal(validManualLicence({ ...base, ...patch }, now), false);
   assert.equal(validManualLicence(base, Date.parse("2026-12-04T00:00:00Z")), false);
+});
+
+test("permanent access requires explicit consent on a complimentary existing plan and a matching receipt", () => {
+  const draft={...base,kind:"plan",status:"active",endsAt:"",permanentOffered:true};
+  assert.ok(validManualLicence(draft,now));
+  for(const changes of [{permanentOffered:false},{kind:"pilot"},{kind:"partner"},{kind:"offered"},{status:"trialing"},{endsAt:base.endsAt}]){
+    assert.ok(!validManualLicence({...draft,...changes},now));
+  }
+  const receipt={manual_offer_duration:"permanent",ends_at:null,plan_version_id:"plan-v2"};
+  assert.ok(permanentManualLicenceReceipt(receipt,"plan-v2"));
+  assert.ok(!permanentManualLicenceReceipt(receipt,"plan-v3"));
+  assert.ok(!permanentManualLicenceReceipt({...receipt,ends_at:base.endsAt},"plan-v2"));
+  const active={id:"permanent",status:"active",ends_at:null};
+  assert.deepEqual(manualLicenceActions(active,[],now),[]);
+  assert.deepEqual(manualLicenceActions(active,[active.id],now),["suspend","revoke"]);
+  assert.deepEqual(manualLicenceActions({...active,status:"suspended"},[active.id],now),["reactivate","revoke"]);
+  assert.deepEqual(manualLicenceActions({...active,status:"trialing"},[active.id],now),[]);
 });
 
 test("only effective versions of active plans are offered", () => {
@@ -177,20 +195,20 @@ test("the mounted platform subscription register embeds manual operations on hos
   assert.match(page, /<AdminRoute scope="platform" section=\{section\}/);
   assert.match(route, /<AdminWorkspace\b[^>]*section=\{authorizedSection\}/);
   assert.match(workspace, /demoLicenceOperations=isSubscription&&context\.scope==="platform"&&context\.authoritySource==="platform_superadmin"&&\s*manualDemoLicenceEnvironment/);
-  assert.match(workspace, /\{demoLicenceOperations&&<AdminSaasControlPlane view="subscriptions" operationsOnly actorId=\{context\.actorId\}\/>\}/);
+  assert.match(workspace, /\{demoLicenceOperations&&<AdminSaasControlPlane[^>]*view="subscriptions" operationsOnly\s+actorId=\{context\.actorId\}\s+licenceContext=\{organizationLicenceContext\(search.getAll\(organizationLicenceContextKey\)\)\}\/>\}/);
   assert.match(workspace, /isSubscription && !demoLicenceOperations && "planChoices" in model/);
   const embedded = operations.slice(operations.indexOf("  if (operationsOnly) {"), operations.indexOf("  const planColumns:"));
   assert.match(embedded, /return <section/);
   assert.match(operations, /queryKey: \["admin-manual-subscription-lifecycle-targets", actorId\]/);
   assert.match(embedded, /disabled=\{pending \|\| Boolean\(licenceUnavailable\)/);
-  assert.match(operations, /const lifecycleRows = lifecycleTargets\.isFetching \? \[\] : subscriptions\.filter\(\(row\) => lifecycleTargets\.data\?\.ids\.includes\(row\.id\)\)/);
+  assert.match(operations, /const lifecycleRows = lifecycleTargets\.isFetching \? \[\] : subscriptions\.filter\(\(row\) => lifecycleTargets\.data\?\.ids\.includes\(row\.id\)&&\s*\(licenceContext\.state==="all"\|\|licenceContext\.state==="target"&&row\.organization_id===licenceContext\.id\)\)/);
   assert.match(embedded, /lifecycleRows\.map\(\(row\) => <option key=\{row\.id\} value=\{row\.id\}>\{manualOrganizationLabel\(row\.organization_id\)\}/);
   assert.match(embedded, /lifecycleTargets\.isPending \|\| lifecycleTargets\.isFetching \|\| lifecycleTargets\.data\?\.unavailable/);
   assert.doesNotMatch(embedded, /GoldenTable|P6DataTable/);
   const assignment = operations.slice(operations.indexOf("  const saveAssignment"), operations.indexOf("  const licenceExtension"));
   assert.match(assignment, /rpc\("assign_platform_subscription"/);
-  assert.match(assignment, /p_billing_cycle: "manual"/);
-  assert.match(assignment, /p_renews_at: null/);
+  assert.match(assignment, /p_billing_cycle:\s*"manual"/);
+  assert.match(assignment, /p_renews_at:\s*null/);
   assert.doesNotMatch(assignment, /monthly|annual|assignment\.cycle/);
   assert.match(assignment, /router\.refresh\(\)/);
   const legacy = readFileSync("src/components/admin/AdminSubscriptionActions.tsx", "utf8");

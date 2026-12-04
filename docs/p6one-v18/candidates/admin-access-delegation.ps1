@@ -1,4 +1,4 @@
-param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService,[switch]$ProjectResponsibilityProfiles,[switch]$NarrowerWindow)
+param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService,[switch]$ProjectResponsibilityProfiles,[switch]$NarrowerWindow,[switch]$LicencePermanentOffer)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -11,6 +11,7 @@ $ProjectApproval=$ProjectApproval -or $PlanningObjectOffers -or $PilotageSelfSer
 $AdditionalRoles=$AdditionalRoles -or $ProjectResponsibilityProfiles
 $ExternalPlanning=$ExternalPlanning -or $ProjectApproval -or $ScopedNavigation
 $PlanningReadContext=$PlanningReadContext -or $ExternalPlanning
+$LicenceFeatureBundle=$LicenceFeatureBundle -or $LicencePermanentOffer
 $LicenceCustomOffers=$LicenceCustomOffers -or $LicenceFeatureBundle
 $LicenceSyntheticCompany=$LicenceSyntheticCompany -or $LicenceCustomOffers
 $LicenceLifecycle=$LicenceLifecycle -or $PlatformAuditCoverage -or $LicenceSyntheticCompany
@@ -75,6 +76,10 @@ try {
   if($LicenceFeatureBundle){
     $sqlFiles+=@('admin-licence-custom-feature-bundle.sql','admin-licence-custom-feature-bundle-rollback.sql',
       'admin-licence-custom-feature-bundle.test.pg.sql','quality-commercial-feature-guard.fixture.sql')
+  }
+  if($LicencePermanentOffer){
+    $sqlFiles+=@('admin-licence-manual-permanent-offer.sql','admin-licence-manual-permanent-offer-rollback.sql',
+      'admin-licence-manual-permanent-offer.test.pg.sql')
   }
   if($PlanningReadContext){
     $sqlFiles+=@('admin-planning-project-delegation.sql','admin-planning-read-context.sql','admin-planning-read-context-rollback.sql',
@@ -261,6 +266,14 @@ SET fixture.session = '30000000-0000-4000-8000-000000000057';
     if(!$offerSql.Contains($offerAnchor)){throw 'Missing the active custom offer baseline'}
     [IO.File]::WriteAllText($offerFixture,$offerSql.Replace($offerAnchor,
       ('\ir admin-licence-custom-feature-bundle.test.pg.sql' + [char]10 + $offerAnchor)),$utf)
+  }
+  if($LicencePermanentOffer){
+    $fixture=Join-Path $stage 'admin-licence-custom-feature-bundle.test.pg.sql'
+    $sql=[IO.File]::ReadAllText($fixture)
+    $anchor='\ir admin-licence-custom-feature-bundle-rollback.sql'
+    if(!$sql.Contains($anchor)){throw 'Missing the permanent licence assignment baseline'}
+    [IO.File]::WriteAllText($fixture,$sql.Replace($anchor,
+      ('\ir admin-licence-manual-permanent-offer.test.pg.sql' + [char]10 + $anchor)),$utf)
   }
   if($PlatformAuditCoverage){
     $roleFixture=Join-Path $stage 'admin-additional-project-role-assignments.test.pg.sql'

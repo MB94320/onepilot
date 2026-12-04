@@ -21,6 +21,7 @@ export function assignableManualLicenceVersion(
 
 type LicenceDraft = {
   status: string; cycle: string; startsAt: string; endsAt: string; renewsAt: string; reason: string;
+  kind?:string; permanentOffered?:boolean;
 };
 
 export function validManualLicence(draft: LicenceDraft, now = Date.now()) {
@@ -28,8 +29,16 @@ export function validManualLicence(draft: LicenceDraft, now = Date.now()) {
   const start = utcDate.test(draft.startsAt) ? Date.parse(draft.startsAt) : NaN;
   const end = utcDate.test(draft.endsAt) ? Date.parse(draft.endsAt) : NaN;
   const reasonLength = draft.reason.trim().length;
+  const validDuration=draft.permanentOffered===true
+    ? draft.kind==="plan"&&draft.status==="active"&&draft.endsAt===""
+    : end>now;
   return draft.cycle === "manual" && ["active", "trialing"].includes(draft.status) && !draft.renewsAt &&
-    start <= now && end > now && reasonLength >= 12 && reasonLength <= 500;
+    start <= now && validDuration && reasonLength >= 12 && reasonLength <= 500;
+}
+
+export function permanentManualLicenceReceipt(value:unknown,planVersionId:string) {
+  const receipt=value as {manual_offer_duration?:unknown;ends_at?:unknown;plan_version_id?:unknown}|null;
+  return receipt?.manual_offer_duration==="permanent"&&receipt.ends_at===null&&receipt.plan_version_id===planVersionId;
 }
 
 export const customManualLicenceKinds = ["offered", "pilot", "partner"] as const;
@@ -150,9 +159,13 @@ export function manualLicenceActions(
   verifiedIds: readonly string[],
   now = Date.now(),
 ): ManualLicenceAction[] {
-  const end = Date.parse(row.ends_at ?? "");
-  if (!verifiedIds.includes(row.id) || !Number.isFinite(end) ||
-      !["active", "trialing", "suspended"].includes(row.status)) return [];
+  if (!verifiedIds.includes(row.id) || !["active", "trialing", "suspended"].includes(row.status)) return [];
+  if(row.ends_at===null){
+    if(row.status==="trialing")return [];
+    return row.status==="suspended"?["reactivate","revoke"]:["suspend","revoke"];
+  }
+  const end = Date.parse(row.ends_at);
+  if(!Number.isFinite(end))return [];
   if (end <= now) return ["revoke"];
   return row.status === "suspended" ? ["reactivate", "revoke"] : ["extend", "suspend", "revoke"];
 }
@@ -386,6 +399,10 @@ const manualLicenceMessages = {
   PROVIDER_SUBSCRIPTION_PROTECTED: {
     fr: "Le contrat est géré par un fournisseur. Utilisez son parcours de gestion.",
     en: "This contract is provider-managed. Use the provider’s management workflow.",
+  },
+  MANUAL_LICENCE_HISTORY_PROTECTED: {
+    fr: "L’offre permanente ne peut pas remplacer ce contrat historique sans échéance.",
+    en: "The permanent offer cannot replace this historical contract with no expiry.",
   },
 } as const;
 
