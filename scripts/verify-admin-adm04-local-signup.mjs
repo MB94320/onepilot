@@ -1,0 +1,160 @@
+import { strict as assert } from 'node:assert';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { docker } from './mfa-production-like-runtime.mjs';
+import { invitationReferencePath } from '../src/lib/admin/adminInvitationClaim.ts';
+
+// Standalone proof using only preloaded local images and synthetic identities.
+// This neither enables public signup for P6ONE nor installs an Auth endpoint.
+const network = `p6one-adm04-signup-${randomUUID()}`;
+const label = `p6one.recipe=${network}`;
+const target = 'adm04_signup';
+const password = () => randomBytes(32).toString('hex');
+const containers = [];
+let networkId;
+let stage = 'container preflight';
+
+function run(alias, image, env, options = [], command = []) {
+  const id = docker(['run', '-d', '--pull', 'never', '--network', network, '--network-alias', alias,
+    '--label', label, ...Object.entries(env).flatMap(([key, value]) => ['-e', `${key}=${value}`]),
+    ...options, image, ...command]);
+  containers.push(id);
+  return id;
+}
+
+async function waitFor(test) {
+  for (let attempt = 0; attempt < 45; attempt++) {
+    try { if (await test()) return; } catch { /* tolerate briefly unavailable readiness endpoints */ }
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+  throw new Error('Readiness timeout');
+}
+
+async function verifySignup(path) {
+  const { strict: check } = require('node:assert');
+  const { createHmac, randomBytes } = require('node:crypto');
+  const { AuthClient } = require('@supabase/auth-js');
+  const authOrigin = 'http://auth:8080';
+  const callback = new URL('http://p6one-local.invalid/auth/callback');
+  callback.searchParams.set('next', path);
+  const mailOrigin = 'http://mail:8025';
+  const request = (url, init) => fetch(url, { signal: AbortSignal.timeout(5000), ...init });
+  const client = new AuthClient({ url: authOrigin, flowType: 'pkce', autoRefreshToken: false,
+    persistSession: true, detectSessionInUrl: false });
+  const email = `adm04-${randomBytes(8).toString('hex')}@p6one.invalid`;
+  const password = randomBytes(24).toString('base64url');
+  let phase = 'signup';
+  try {
+    const signup = await client.signUp({ email, password, options: { emailRedirectTo: callback.href } });
+    check.equal(signup.error, null);
+    check.equal(signup.data.user.email, email);
+    check.equal(signup.data.session, null);
+    const earlySignIn = await client.signInWithPassword({ email, password });
+    check.equal(earlySignIn.error?.code, 'email_not_confirmed');
+
+    phase = 'mail capture';
+    const inbox = await (await request(`${mailOrigin}/api/v1/messages`)).json();
+    check.equal(inbox.total, 1);
+    const message = await (await request(`${mailOrigin}/api/v1/message/${encodeURIComponent(inbox.messages[0].ID)}`)).json();
+    check.deepEqual(message.To.map(recipient => recipient.Address), [email]);
+    const confirmationHref = message.HTML.match(/href="([^"]+)"/)?.[1]?.replaceAll('&amp;', '&');
+    const confirmation = new URL(confirmationHref);
+    check.equal(confirmation.origin, authOrigin);
+    check.equal(confirmation.pathname, '/verify');
+    check.equal(confirmation.searchParams.get('type'), 'signup');
+
+    phase = 'PKCE confirmation and return';
+    const reply = await request(confirmation, { redirect: 'manual' });
+    check.ok([302, 303, 307].includes(reply.status));
+    const returned = new URL(reply.headers.get('location'));
+    check.equal(returned.origin, callback.origin);
+    check.equal(returned.pathname, callback.pathname);
+    check.deepEqual([...returned.searchParams.keys()].sort(), ['code', 'next']);
+    check.equal(returned.searchParams.get('next'), path);
+    const exchange = await client.exchangeCodeForSession(returned.searchParams.get('code'));
+    check.equal(exchange.error, null);
+    check.equal(exchange.data.user.id, signup.data.user.id);
+    check.ok(exchange.data.user.email_confirmed_at);
+
+    phase = 'MFA enrollment and verification';
+    const initialAssurance = await client.mfa.getAuthenticatorAssuranceLevel();
+    check.equal(initialAssurance.data.currentLevel, 'aal1');
+    const factor = await client.mfa.enroll({ factorType: 'totp', friendlyName: 'Recette locale ADM-04' });
+    check.equal(factor.error, null);
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    const secretBits = [...factor.data.totp.secret.replace(/=+$/, '')]
+      .map(character => alphabet.indexOf(character).toString(2).padStart(5, '0')).join('');
+    const key = Buffer.from(secretBits.match(/.{8}/g).map(byte => parseInt(byte, 2)));
+    const intervalRemaining = 30000 - Date.now() % 30000;
+    if (intervalRemaining < 4000) await new Promise(resolve => setTimeout(resolve, intervalRemaining + 250));
+    const counter = Buffer.alloc(8);
+    counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+    const hash = createHmac('sha1', key).update(counter).digest();
+    const code = String((hash.readUInt32BE(hash.at(-1) & 15) & 0x7fffffff) % 1000000).padStart(6, '0');
+    const verified = await client.mfa.challengeAndVerify({ factorId: factor.data.id, code });
+    check.equal(verified.error, null);
+    const assurance = await client.mfa.getAuthenticatorAssuranceLevel();
+    check.equal(assurance.data.currentLevel, 'aal2');
+    console.log('ADM04_LOCAL_AUTH_SIGNUP_PASS');
+  } catch (error) {
+    // Never print assertion actual/expected values: email links, JWTs and passwords are private.
+    console.error(`ADM04_LOCAL_AUTH_SIGNUP_FAILED phase=${phase}`);
+    process.exitCode = 1;
+  }
+}
+
+try {
+  networkId = docker(['network', 'create', '--internal', '--label', label, network]);
+  assert.equal(docker(['network', 'inspect', '--format', '{{.Internal}}', networkId]), 'true');
+  const database = run('db', 'postgres:17.6', { POSTGRES_DB: target, POSTGRES_PASSWORD: password() });
+  stage = 'database readiness';
+  await waitFor(() => docker(['exec', database, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', target]));
+  const authPassword = password();
+  stage = 'database bootstrap';
+  docker(['exec', '-i', database, 'psql', '-X', '-w', '-U', 'postgres', '-d', target, '-v', 'ON_ERROR_STOP=1'],
+    `CREATE ROLE supabase_auth_admin LOGIN PASSWORD '${authPassword}';
+     CREATE SCHEMA auth AUTHORIZATION supabase_auth_admin;`);
+  run('mail', 'public.ecr.aws/supabase/mailpit:v1.22.3', {});
+  run('auth', 'public.ecr.aws/supabase/gotrue:v2.192.0', {
+    API_EXTERNAL_URL: 'http://auth:8080', GOTRUE_API_HOST: '0.0.0.0', GOTRUE_API_PORT: '8080',
+    GOTRUE_DB_DRIVER: 'postgres', GOTRUE_DB_DATABASE_URL: `postgres://supabase_auth_admin:${authPassword}@db:5432/${target}?search_path=auth`,
+    GOTRUE_SITE_URL: 'http://p6one-local.invalid', GOTRUE_URI_ALLOW_LIST: 'http://p6one-local.invalid/auth/callback',
+    GOTRUE_DISABLE_SIGNUP: 'false', GOTRUE_EXTERNAL_EMAIL_ENABLED: 'true', GOTRUE_MAILER_AUTOCONFIRM: 'false',
+    GOTRUE_JWT_SECRET: password(), GOTRUE_JWT_AUD: 'authenticated', GOTRUE_JWT_DEFAULT_GROUP_NAME: 'authenticated',
+    GOTRUE_MFA_TOTP_ENROLL_ENABLED: 'true', GOTRUE_MFA_TOTP_VERIFY_ENABLED: 'true',
+    GOTRUE_SMTP_HOST: 'mail', GOTRUE_SMTP_PORT: '1025', GOTRUE_SMTP_ADMIN_EMAIL: 'notifications@p6one.invalid',
+    GOTRUE_LOG_LEVEL: 'error',
+  });
+  const modules = fileURLToPath(new URL('../node_modules', import.meta.url));
+  const runner = run('probe', 'node:24.12.0-bookworm', {}, [
+    '--mount', `type=bind,source=${modules},target=/node_modules,readonly`,
+  ], ['node', '-e', 'setInterval(() => {}, 60000)']);
+  stage = 'network confinement';
+  for (const id of containers) {
+    const networks = JSON.parse(docker(['inspect', '--format', '{{json .NetworkSettings.Networks}}', id]));
+    assert.deepEqual(Object.keys(networks), [network]);
+    assert.equal(docker(['port', id]), '');
+  }
+  stage = 'Auth readiness';
+  await waitFor(() => docker(['exec', runner, 'node', '-e',
+    'fetch("http://auth:8080/health", {signal: AbortSignal.timeout(2000)}).then(r => {if (!r.ok) process.exit(1); console.log("ready");}).catch(() => process.exit(1))']));
+  stage = 'account and confirmation proof';
+  const destination = invitationReferencePath('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002');
+  assert.ok(destination);
+  const result = docker(['exec', '-i', runner, 'node', '-'], `(${verifySignup})(${JSON.stringify(destination)});`);
+  assert.equal(result, 'ADM04_LOCAL_AUTH_SIGNUP_PASS');
+  console.log(result, JSON.stringify({ networkInternal: true, publishedPorts: 0, mailCaptured: 1,
+    confirmationRequired: true, pkce: true, referencesPreserved: true, invitationCodeInUrl: false, assurance: 'aal2' }));
+} catch {
+  console.error(`ADM04_LOCAL_AUTH_RUNTIME_FAILED stage=${stage}`);
+  process.exitCode = 1;
+} finally {
+  try {
+    for (const id of containers.reverse()) docker(['rm', '-fv', id]);
+    if (networkId) docker(['network', 'rm', networkId]);
+    console.log('ADM04_LOCAL_AUTH_RESOURCES_REMOVED');
+  } catch {
+    console.error(`ADM04_LOCAL_AUTH_CLEANUP_FAILED network=${network}`);
+    process.exitCode = 1;
+  }
+}
