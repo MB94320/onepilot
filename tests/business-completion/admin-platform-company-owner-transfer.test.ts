@@ -36,7 +36,8 @@ function mount(options:{demo?:boolean;simulation?:boolean;authority?:string;tena
   "@/lib/supabase/server":{createClient:async()=>({
    auth:{mfa:{getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:options.aal??"aal2"}})}},
    rpc:async(name:string,args:unknown,read:unknown)=>{
-    calls.push([name,args,read]);return {data:options.data??(read?page:receipt),error:options.error?{code:options.error}:null};
+    calls.push([name,args,read]);
+    return {data:options.data??(name==="p6_admin_company_owner_options"?page:receipt),error:options.error?{code:options.error}:null};
    },
   })},
  };
@@ -50,7 +51,7 @@ test("the company sheet uses the existing platform context and the exact transfe
  assert.deepEqual(await app.actions.readCompanyOwnerOptions(company,null),{ownerId:owner,ownerName:"Propriétaire de recette",
   available:true,candidates:[{id:candidate,name:"Administrateur de recette"}],next:null});
  assert.deepEqual(await app.actions.transferCompanyOwner(submitted({slug:"must not be sent"})),{state:"saved",ownerId:candidate});
- assert.deepEqual(app.calls,[["p6_admin_company_owner_options",{p_company:company,p_after:null},{get:true}],
+ assert.deepEqual(app.calls,[["p6_admin_company_owner_options",{p_company:company,p_after:null},undefined],
   ["p6_admin_transfer_company_owner",{p_company:company,p_expected_owner:owner,p_next_owner:candidate,
    p_reason:reason,p_request_id:requestId},undefined]]);
  const sheet=readFileSync("src/components/admin/AdminOrganizationDesignation.tsx","utf8");

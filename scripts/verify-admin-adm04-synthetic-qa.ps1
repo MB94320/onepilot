@@ -5,16 +5,23 @@ param(
  [ValidateSet('before','active','revoked')][string]$PartialPhase,
  [ValidateSet('before','execute','revoke')][string]$CompanyDatedPhase,
  [ValidateSet('before','execute','revoke')][string]$PartialDatedPhase,
+ [ValidateSet('before','execute','revoke')][string]$CompanyHandoverPhase,
+ [guid]$ConfirmCompanyId,
  [guid]$InvitationId
 )
 $ErrorActionPreference='Stop'
 $hasInvitation=$PSBoundParameters.ContainsKey('InvitationId')
-$requiresInvitation=($PartialPhase -in @('active','revoked') -or $CompanyDatedPhase -eq 'revoke' -or $PartialDatedPhase -eq 'revoke')
-$selectedModes=@(@($Execute.IsPresent,$PartialPhase,$CompanyDatedPhase,$PartialDatedPhase) | Where-Object { $_ })
+$requiresInvitation=($PartialPhase -in @('active','revoked') -or $CompanyDatedPhase -eq 'revoke' -or $PartialDatedPhase -eq 'revoke' -or $CompanyHandoverPhase -eq 'revoke')
+$selectedModes=@(@($Execute.IsPresent,$PartialPhase,$CompanyDatedPhase,$PartialDatedPhase,$CompanyHandoverPhase) | Where-Object { $_ })
 if($selectedModes.Count -gt 1 -or
    ($hasInvitation -and ($InvitationId -eq [guid]::Empty -or -not $requiresInvitation)) -or
    (-not $hasInvitation -and $requiresInvitation)){
  throw 'Préciser une phase de recette partielle et sa référence exacte après activation ou révocation.'
+}
+$handoverCompany='7c6d9571-76da-45e1-a5e4-0ec651404afd'
+$requiresCompany=($CompanyHandoverPhase -in @('execute','revoke'))
+if($requiresCompany -ne $PSBoundParameters.ContainsKey('ConfirmCompanyId') -or ($requiresCompany -and $ConfirmCompanyId.ToString() -cne $handoverCompany)){
+ throw 'Le rattachement et la révocation de recette propriétaire exigent la confirmation de la société synthétique exacte.'
 }
 $ref='rstazhtzkfftspusooqc'
 $vault=Join-Path $env:LOCALAPPDATA "P6ONE/demo360-free-$ref"
@@ -58,6 +65,13 @@ try{
    'before' {$flags+=@('--verify-orion-partial-dated-preflight')}
    'execute' {$flags+=@('--execute-orion-partial-dated',$orion)}
    'revoke' {$flags+=@('--revoke-orion-partial-dated',$orion,$InvitationId.ToString())}
+  }
+ }elseif($CompanyHandoverPhase){
+  $payload.recipient=Read-FixtureActor 'nexa-conseil' 'approver' 'actors-nexa-conseil-workflow-totp.dpapi.json'
+  switch($CompanyHandoverPhase){
+   'before' {$flags+=@('--verify-company-handover-preflight')}
+   'execute' {$flags+=@('--execute-company-handover',$handoverCompany)}
+   'revoke' {$flags+=@('--revoke-company-handover',$handoverCompany,$InvitationId.ToString())}
   }
  }elseif($CompanyDatedPhase){
   $payload.recipient=Read-FixtureActor 'orion-freelance' 'reader' 'actors-orion-totp.dpapi.json'

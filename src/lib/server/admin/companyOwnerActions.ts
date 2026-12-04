@@ -30,8 +30,9 @@ export async function readCompanyOwnerOptions(organization:string,after:string|n
   if(!id||(after!==null&&!cursor))return null;
   const access=await companyOwnerDatabase();
   if(!access)return null;
+  // The initial UUID cursor is JSON null. The GET transport sends the string "null".
   const response=await access.db.rpc("p6_admin_company_owner_options" as never,
-   {p_company:id,p_after:cursor} as never,{get:true});
+   {p_company:id,p_after:cursor} as never);
   const page=invitationClaimRecord(response.data);
   if(response.error||!page||page.organization_id!==id||typeof page.available!=="boolean"||
     !Array.isArray(page.candidates)||page.candidates.length>50)return null;

@@ -4,7 +4,7 @@ import {createRequire} from "node:module";
 import {isAbsolute} from "node:path";
 import {assertQaBuild,browserArgs,origin,signInSynthetic} from "./admin-qa-synthetic-browser.mjs";
 import {partialRecipientEmail,verifyPartialInvitationAccess} from "./admin-adm04-partial-recipe.mjs";
-import {datedRecipientEmail,parseDatedInvitationMode,runDatedRecipe} from "./admin-adm04-dated-recipe.mjs";
+import {datedRecipientEmail,handoverOwnerId,handoverRecipientEmail,handoverRecipientId,parseDatedInvitationMode,runDatedRecipe} from "./admin-adm04-dated-recipe.mjs";
 
 const ref="rstazhtzkfftspusooqc";
 const orion="d3600000-0000-4000-8003-000000000000";
@@ -44,12 +44,14 @@ try{
  input=JSON.parse(Buffer.concat(stdin).toString("utf8").replace(/^\uFEFF/,""));
  const expectedActors=[["owner",ownerEmail]];
  if(execute||partialPhase)expectedActors.push(["recipient",partialPhase?partialRecipientEmail:inviteEmail]);
- if(datedMode)expectedActors.push(["recipient",datedMode.scope==="partial"?partialRecipientEmail:datedRecipientEmail]);
+ if(datedMode)expectedActors.push(["recipient",datedMode.scope==="partial"?partialRecipientEmail:
+  datedMode.scope==="handover"?handoverRecipientEmail:datedRecipientEmail]);
  if(input.ref!==ref||!expectedActors.every(([key,email])=>{
   const actor=input[key];
   return actor?.email===email&&uuid.test(actor.userId)&&typeof actor.password==="string"&&actor.password.length>=16&&
    typeof actor.totp==="string"&&/^[A-Z2-7]{16,128}=*$/.test(actor.totp);
  }))throw Error();
+ if(datedMode?.scope==="handover"&&(input.owner.userId!==handoverOwnerId||input.recipient.userId!==handoverRecipientId))throw Error();
 }catch{throw new Error("Identité synthétique non conforme.");}
 
 const bundle=process.env.P6ONE_QA_PLAYWRIGHT_PATH;

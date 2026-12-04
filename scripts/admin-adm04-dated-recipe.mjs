@@ -5,6 +5,9 @@ import {partialHomeTenant,partialRecipientEmail,partialTargetTenant,verifyPartia
 
 export const datedCompanyId="7c6d9571-76da-45e1-a5e4-0ec651404afd";
 export const datedRecipientEmail="orion-freelance.reader@demo360.example.test";
+export const handoverRecipientEmail="nexa-conseil.approver@demo360.example.test";
+export const handoverRecipientId="4b83c11c-1209-4bfe-b752-2737c7fe63b9";
+export const handoverOwnerId="d99ec9e4-d17c-4803-bad4-2a7cd2854c24";
 const companySlug="qa-v1-entreprise-20261203";
 const orion="d3600000-0000-4000-8003-000000000000";
 const nexa="nexa-conseil";
@@ -17,6 +20,8 @@ const fullModuleLabels={
 const moduleKeys=Object.keys(fullModuleLabels);
 const company={tenant:datedCompanyId,slug:companySlug,email:datedRecipientEmail,homeTenant:orion,homeRole:"external",
  modules:moduleKeys,compatibility:"complete",proof:"COMPANY",reason:"Recette ADM-04, adhésion membre temporaire sur la société synthétique"};
+const handover={...company,email:handoverRecipientEmail,homeTenant:"d3600000-0000-4000-8002-000000000000",homeRole:"manager",
+ proof:"COMPANY_HANDOVER",withoutEnd:true,reason:"Recette ADM-02 : rattacher le membre synthétique NEXA sur la société dédiée"};
 const partial={tenant:partialTargetTenant,slug:"orion-freelance",email:partialRecipientEmail,homeTenant:partialHomeTenant,homeRole:"member",
  modules:["projects"],compatibility:"partial_ceiling",proof:"PARTIAL_ORION",reason:"Recette ADM-04, rattachement temporaire ORION limité à Projets"};
 const revokeReason="Recette ADM-04, révocation ciblée de l’adhésion temporaire";
@@ -27,21 +32,27 @@ export function parseDatedInvitationMode(args){
  const phases={
   "--verify-company-dated-preflight":"before","--execute-company-dated":"execute","--revoke-company-dated":"revoke",
   "--verify-orion-partial-dated-preflight":"before","--execute-orion-partial-dated":"execute","--revoke-orion-partial-dated":"revoke",
+  "--verify-company-handover-preflight":"before","--execute-company-handover":"execute","--revoke-company-handover":"revoke",
  };
  if(!Object.hasOwn(phases,mode))return null;
  const phase=phases[mode];
  const isPartial=mode.includes("-orion-partial-");
- const recipe=isPartial?partial:company;
+ const isHandover=mode.includes("-company-handover");
+ const recipe=isPartial?partial:isHandover?handover:company;
  assert.ok(phase==="before" ? args.length===1 : confirmation===recipe.tenant&&
   (phase==="execute"?args.length===2:args.length===3&&isUuid(invitation)),
  "La mutation exige l’identifiant exact du tenant de recette et la révocation exige l’invitation exacte.");
- return {phase,invitation:invitation?.toLowerCase(),...(isPartial?{scope:"partial"}:{})};
+ return {phase,invitation:invitation?.toLowerCase(),...(isPartial?{scope:"partial"}:isHandover?{scope:"handover"}:{})};
 }
 
 export function datedMembershipEnd(serverDate,now=Date.now()){
  const server=Date.parse(serverDate);
  assert.ok(Number.isFinite(server)&&Math.abs(now-server)<=60_000,"L’heure UTC du serveur n’est pas confirmée.");
  return new Date(Math.floor((server+19*60_000)/60_000)*60_000).toISOString();
+}
+
+export function isHandoverMember(memberships){
+ return memberships.some(row=>row.id===handover.tenant&&row.role==="member"&&row.status==="active");
 }
 
 const claimPanel=page=>page.getByRole("region",{name:/^(Rattacher un compte existant|Attach an existing account)$/});
@@ -83,8 +94,10 @@ async function checkedMembership({ownerPage,recipientPage,recipient,getProfile,g
  await recipientPage.reload({waitUntil:"domcontentloaded"});
  const memberships=await getProfile(recipientPage,recipe.email);
  assert.ok(keepsHome(memberships,recipe),"L’affiliation d’origine du destinataire n’est pas confirmée.");
- const expired=allowExpired&&Date.parse(endsAt)<=Date.now();
- if(!expired){
+ const expired=!recipe.withoutEnd&&allowExpired&&Date.parse(endsAt)<=Date.now();
+ if(recipe.withoutEnd){
+  assert.ok(isHandoverMember(memberships),"Le compte exact doit être membre actif avant toute révocation.");
+ }else if(!expired){
   assert.ok(memberships.some(row=>row.id===recipe.tenant&&row.role==="member"&&
    (row.status==="active"||(!verifyAccess&&row.status==="suspended"))),"L’adhésion temporaire n’est pas confirmée après F5.");
  }
@@ -94,7 +107,13 @@ async function checkedMembership({ownerPage,recipientPage,recipient,getProfile,g
  await details.getByText(recipe.email,{exact:true}).waitFor({timeout:15000});
  const affiliations=details.getByRole("region",{name:/^(Appartenances par organisation|Memberships by organization)$/i});
  const storedEnd=affiliations.locator("time[datetime]");
- if(await storedEnd.count()===1){
+ if(recipe.withoutEnd){
+  await affiliations.getByRole("listitem").waitFor();
+  assert.equal(await affiliations.getByRole("listitem").count(),1,"La fiche ne confirme pas une seule adhésion du tenant actif.");
+  assert.ok(await affiliations.getByText(/^(Membre|Member)$/, {exact:true}).isVisible(),"Le retour au rôle membre n’est pas confirmé.");
+  assert.equal(await storedEnd.count(),0,"La recette de propriété exige une adhésion sans échéance.");
+  assert.equal(await affiliations.getByText(/^(Échéance de l’adhésion|Membership expires) \(UTC\)$/).count(),0);
+ }else if(await storedEnd.count()===1){
   assert.equal(Date.parse(await storedEnd.getAttribute("datetime")),Date.parse(endsAt),"L’échéance de l’adhésion diffère du reçu.");
  }else{
   const term=affiliations.getByText("Échéance de l’adhésion (UTC)",{exact:true}).or(
@@ -115,8 +134,8 @@ async function checkedMembership({ownerPage,recipientPage,recipient,getProfile,g
  assert.equal(effective.canAdmin,false,"Le membre ne doit pas recevoir Administration.");
  assert.deepEqual([...effective.allowedModules].sort(),recipe.modules.filter(key=>key!=="profile").sort(),
   "Les droits métier effectifs diffèrent du profil proposé. Profil relève de l’espace personnel.");
- const foreign=await recipientPage.request.get(origin+"/api/organizations/"+nexa+"/business?module=projects",{maxRedirects:0,timeout:10000});
- assert.equal(foreign.status(),403,"Le tenant NEXA doit rester inaccessible.");
+ const foreign=await recipientPage.request.get(origin+"/api/organizations/"+(recipe.withoutEnd?"orion-freelance":nexa)+"/business?module=projects",{maxRedirects:0,timeout:10000});
+ assert.equal(foreign.status(),403,"Un autre tenant doit rester inaccessible.");
 }
 
 async function assertPartialAccess({ownerPage,recipientPage,getProfile,getProbe,recipe},phase){
@@ -149,17 +168,22 @@ async function runDatedInvitation(scope){
  await create.waitFor();
  const term=create.getByLabel(/^(Fin d’adhésion \(facultative, heure locale\)|Membership expiry \(optional, local time\))$/);
  assert.equal(await term.count(),1,"La capacité d’échéance facultative n’est pas active.");
- const clock=await ownerPage.request.get(origin+profilePath,{maxRedirects:0,timeout:10000,headers:{"Cache-Control":"no-cache"}});
- assert.equal(clock.status(),200);
- const endsAt=datedMembershipEnd(clock.headers().date);
- const inputDate=await ownerPage.evaluate(instant=>{
-  const date=new Date(instant);
-  const pad=value=>String(value).padStart(2,"0");
-  return date.getFullYear()+"-"+pad(date.getMonth()+1)+"-"+pad(date.getDate())+"T"+pad(date.getHours())+":"+pad(date.getMinutes());
- },endsAt);
- await term.fill(inputDate);
- assert.equal(await term.evaluate(element=>new Date(element.value).toISOString()),endsAt,
-  "L’échéance locale ne correspond pas à l’instant UTC sélectionné.");
+ let endsAt=null;
+ if(recipe.withoutEnd){
+  assert.equal(await term.inputValue(),"","La fin d’adhésion doit rester vide.");
+ }else{
+  const clock=await ownerPage.request.get(origin+profilePath,{maxRedirects:0,timeout:10000,headers:{"Cache-Control":"no-cache"}});
+  assert.equal(clock.status(),200);
+  endsAt=datedMembershipEnd(clock.headers().date);
+  const inputDate=await ownerPage.evaluate(instant=>{
+   const date=new Date(instant);
+   const pad=value=>String(value).padStart(2,"0");
+   return date.getFullYear()+"-"+pad(date.getMonth()+1)+"-"+pad(date.getDate())+"T"+pad(date.getHours())+":"+pad(date.getMinutes());
+  },endsAt);
+  await term.fill(inputDate);
+  assert.equal(await term.evaluate(element=>new Date(element.value).toISOString()),endsAt,
+   "L’échéance locale ne correspond pas à l’instant UTC sélectionné.");
+ }
  await create.locator('input[type="email"]').fill(recipe.email);
  const intendedRole=create.locator('select:has(option[value="member"])');
  assert.equal(await intendedRole.inputValue(),"member","Le formulaire doit conserver le rôle Membre par défaut.");
@@ -178,15 +202,17 @@ async function runDatedInvitation(scope){
  assert.equal(body.tenantId,recipe.tenant);
  assert.equal(body.payload.email,recipe.email);
  assert.deepEqual([...body.payload.module_keys].sort(),[...recipe.modules].sort());
- assert.equal(body.payload.ends_at,endsAt);
+ if(recipe.withoutEnd)assert.equal(Object.hasOwn(body.payload,"ends_at"),false);
+ else assert.equal(body.payload.ends_at,endsAt);
  assert.ok(isUuid(body.targetId));
  const id=body.targetId.toLowerCase();
- console.log("ADM04_QA_"+recipe.proof+"_DATED_INVITATION_REFERENCE",recipe.tenant,id,endsAt);
+ console.log("ADM04_QA_"+recipe.proof+(recipe.withoutEnd?"":"_DATED")+"_INVITATION_REFERENCE",recipe.tenant,id,endsAt);
  const created=await write.json();
  assert.ok(write.ok()&&created.verified===true&&created.tenantId===recipe.tenant&&created.targetId===id&&
   created.result?.sent_at===null&&created.result?.email_sent===false&&created.result?.status==="pending",
   "Préparation sans envoi non confirmée.");
- assert.equal(Date.parse(created.result.ends_at),Date.parse(endsAt));
+ if(recipe.withoutEnd)assert.equal(created.result.ends_at??null,null);
+ else assert.equal(Date.parse(created.result.ends_at),Date.parse(endsAt));
 
  await go(ownerPage,recipe.invitations+"?admin_invitation="+id);
  await exactTenant(ownerPage,recipe);
@@ -204,7 +230,9 @@ async function runDatedInvitation(scope){
  await panel.locator("code").waitFor();
  let token=(await panel.locator("code").textContent())?.trim();
  assert.ok(/^[a-f0-9]{64}$/.test(token??""),"Code de rattachement absent.");
- assert.equal(Date.parse((await currentClaim(ownerPage,id,recipe)).expires_at),Date.parse(endsAt));
+ const proofExpiry=Date.parse((await currentClaim(ownerPage,id,recipe)).expires_at);
+ if(recipe.withoutEnd)assert.ok(Number.isFinite(proofExpiry)&&proofExpiry>Date.now(),"Le code de rattachement doit expirer.");
+ else assert.equal(proofExpiry,Date.parse(endsAt));
 
  await go(recipientPage,"/invitation-rattachement");
  await recipientPage.getByLabel(/^(Identifiant de l’organisation|Organization ID)$/).fill(recipe.tenant);
@@ -230,10 +258,10 @@ async function runDatedInvitation(scope){
   "Activation du rattachement non confirmée.");
  await ownerPage.reload({waitUntil:"domcontentloaded"});
  await statusMessage(ownerPage,positiveActivation).waitFor();
- assert.equal(Date.parse((await currentClaim(ownerPage,id,recipe)).expires_at),Date.parse(endsAt));
+ assert.equal(Date.parse((await currentClaim(ownerPage,id,recipe)).expires_at),proofExpiry);
  await checkedMembership({...scope,endsAt});
  await assertPartialAccess(scope,"active");
- console.log("ADM04_QA_"+recipe.proof+"_DATED_ACTIVE_F5",recipe.tenant,id,recipient.userId,endsAt);
+ console.log("ADM04_QA_"+recipe.proof+(recipe.withoutEnd?"":"_DATED")+"_ACTIVE_F5",recipe.tenant,id,recipient.userId,endsAt);
  console.log("ADM04_QA_"+recipe.proof+"_ACTIVATION_AUDIT_PENDING",recipe.tenant,id,"admin.invitation_claim.activate");
 }
 
@@ -247,7 +275,7 @@ async function revokeDatedInvitation(scope,id){
  const invitation=ownerPage.getByRole("dialog");
  await invitation.getByText(recipe.email,{exact:true}).waitFor({timeout:15000});
  // The activated receipt and membership readback identify the invitation even when the drawer omits its module badges.
- await checkedMembership({...scope,endsAt:proof.expires_at,allowExpired:true,verifyAccess:recipe.proof!=="PARTIAL_ORION"});
+ await checkedMembership({...scope,endsAt:recipe.withoutEnd?null:proof.expires_at,allowExpired:true,verifyAccess:recipe.proof!=="PARTIAL_ORION"});
  const drawer=ownerPage.getByRole("dialog");
  await drawer.getByRole("button",{name:/^(Révoquer l’adhésion|Revoke membership)$/}).click();
  const dialog=ownerPage.getByRole("dialog",{name:/^(Révoquer l’adhésion|Revoke membership)$/});
@@ -277,17 +305,18 @@ async function revokeDatedInvitation(scope,id){
  const denial=await recipientPage.request.get(origin+recipe.tenantApi+"/business?module=projects",{maxRedirects:0,timeout:10000});
  assert.equal(denial.status(),403,"L’accès aux Projets reste actif après révocation.");
  await assertPartialAccess(scope,"revoked");
- console.log("ADM04_QA_"+recipe.proof+"_DATED_REVOKED_AND_AUDITED",recipe.tenant,id,recipient.userId,trace.rows[0].id);
+ console.log("ADM04_QA_"+recipe.proof+(recipe.withoutEnd?"":"_DATED")+"_REVOKED_AND_AUDITED",recipe.tenant,id,recipient.userId,trace.rows[0].id);
 }
 
 export async function runDatedRecipe({browser,ownerPage,ownerMembership,recipient,getProfile,go,getProbe,observePost,mode}){
- const target=mode.scope==="partial"?partial:company;
+ const target=mode.scope==="partial"?partial:mode.scope==="handover"?handover:company;
  const tenantApi="/api/organizations/"+target.slug;
  const administration="/"+target.slug+"/admin";
  const recipe={...target,tenantApi,administration,invitations:administration+"/invitations",commands:tenantApi+"/admin/commands",
   claim:tenantApi+"/admin/invitation-claim"};
  assert.ok(ownerMembership.some(row=>row.id===recipe.tenant&&row.role==="owner"&&row.status==="active"),
   "Le propriétaire AAL2 du tenant de recette n’est pas confirmé.");
+ if(recipe.withoutEnd)assert.equal(recipient.userId,handoverRecipientId,"Le compte lié à la recette propriétaire ne correspond pas.");
  const recipientPage=await browser.newPage({viewport:{width:1440,height:940}});
  await signInSynthetic(recipientPage,recipe.email,recipient);
  const reference=await recipientPage.request.get(origin+"/api/auth/invitation-claim",{maxRedirects:0,timeout:10000});
@@ -301,6 +330,16 @@ export async function runDatedRecipe({browser,ownerPage,ownerMembership,recipien
   return;
  }
  assert.ok(!baseline.some(row=>row.id===recipe.tenant),"Une affiliation existe déjà pour le compte dans ce tenant.");
+ if(recipe.withoutEnd){
+  if(mode.phase==="before"){
+   for(const [page,path] of [[ownerPage,recipe.commands],[ownerPage,recipe.claim],[recipientPage,"/api/auth/invitation-claim"]]){
+    await page.route(url=>url.origin===origin&&url.pathname===path,
+     route=>route.request().method()==="POST"?route.abort():route.continue());
+   }
+  }
+  const prior=await getProbe(recipientPage)(recipe.tenantApi+"/business?module=projects");
+  assert.equal(prior.status,403,"Le compte NEXA ne doit pas déjà lire le tenant de recette.");
+ }
  await assertPartialAccess(scope,"before");
  await go(ownerPage,administration);
  await exactTenant(ownerPage,recipe);
@@ -315,12 +354,13 @@ export async function runDatedRecipe({browser,ownerPage,ownerMembership,recipien
  if(mode.phase==="before"){
   await go(ownerPage,recipe.invitations);
   await exactTenant(ownerPage,recipe);
-  if(recipe.proof==="PARTIAL_ORION")await assertInvitationAvailable(ownerPage,recipe);
+  if(recipe.proof==="PARTIAL_ORION"||recipe.withoutEnd)await assertInvitationAvailable(ownerPage,recipe);
   await ownerPage.getByRole("button",{name:/^(Préparer une invitation|Prepare an invitation)$/i}).click();
   const dialog=ownerPage.getByRole("dialog");
   for(const key of recipe.modules)assert.ok(await dialog.getByRole("checkbox",{name:fullModuleLabels[key]}).isEnabled());
-  assert.equal(await dialog.locator('input[type="datetime-local"]').count(),1,"La préparation datée n’est pas active sur ce build.");
-  console.log("ADM04_QA_"+recipe.proof+"_DATED_PREFLIGHT",recipe.tenant,recipient.userId);
+  assert.equal(await dialog.locator('input[type="datetime-local"]').count(),1,"La fin d’adhésion facultative n’est pas disponible sur ce build.");
+  if(recipe.withoutEnd)assert.equal(await dialog.locator('input[type="datetime-local"]').inputValue(),"");
+  console.log("ADM04_QA_"+recipe.proof+(recipe.withoutEnd?"":"_DATED")+"_PREFLIGHT",recipe.tenant,recipient.userId);
   return;
  }
  await runDatedInvitation(scope);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {datedCompanyId,datedMembershipEnd,parseDatedInvitationMode} from "../../scripts/admin-adm04-dated-recipe.mjs";
+import {datedCompanyId,datedMembershipEnd,isHandoverMember,parseDatedInvitationMode} from "../../scripts/admin-adm04-dated-recipe.mjs";
 import {partialTargetTenant} from "../../scripts/admin-adm04-partial-recipe.mjs";
 
 test("the dated recipe preserves legacy modes and binds mutations to the synthetic company and exact invitation",()=>{
@@ -33,4 +33,28 @@ test("the expiry uses fresh server time with margin below twenty minutes",()=>{
  assert.ok(Date.parse(datedMembershipEnd(new Date(now).toUTCString(),now))-now<20*60_000);
  assert.throws(()=>datedMembershipEnd("invalid",now));
  assert.throws(()=>datedMembershipEnd(new Date(now-60_001).toUTCString(),now));
+});
+
+test("the handover invitation uses a read-only preflight and separate narrow mutation phases",()=>{
+ const invitation="12345678-1000-4000-8000-123456789abc";
+ assert.deepEqual(parseDatedInvitationMode(["--verify-company-handover-preflight"]),
+  {phase:"before",invitation:undefined,scope:"handover"});
+ assert.throws(()=>parseDatedInvitationMode(["--verify-company-handover-preflight",datedCompanyId]));
+ assert.throws(()=>parseDatedInvitationMode(["--execute-company-handover"]));
+ assert.throws(()=>parseDatedInvitationMode(["--execute-company-handover",partialTargetTenant]));
+ assert.throws(()=>parseDatedInvitationMode(["--execute-company-handover",datedCompanyId,invitation]));
+ assert.deepEqual(parseDatedInvitationMode(["--execute-company-handover",datedCompanyId]),
+  {phase:"execute",invitation:undefined,scope:"handover"});
+ assert.throws(()=>parseDatedInvitationMode(["--revoke-company-handover",datedCompanyId]));
+ assert.throws(()=>parseDatedInvitationMode(["--revoke-company-handover",datedCompanyId,"wrong"]));
+ assert.deepEqual(parseDatedInvitationMode(["--revoke-company-handover",datedCompanyId,invitation]),
+  {phase:"revoke",invitation,scope:"handover"});
+});
+
+test("cleanup refuses an owner, an administrator or a non-active membership",()=>{
+ const candidate={id:datedCompanyId,role:"member",status:"active"};
+ assert.equal(isHandoverMember([candidate]),true);
+ for(const replacement of [{role:"owner"},{role:"admin"},{status:"suspended"},{id:partialTargetTenant}]){
+  assert.equal(isHandoverMember([{...candidate,...replacement}]),false);
+ }
 });
