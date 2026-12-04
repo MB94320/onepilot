@@ -89,17 +89,18 @@ test("database denials, optimistic lock conflicts and invalid receipts are never
  ])assert.equal((await route(item.result).update()).status,item.status);
 });
 
-test("the Golden organization drawer mounts the designation form only for candidate QA entries",()=>{
+test("the Golden platform company drawer lets the exact read decide eligibility independently of the visible URL",()=>{
  const workspace=readFileSync("src/components/admin/AdminWorkspace.tsx","utf8");
  const component=readFileSync("src/components/admin/AdminOrganizationDesignation.tsx","utf8");
- assert.match(workspace,/selectedOrganization\.slug\.startsWith\("qa-"\)&&\s*<AdminOrganizationDesignation/);
+ assert.match(workspace,/platform&&selectedOrganization\.type==="company"&&\s*<AdminOrganizationDesignation key=\{selectedOrganization.id\}/);
+ assert.doesNotMatch(workspace,/selectedOrganization\.slug\.startsWith\("qa-"\)/);
  assert.match(component,/method:"PATCH",cache:"no-store"/);
  assert.match(component,/expectedName:loaded.name/);
  assert.match(component,/response.status===409\?"conflict"/);
  assert.match(component,/router\.refresh\(\)/);
 });
 
-test("reloading a conflicting designation preserves the proposed name and reason until an explicit retry",async()=>{
+function mountDesignationPanel({readStatus=200,patchStatus=200,readId=id}={}){
  const source=readFileSync("src/components/admin/AdminOrganizationDesignation.tsx","utf8");
  const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}});
  const port=createRequire(import.meta.url);
@@ -132,10 +133,13 @@ test("reloading a conflicting designation preserves the proposed name and reason
   "@/components/admin/AdminOrganizationOwner":{AdminOrganizationOwner:"ownership"},
   "@/lib/admin/adminPlatformOrganizationDesignation":designation,
  };
- const fetchFixture=async(_url:string,request?:RequestInit)=>{
-  if(request?.method!=="PATCH")return Response.json({id,name:current});
+ const requests:string[]=[];
+ const fetchFixture=async(url:string,request?:RequestInit)=>{
+  requests.push(url);
+  if(request?.method!=="PATCH")return readStatus===200?Response.json({id:readId,name:current}):Response.json({}, {status:readStatus});
   const body=JSON.parse(String(request.body));
   patches.push(body);
+  if(patchStatus!==200)return Response.json({}, {status:patchStatus});
   if(body.expectedName!==current)return Response.json({error:"ORGANIZATION_CONFLICT"},{status:409});
   current=body.name;
   return Response.json({id,name:current});
@@ -157,14 +161,54 @@ test("reloading a conflicting designation preserves the proposed name and reason
   assert.ok(found,"Missing "+type+" "+(label??""));
   return found.props;
  };
+ return {render,control,flush,patches,requests,setCurrent:(value:string)=>{current=value;},current:()=>current,refreshes:()=>refreshes};
+}
 
+test("the server's exact designation controls whether any commercial command mounts",async()=>{
+ const good=mountDesignationPanel();
+ assert.deepEqual(good.render(),[]);
+ await good.flush();
+ assert.deepEqual(good.requests,["/api/platform/admin/organizations/designation?organization="+id]);
+ assert.ok(good.render().some(item=>item.type==="classification"));
+ assert.ok(good.render().some(item=>item.type==="ownership"));
+ good.control("button","Edit organization name");
+ for(const options of [{readStatus:404},{readStatus:403},{readStatus:503},{readId:"22222222-2222-4222-8222-222222222222"}]){
+  const restricted=mountDesignationPanel(options);
+  assert.deepEqual(restricted.render(),[]);
+  await restricted.flush();
+  const rendered=restricted.render();
+  if(options.readStatus===404)assert.deepEqual(rendered,[]);
+  assert.equal(rendered.some(item=>item.type==="classification"||item.type==="ownership"||item.props.children==="Edit organization name"),false);
+  assert.deepEqual(restricted.patches,[]);
+ }
+});
+
+test("an authority lost at save clears the draft and removes all company commands",async()=>{
+ for(const patchStatus of [401,403,404]){
+  const panel=mountDesignationPanel({patchStatus});
+  panel.render();
+  await panel.flush();
+  panel.control("button","Edit organization name").onClick?.();
+  panel.control("input").onChange?.({target:{value:rename.name}});
+  panel.control("textarea").onChange?.(rename.reason);
+  await panel.control("form").onSubmit?.({preventDefault(){}});
+  assert.deepEqual(panel.patches,[rename]);
+  assert.equal(panel.refreshes(),0);
+  assert.equal(panel.render().some(item=>["classification","ownership","form"].includes(item.type)),false);
+  assert.ok(panel.render().some(item=>item.props.children==="This action requires an AAL2 Super Admin session and an authorized test organization."));
+ }
+});
+
+test("reloading a conflicting designation preserves the proposed name and reason until an explicit retry",async()=>{
+ const panel=mountDesignationPanel();
+ const {render,flush,control,patches}=panel;
  render();
  await flush();
  control("button","Edit organization name").onClick?.();
  control("input").onChange?.({target:{value:rename.name}});
  control("textarea").onChange?.(rename.reason);
 
- current="Name from another session";
+ panel.setCurrent("Name from another session");
  await control("form").onSubmit?.({preventDefault(){}});
  assert.equal(control("button","Save name").disabled,true);
  assert.equal(patches.length,1);
@@ -174,11 +218,11 @@ test("reloading a conflicting designation preserves the proposed name and reason
 
  assert.equal(control("input").value,rename.name);
  assert.equal(control("textarea").value,rename.reason);
- assert.ok(render().some(item=>item.type==="p"&&JSON.stringify(item.props.children).includes(current)));
+ assert.ok(render().some(item=>item.type==="p"&&JSON.stringify(item.props.children).includes(panel.current())));
  assert.equal(patches.length,1,"Reload must not retry the mutation");
  await control("form").onSubmit?.({preventDefault(){}});
  assert.deepEqual(patches,[rename,{...rename,expectedName:"Name from another session"}]);
- assert.equal(current,rename.name);
- assert.equal(refreshes,1);
+ assert.equal(panel.current(),rename.name);
+ assert.equal(panel.refreshes(),1);
  assert.ok(render().some(item=>item.props.children==="The organization name was saved."));
 });

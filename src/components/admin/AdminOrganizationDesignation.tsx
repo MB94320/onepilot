@@ -32,7 +32,7 @@ export function AdminOrganizationDesignation({organization,language}:{organizati
  const router=useRouter();
  const [revision,setRevision]=useState(0);
  const [loaded,setLoaded]=useState<{id:string;name:string}|null>(null);
- const [issue,setIssue]=useState<"conflict"|"access"|"unavailable"|null>(null);
+ const [issue,setIssue]=useState<"conflict"|"access"|"outsideScope"|"unavailable"|null>(null);
  const [editing,setEditing]=useState(false);
  const [name,setName]=useState("");
  const [reason,setReason]=useState("");
@@ -47,7 +47,8 @@ export function AdminOrganizationDesignation({organization,language}:{organizati
      cache:"no-store",signal:controller.signal,
     });
     if(controller.signal.aborted)return;
-    if(response.status===403||response.status===404){setIssue("access");return;}
+    if(response.status===404){setLoaded(null);setIssue("outsideScope");return;}
+    if(response.status===401||response.status===403){setLoaded(null);setIssue("access");return;}
     const source=response.ok?projectPlatformOrganizationDesignation(await response.json(),organization):null;
     if(controller.signal.aborted)return;
     if(source)setLoaded(source);
@@ -74,11 +75,14 @@ export function AdminOrganizationDesignation({organization,language}:{organizati
    const result=response.ok?projectPlatformOrganizationDesignation(await response.json(),organization,draft.name):null;
    if(result){
     setLoaded(result);setName(result.name);setReason("");setEditing(false);setSaved(true);router.refresh();
-   }else setIssue(response.status===409?"conflict":response.status===403||response.status===404?"access":"unavailable");
+   }else if(response.status===401||response.status===403||response.status===404){
+    setLoaded(null);setEditing(false);setName("");setReason("");setIssue("access");
+   }else setIssue(response.status===409?"conflict":"unavailable");
   }catch{setIssue("unavailable");}
   finally{pending.current=false;setBusy(false);}
  }
 
+ if(issue==="outsideScope"||(!loaded&&!issue))return null;
  return <div className="mt-4"><P6SectionCard title={labels.title}>
   {issue&&<p role="alert" className="text-[13px] text-rose-700 dark:text-rose-300">{labels[issue]}</p>}
   {saved&&<p role="status" className="text-[13px]">{labels.success}</p>}

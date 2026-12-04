@@ -387,7 +387,7 @@ export function AdminWorkspace({context,section,model,organizationLookup,organiz
       {label:organizationCopy.slug,value:displayValue('slug',selectedOrganization)},
       {label:organizationCopy.reference,value:selectedOrganization.id},
     ]}/>
-    {typeof selectedOrganization.slug==="string"&&selectedOrganization.slug.startsWith("qa-")&&
+    {platform&&selectedOrganization.type==="company"&&
       <AdminOrganizationDesignation key={selectedOrganization.id} organization={selectedOrganization.id} language={language}/>}
     <AdminOrganizationContract key={selectedOrganization.id} organization={selectedOrganization.id} language={language} registerHref={sectionHref("subscriptions")}/>
     <AdminOrganizationAdministration key={selectedOrganization.id} organization={selectedOrganization.id} language={language}/>
