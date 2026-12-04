@@ -34,6 +34,7 @@ export function validManualLicence(draft: LicenceDraft, now = Date.now()) {
 
 export const customManualLicenceKinds = ["offered", "pilot", "partner"] as const;
 export type CustomManualLicenceKind = (typeof customManualLicenceKinds)[number];
+export const customQualityAdvancedEntitlement = "feature.quality_advanced";
 
 export function customManualLicencePlanKind(code: unknown) {
   return typeof code === "string"
@@ -56,6 +57,16 @@ export function customManualLicenceOptions(
   return { modules: data.modules, currentSubscriptionId: data.current_subscription_id };
 }
 
+export function customManualLicenceFeatureAvailable(
+  result: { data: unknown; error: unknown }, organizationId: string, currentSubscriptionId: string | null,
+) {
+  const data = result.data as { organization_id?: unknown; current_subscription_id?: unknown; features?: unknown } | null;
+  if (result.error || data?.organization_id !== organizationId || data.current_subscription_id !== currentSubscriptionId ||
+      !Array.isArray(data.features) || data.features.length !== 1) return false;
+  const option = data.features[0];
+  return option?.entitlement_key === customQualityAdvancedEntitlement && option?.module_key === "quality" && option?.feature_key === "quality.capa";
+}
+
 export function validCustomManualLicence(
   kind: string,
   modules: readonly string[],
@@ -68,9 +79,14 @@ export function validCustomManualLicence(
     /^[1-9]\d*$/.test(seats) && Number(seats) <= 2_147_483_647;
 }
 
-export function customManualLicenceReceipt(value: unknown, draft: { kind: string; modules: readonly string[]; seats: string; endsAt: string }) {
-  const receipt = value as { kind?: unknown; modules?: unknown; seats_limit?: unknown; plan_version_id?: unknown; ends_at?: unknown } | null;
+export function customManualLicenceReceipt(value: unknown, draft: { kind: string; modules: readonly string[]; seats: string; endsAt: string; includeQualityAdvanced?: boolean }) {
+  const receipt = value as { kind?: unknown; modules?: unknown; features?: unknown; seats_limit?: unknown; plan_version_id?: unknown; ends_at?: unknown } | null;
+  const features = receipt?.features;
+  const featuresMatch = draft.includeQualityAdvanced
+    ? Array.isArray(features) && features.length === 1 && features[0] === customQualityAdvancedEntitlement
+    : features === undefined || (Array.isArray(features) && features.length === 0);
   return Boolean(receipt?.kind === draft.kind && receipt.seats_limit === Number(draft.seats) &&
+    featuresMatch &&
     typeof receipt.plan_version_id === "string" && receipt.plan_version_id &&
     typeof receipt.ends_at === "string" && Date.parse(receipt.ends_at) === Date.parse(draft.endsAt) &&
     Array.isArray(receipt.modules) && receipt.modules.length === draft.modules.length &&
@@ -221,10 +237,11 @@ export function manualLicencePlanAllocations(response: LicenceEntitlementRespons
 
 export function manualLicenceCapabilityCoverage(
   catalogue: readonly AdminPlatformFeature[],
-  source: { modules: readonly string[] } | ReadonlyMap<string, CommercialEntitlement>,
+  source: { modules: readonly string[]; includeQualityAdvanced?: boolean } | ReadonlyMap<string, CommercialEntitlement>,
 ) {
   const readAllocation: (key: string) => CommercialEntitlement | undefined = "modules" in source
-    ? (key: string) => key.startsWith("module.") && source.modules.includes(key.slice("module.".length))
+    ? (key: string) => (key.startsWith("module.") && source.modules.includes(key.slice("module.".length))) ||
+        (key === customQualityAdvancedEntitlement && source.includeQualityAdvanced && source.modules.includes("quality"))
       ? { key, enabled: true, quota: {} } : undefined
     : (key: string) => source.get(key);
   return catalogue.flatMap((feature) => {
@@ -329,6 +346,10 @@ const manualLicenceMessages = {
   CUSTOM_LICENCE_MODULES_INVALID: {
     fr: "Les modules sélectionnés ne sont plus tous disponibles. Vérifiez le catalogue.",
     en: "Some selected modules are no longer available. Check the catalogue.",
+  },
+  CUSTOM_LICENCE_FEATURES_INVALID: {
+    fr: "La fonctionnalité n’est plus attribuable à cette offre. Revérifiez le module requis.",
+    en: "This feature can no longer be assigned to this offer. Check the required module again.",
   },
   CUSTOM_LICENCE_INVALID: {
     fr: "Vérifiez le type de licence et la capacité en sièges.",

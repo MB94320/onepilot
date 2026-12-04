@@ -1,4 +1,4 @@
-param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary)
+param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -9,6 +9,7 @@ $started=$false
 $ProjectApproval=$ProjectApproval -or $PlanningObjectOffers
 $ExternalPlanning=$ExternalPlanning -or $ProjectApproval -or $ScopedNavigation
 $PlanningReadContext=$PlanningReadContext -or $ExternalPlanning
+$LicenceCustomOffers=$LicenceCustomOffers -or $LicenceFeatureBundle
 $LicenceSyntheticCompany=$LicenceSyntheticCompany -or $LicenceCustomOffers
 $LicenceLifecycle=$LicenceLifecycle -or $PlatformAuditCoverage -or $LicenceSyntheticCompany
 $LicenceCapacity=$LicenceCapacity -or $LicenceLifecycle
@@ -69,6 +70,10 @@ try {
     $sqlFiles+=@('admin-planning-project-delegation.sql','admin-planning-project-delegation-rollback.sql',
       'admin-planning-project-delegation.test.pg.sql')
   }
+  if($LicenceFeatureBundle){
+    $sqlFiles+=@('admin-licence-custom-feature-bundle.sql','admin-licence-custom-feature-bundle-rollback.sql',
+      'admin-licence-custom-feature-bundle.test.pg.sql','quality-commercial-feature-guard.fixture.sql')
+  }
   if($PlanningReadContext){
     $sqlFiles+=@('admin-planning-project-delegation.sql','admin-planning-read-context.sql','admin-planning-read-context-rollback.sql',
       'admin-planning-read-context.test.pg.sql') | Where-Object { $_ -notin $sqlFiles }
@@ -111,7 +116,7 @@ try {
       'admin-access-delegation-planning-object-offers.test.pg.sql')
   }
   foreach($file in $sqlFiles){
-    if($file -eq 'project-wbs-before-delete.fixture.sql'){continue}
+    if($file -in @('project-wbs-before-delete.fixture.sql','quality-commercial-feature-guard.fixture.sql')){continue}
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
   }
   if($ExternalPlanning){
@@ -212,6 +217,19 @@ SET fixture.session = '30000000-0000-4000-8000-000000000057';
     if(!$companySql.Contains($companyAnchor)){throw 'Missing the active synthetic company licence baseline'}
     [IO.File]::WriteAllText($companyFixture,$companySql.Replace($companyAnchor,
       ('\ir admin-licence-custom-offers.test.pg.sql' + [char]10 + $companyAnchor)),$utf)
+  }
+  if($LicenceFeatureBundle){
+    $lot=[IO.File]::ReadAllText((Join-Path $root 'P6ONE_V18_LOT5_SUBSCRIPTION_CANDIDATE.sql')).Replace("`r`n","`n")
+    $guards=[regex]::Matches($lot,'(?s)CREATE FUNCTION (?:p6one_commercial\.feature_authorized|public\.p6_feature_authorized)\(.*?\$\$;')
+    if($guards.Count -ne 2){throw 'Missing reviewed commercial capability guards'}
+    [IO.File]::WriteAllText((Join-Path $stage 'quality-commercial-feature-guard.fixture.sql'),
+      (($guards.Value -join "`n") + "`n" + 'ALTER FUNCTION public.p6_feature_authorized(uuid,text,text) SECURITY DEFINER;'),$utf)
+    $offerFixture=Join-Path $stage 'admin-licence-custom-offers.test.pg.sql'
+    $offerSql=[IO.File]::ReadAllText($offerFixture)
+    $offerAnchor='\ir admin-licence-custom-offers-rollback.sql'
+    if(!$offerSql.Contains($offerAnchor)){throw 'Missing the active custom offer baseline'}
+    [IO.File]::WriteAllText($offerFixture,$offerSql.Replace($offerAnchor,
+      ('\ir admin-licence-custom-feature-bundle.test.pg.sql' + [char]10 + $offerAnchor)),$utf)
   }
   if($PlatformAuditCoverage){
     $roleFixture=Join-Path $stage 'admin-additional-project-role-assignments.test.pg.sql'

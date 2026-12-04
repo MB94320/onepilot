@@ -38,6 +38,7 @@ import {P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {
   assignableManualLicencePlans, customManualLicenceKinds, customManualLicenceOptions, customManualLicencePlanKind, customManualLicenceReceipt,
+  customManualLicenceFeatureAvailable, customQualityAdvancedEntitlement,
   manualDemoLicenceEnvironment, manualLicenceActions, manualLicenceCapabilityCoverage, manualLicenceExtension, validCustomManualLicence,
   manualLicenceFailure, manualLicenceLifecycleIds, manualLicenceModulePreview, manualLicenceOrganizations, manualLicencePlanAllocations, manualLicenceTargets, missingSubscriptionCapacity, readCurrentManualLicencePages, readManualLicenceOrganization, validManualLicence,
   type CustomManualLicenceKind, type ManualLicenceAction,
@@ -93,6 +94,7 @@ const customLicenceCopy = {
 
 type AssignmentDraft = {
   kind: "plan" | CustomManualLicenceKind; modules: string[]; seats: string; expectedSubscriptionId: string | null;
+  includeQualityAdvanced: boolean;
   organizationId: string; planVersionId: string; cycle: string; status: string; startsAt: string; renewsAt: string; endsAt: string; reason: string;
 };
 type LicenceTransitionDraft = { subscription: SubscriptionView; action: ManualLicenceAction; endsAt: string; reason: string };
@@ -263,6 +265,20 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
     },
   });
   const selectableLicenceModules = customOptions.isFetching ? [] : customOptions.data?.modules ?? [];
+  const featureOptions = useQuery({
+    queryKey: ["admin-custom-manual-licence-feature-options", actorId, assignment?.organizationId, assignment?.expectedSubscriptionId],
+    enabled: demoLicence && view === "subscriptions" && query.data?.founder === true &&
+      Boolean(assignment?.kind !== "plan" && assignment?.modules.includes("quality")) &&
+      selectableLicenceModules.includes("quality") && assignmentOrganizations.some(({ id }) => id === assignment?.organizationId),
+    queryFn: async () => {
+      if (!assignment) return false;
+      const result = await supabase.rpc("p6_admin_custom_manual_licence_feature_options" as never,
+        { p_tenant: assignment.organizationId } as never);
+      return customManualLicenceFeatureAvailable(result, assignment.organizationId, assignment.expectedSubscriptionId);
+    },
+  });
+  const canIncludeQualityAdvanced = featureOptions.data === true && !featureOptions.isFetching &&
+    assignment?.modules.includes("quality") === true && selectableLicenceModules.includes("quality");
   const currentVersionId = assignment
     ? subscriptions.find((subscription) => subscription.organization_id === assignment.organizationId)?.plan_version_id ?? null
     : null;
@@ -299,7 +315,9 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
     },
   });
   const shownCoverage = coverageCatalogue.isFetching || !coverageCatalogue.data || !assignment ? null
-    : assignment.kind !== "plan" ? manualLicenceCapabilityCoverage(coverageCatalogue.data, { modules: assignment.modules })
+    : assignment.kind !== "plan" ? manualLicenceCapabilityCoverage(coverageCatalogue.data, {
+      modules: assignment.modules, includeQualityAdvanced: assignment.includeQualityAdvanced && canIncludeQualityAdvanced,
+    })
     : planAllocations.isFetching || !planAllocations.data ? null
     : manualLicenceCapabilityCoverage(coverageCatalogue.data, planAllocations.data);
   const coverageCopy = english
@@ -315,7 +333,8 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
     assignmentOrganizations.some((organization) => organization.id === assignment.organizationId) &&
     validManualLicence(assignment) && (assignment.kind === "plan"
       ? assignmentPlans.some((plan) => plan.version.id === assignment.planVersionId)
-      : validCustomManualLicence(assignment.kind, assignment.modules, assignment.seats, selectableLicenceModules));
+      : validCustomManualLicence(assignment.kind, assignment.modules, assignment.seats, selectableLicenceModules) &&
+        (!assignment.includeQualityAdvanced || canIncludeQualityAdvanced));
   const licenceUnavailable = demoLicence && (
     (licenceTargets.isPending || licenceTargets.isFetching) ? (english ? "Checking licence assignment…" : "Vérification de l’attribution des licences…")
       : licenceTargets.data?.state === "not_deployed" ? (english ? "Manual licence assignment is not deployed." : "La commande d’attribution manuelle est en attente de déploiement.")
@@ -328,7 +347,7 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
     const planVersionId = subscription?.plan_version_id;
     const organizationId = subscription?.organization_id || assignmentOrganizations[0]?.id || "";
     setAssignment({
-      kind: "plan", modules: [], seats: "",
+      kind: "plan", modules: [], seats: "", includeQualityAdvanced: false,
       expectedSubscriptionId: null,
       organizationId,
       planVersionId: assignmentPlans.some((plan) => plan.version.id === planVersionId)
@@ -424,12 +443,17 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
     operating.current = true;
     setPending(true); setFeedback(null);
     try {
-      const result = assignment.kind !== "plan" ? await supabase.rpc("p6_admin_assign_custom_manual_licence" as never, {
+      const customArguments = {
         p_tenant: assignment.organizationId, p_expected_subscription: assignment.expectedSubscriptionId,
         p_kind: assignment.kind, p_modules: assignment.modules, p_seats: Number(assignment.seats),
         p_starts_at: new Date(`${assignment.startsAt}T00:00:00Z`).toISOString(),
         p_ends_at: new Date(`${assignment.endsAt}T00:00:00Z`).toISOString(), p_reason: assignment.reason.trim(),
-      } as never) : await supabase.rpc("assign_platform_subscription", {
+      };
+      const result = assignment.kind !== "plan" ? assignment.includeQualityAdvanced
+        ? await supabase.rpc("p6_admin_assign_custom_manual_licence_features" as never,
+          { ...customArguments, p_features: [customQualityAdvancedEntitlement] } as never)
+        : await supabase.rpc("p6_admin_assign_custom_manual_licence" as never, customArguments as never)
+        : await supabase.rpc("assign_platform_subscription", {
         p_organization_id: assignment.organizationId, p_plan_version_id: assignment.planVersionId, p_billing_cycle: "manual",
         p_status: assignment.status, p_starts_at: assignment.startsAt ? new Date(`${assignment.startsAt}T00:00:00Z`).toISOString() : null,
         p_renews_at: null,
@@ -587,13 +611,14 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
         <label><span className="text-xs font-bold">Organisation</span><select className={`${goldenInputClassName} mt-1`} value={assignment.organizationId} onChange={(event) => {
           const organizationId = event.target.value;
           setAssignment({ ...assignment, organizationId, kind: "plan", status: "active",
-            modules: [], seats: "", expectedSubscriptionId: null });
+            modules: [], seats: "", includeQualityAdvanced: false, expectedSubscriptionId: null });
         }}>{assignmentOrganizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}</select></label>
         {(selectableLicenceModules.length > 0 || assignment.kind !== "plan") && <label>
           <span className="text-xs font-bold">{english ? "Offer" : "Offre"}</span>
           <select className={`${goldenInputClassName} mt-1`} value={assignment.kind} onChange={(event) => {
             const kind = event.target.value as AssignmentDraft["kind"];
             setAssignment({ ...assignment, kind, status: kind === "pilot" ? "trialing" : "active",
+              includeQualityAdvanced: kind !== "plan" && assignment.includeQualityAdvanced,
               expectedSubscriptionId: kind === "plan" ? null : customOptions.data?.currentSubscriptionId ?? null });
           }}>
             <option value="plan">{english ? "Existing plan" : "Plan existant"}</option>
@@ -623,11 +648,21 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
           {selectableLicenceModules.map((key) => <label key={key} className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={assignment.modules.includes(key)} onChange={(event) => {
               const modules = event.target.checked ? [...assignment.modules, key] : assignment.modules.filter((module) => module !== key);
-              setAssignment({ ...assignment, modules });
+              setAssignment({ ...assignment, modules, includeQualityAdvanced: modules.includes("quality") && assignment.includeQualityAdvanced });
             }} />
             {moduleNames([key])}
           </label>)}
         </fieldset>}
+        {(canIncludeQualityAdvanced || assignment.includeQualityAdvanced) && <div className="space-y-1 md:col-span-2">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={assignment.includeQualityAdvanced} onChange={(event) =>
+              setAssignment({ ...assignment, includeQualityAdvanced: event.target.checked })} />
+            {english ? "Advanced Quality (Audits, nonconformities and CAPA)" : "Qualité avancée (Audits, non-conformités et CAPA)"}
+          </label>
+          {!canIncludeQualityAdvanced && <p role="status" className="text-sm">{english
+            ? "This option is no longer verified. Clear it to save a module-only offer."
+            : "Cette option ne peut plus être vérifiée. Décochez-la pour enregistrer une offre limitée aux modules."}</p>}
+        </div>}
       </GoldenFormSection> : <GoldenFormSection title={english ? "Modules in the selected version" : "Modules de la version sélectionnée"}
         description={english ? "Plan coverage only. Each person’s role and access limits still apply." : "Périmètre souscrit du plan. Le rôle et les restrictions de chaque personne continuent de s’appliquer."}>
         {assignmentPreview.isFetching ? <p role="status" className="md:col-span-2 text-sm">
@@ -648,8 +683,8 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
       {assignment.kind === "plan" || assignment.modules.length > 0 ? <details className="space-y-2 text-sm">
         <summary className="cursor-pointer font-semibold">{english ? "Commercial features by module" : "Fonctionnalités commerciales par module"}</summary>
         <p>{english
-          ? "Catalogue coverage of this offer. Features can share a module entitlement or require a separate entitlement. Custom offers select modules only. User permissions are evaluated separately."
-          : "Périmètre commercial de cette offre. Une fonctionnalité peut partager le droit du module ou nécessiter un droit dédié. Les offres sur mesure sélectionnent des modules uniquement. Les droits utilisateur sont évalués séparément."}</p>
+          ? "Catalogue coverage of this offer. Features can share a module entitlement or require a separate entitlement. User permissions are evaluated separately."
+          : "Périmètre commercial de cette offre. Une fonctionnalité peut partager le droit du module ou nécessiter un droit dédié. Les droits utilisateur sont évalués séparément."}</p>
         {coverageCatalogue.isFetching || (assignment.kind === "plan" && planAllocations.isFetching)
           ? <p role="status">{english ? "Checking the catalogue…" : "Vérification du catalogue…"}</p>
           : shownCoverage === null

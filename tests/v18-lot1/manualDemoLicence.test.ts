@@ -5,6 +5,8 @@ import {
   assignableManualLicencePlans,
   assignableManualLicenceVersion,
   customManualLicenceOptions,
+  customManualLicenceFeatureAvailable,
+  customQualityAdvancedEntitlement,
   customManualLicencePlanKind,
   customManualLicenceReceipt,
   validCustomManualLicence,
@@ -80,6 +82,9 @@ test("the licence catalogue keeps parent module and feature allocation separate"
   assert.deepEqual(report(manualLicenceCapabilityCoverage(catalogue, { modules: ["quality"] })), [
     ["quality.actions", "module", "included"], ["quality.capa", "feature", "excluded"], ["quality.audit", "feature", "excluded"],
   ]);
+  assert.deepEqual(report(manualLicenceCapabilityCoverage(catalogue, { modules: ["quality"], includeQualityAdvanced: true })), [
+    ["quality.actions", "module", "included"], ["quality.capa", "feature", "included"], ["quality.audit", "feature", "planned"],
+  ]);
   const allocation = { plan_version_id: "target", entitlement_key: "module.quality", enabled: true, quota: {} };
   const allocations = [allocation, { ...allocation, entitlement_key: "feature.quality_advanced" }];
   const response = { data: allocations, count: allocations.length, error: null };
@@ -93,6 +98,21 @@ test("the licence catalogue keeps parent module and feature allocation separate"
   assert.equal(manualLicencePlanAllocations({ ...response, data: [allocation, allocation] }, "target"), null);
   assert.equal(manualLicencePlanAllocations({ ...response, data: [allocation, { ...allocation, entitlement_key: "feature.quality_advanced",
     quota: { execution_enabled: "true" } }] }, "target"), null);
+});
+
+test("the CAPA offer is available only for the exact tenant, current contract and reviewed key", () => {
+  const feature = { feature_key: "quality.capa", module_key: "quality", entitlement_key: customQualityAdvancedEntitlement };
+  const data = { organization_id: "tenant-a", current_subscription_id: "contract-a", features: [feature] };
+  assert.equal(customManualLicenceFeatureAvailable({ data, error: null }, "tenant-a", "contract-a"), true);
+  assert.equal(customManualLicenceFeatureAvailable({ data, error: null }, "tenant-b", "contract-a"), false);
+  assert.equal(customManualLicenceFeatureAvailable({ data, error: null }, "tenant-a", "stale"), false);
+  assert.equal(customManualLicenceFeatureAvailable({ data, error: { code: "PGRST202" } }, "tenant-a", "contract-a"), false);
+  for (const features of [[], [feature, feature], [{ ...feature, module_key: "finance" }], [{ ...feature, feature_key: "quality.other" }]]) {
+    assert.equal(customManualLicenceFeatureAvailable({ data: { ...data, features }, error: null }, "tenant-a", "contract-a"), false);
+  }
+  const operations = readFileSync("src/components/admin/AdminSaasControlPlane.tsx", "utf8");
+  assert.match(operations, /\(canIncludeQualityAdvanced \|\| assignment\.includeQualityAdvanced\) &&/);
+  assert.match(operations, /await supabase.rpc\("p6_admin_assign_custom_manual_licence_features" as never,\s*\{ \.\.\.customArguments, p_features: \[customQualityAdvancedEntitlement\] \} as never\)/);
 });
 
 test("an exact platform registry result labels an eligible licence target without replacing its UUID", async () => {
@@ -267,6 +287,11 @@ test("custom licence options, request and receipt agree on the exact tenant, mod
   assert.equal(customManualLicenceReceipt({ ...receipt, seats_limit: 3 }, draft), false);
   assert.equal(customManualLicenceReceipt({ ...receipt, kind: "pilot" }, draft), false);
   assert.equal(customManualLicenceReceipt({ ...receipt, ends_at: "2026-12-11T00:00:00Z" }, draft), false);
+  const alongWithCapa = { ...draft, includeQualityAdvanced: true };
+  const capaReceipt = { ...receipt, features: [customQualityAdvancedEntitlement] };
+  assert.equal(customManualLicenceReceipt(capaReceipt, alongWithCapa), true);
+  assert.equal(customManualLicenceReceipt(capaReceipt, draft), false);
+  assert.equal(customManualLicenceReceipt(receipt, alongWithCapa), false);
 });
 
 test("licence operations cover all current contracts beyond the PostgREST page size", async () => {

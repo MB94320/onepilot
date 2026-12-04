@@ -15,7 +15,7 @@ const labels={
   source:"Source",assignmentRegister:"Registre des affectations projet",declared:"Actions du profil sur ce projet",read:"Lecture",profileCapabilities:"Lecture Projets et Finance",suspendedAt:"Suspension",revokedAt:"Révocation",
   loading:"Lecture des affectations…",unavailable:"Registre des affectations indisponible.",catalogUnavailable:"Catalogue des profils indisponible",commandsUnavailable:"Réessayez avant de modifier une affectation.",
   project:"Projet",select:"Sélectionner un projet",starts:"Début facultatif",ends:"Échéance",unlimited:"Sans échéance",
-  duration:"Durée",temporary:"Temporaire",permanent:"Permanente",recordedEnd:"Échéance sélectionnée",
+  duration:"Durée",selectDuration:"Choisir une durée",temporary:"Temporaire",permanent:"Permanente",recordedEnd:"Échéance sélectionnée",
   empty:"Aucun profil projet enregistré.",confirmed:"Affectation relue et confirmée par le serveur.",error:"La confirmation serveur n’a pas abouti. Relisez la fiche avant de réessayer.",
   window:"Les dates saisies utilisent le fuseau horaire de votre navigateur.",
   scope:"La licence, l’adhésion, la session et les restrictions explicites déterminent l’accès effectif à chaque demande.",
@@ -24,7 +24,7 @@ const labels={
   source:"Source",assignmentRegister:"Project assignment register",declared:"Profile actions for this project",read:"Read",profileCapabilities:"Projects and Finance read access",suspendedAt:"Suspension",revokedAt:"Revocation",
   loading:"Loading assignments…",unavailable:"The assignment register is unavailable.",catalogUnavailable:"Profile catalogue unavailable",commandsUnavailable:"Retry before changing an assignment.",
   project:"Project",select:"Select a project",starts:"Optional start",ends:"Expiry",unlimited:"No expiry",
-  duration:"Duration",temporary:"Temporary",permanent:"Permanent",recordedEnd:"Selected expiry",
+  duration:"Duration",selectDuration:"Choose a duration",temporary:"Temporary",permanent:"Permanent",recordedEnd:"Selected expiry",
   empty:"No project profile recorded.",confirmed:"The server confirmed the assignment on readback.",error:"Server confirmation failed. Check the user record before retrying.",
   window:"Entered dates use your browser time zone.",
   scope:"The licence, membership, session and explicit restrictions determine effective access on each request.",
@@ -182,7 +182,7 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
       setDuration(value==="temporary"||value==="permanent"?value:"");
       if(value!=="temporary")setEnds("");
      }}>
-      <option value="">{copy.select}</option>
+      <option value="">{copy.selectDuration}</option>
       <option value="temporary">{copy.temporary}</option>
       <option value="permanent">{copy.permanent}</option>
      </select>
