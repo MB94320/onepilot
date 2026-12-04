@@ -1,4 +1,4 @@
-param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService,[switch]$ProjectResponsibilityProfiles,[switch]$NarrowerWindow,[switch]$LicencePermanentOffer,[switch]$ProjectGovernanceDelegation,[switch]$TenantSubmodule,[switch]$ProjectStaffingSubmodule,[switch]$ExactAuthority,[switch]$PublishedOrderDelegation,[switch]$DelegationPause,[switch]$ProjectRoleGovernanceAuthority,[switch]$ProjectRoleLinkedGovernanceExtension)
+param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService,[switch]$ProjectResponsibilityProfiles,[switch]$NarrowerWindow,[switch]$LicencePermanentOffer,[switch]$ProjectGovernanceDelegation,[switch]$TenantSubmodule,[switch]$ProjectStaffingSubmodule,[switch]$ExactAuthority,[switch]$PublishedOrderDelegation,[switch]$DelegationPause,[switch]$ProjectRoleGovernanceAuthority,[switch]$ProjectRoleLinkedGovernanceExtension,[switch]$ProjectDirectorGovernance,[switch]$ProjectBusinessObjects)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -6,8 +6,9 @@ $stage=Join-Path ([IO.Path]::GetTempPath()) ('p6-admin-delegation-'+[guid]::NewG
 $container='p6one-admin-delegation-'+[guid]::NewGuid().ToString('N')
 $utf=[System.Text.UTF8Encoding]::new($false)
 $started=$false
+$ProjectRoleLinkedGovernanceExtension=$ProjectRoleLinkedGovernanceExtension -or $ProjectDirectorGovernance
 $ProjectRoleGovernanceAuthority=$ProjectRoleGovernanceAuthority -or $ProjectRoleLinkedGovernanceExtension
-$PublishedOrderDelegation=$PublishedOrderDelegation -or $DelegationPause -or $ProjectRoleGovernanceAuthority
+$PublishedOrderDelegation=$PublishedOrderDelegation -or $DelegationPause -or $ProjectRoleGovernanceAuthority -or $ProjectBusinessObjects
 $ExactAuthority=$ExactAuthority -or $PublishedOrderDelegation
 $ProjectStaffingSubmodule=$ProjectStaffingSubmodule -or $ExactAuthority
 $TenantSubmodule=$TenantSubmodule -or $ProjectStaffingSubmodule
@@ -258,6 +259,15 @@ try {
     if(!$source.Contains($anchor)){throw 'Missing the linked governance assignment anchor'}
     [IO.File]::WriteAllText($path,$source.Replace($anchor,($anchor+[char]10+'\ir admin-project-role-linked-governance-extension.test.pg.sql')),$utf)
   }
+  if($ProjectDirectorGovernance){
+    $files=@('admin-project-director-governance.sql','admin-project-director-governance-rollback.sql','admin-project-director-governance.test.pg.sql')
+    foreach($file in $files){Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file);$sqlFiles+=$file}
+    $path=Join-Path $stage 'admin-project-role-linked-governance-extension.test.pg.sql'
+    $source=[IO.File]::ReadAllText($path)
+    $anchor='\ir admin-project-role-linked-governance-extension-rollback.sql'
+    if(!$source.Contains($anchor)){throw 'Missing the linked governance rollback anchor'}
+    [IO.File]::WriteAllText($path,$source.Replace($anchor,('\ir admin-project-director-governance.test.pg.sql'+[char]10+$anchor)),$utf)
+  }
   if($ExternalPlanning){
     $planningFixture=Join-Path $stage 'admin-planning-read-context.test.pg.sql'
     $planningSql=[IO.File]::ReadAllText($planningFixture)
@@ -423,6 +433,42 @@ SET fixture.session = '30000000-0000-4000-8000-000000000057';
     if(!$roleSql.Contains($roleAnchor)){throw 'Missing audited role command chain'}
     [IO.File]::WriteAllText($roleFixture,$roleSql.Replace($roleAnchor,
       ('\ir admin-platform-audit-role-licence-coverage.test.pg.sql' + [char]10 + $roleAnchor)),$utf)
+  }
+  if($ProjectBusinessObjects){
+    $files=@('admin-access-delegation-pause.sql','admin-access-delegation-pause-rollback.sql',
+      'admin-scoped-navigation.sql','admin-scoped-navigation-rollback.sql',
+      'admin-access-delegation-external-staffing-v2.sql','admin-access-delegation-external-staffing-v2-rollback.sql',
+      'admin-access-delegation-external-staffing-v2.test.pg.sql',
+      'admin-access-delegation-exact-object.sql','admin-access-delegation-exact-object-rollback.sql','admin-access-delegation-exact-object.test.pg.sql',
+      'admin-access-delegation-independent-staffing.sql','admin-access-delegation-independent-staffing-rollback.sql',
+      'admin-access-delegation-independent-staffing.test.pg.sql',
+      'admin-access-delegation-third-party.sql','admin-access-delegation-third-party-rollback.sql','admin-access-delegation-third-party.test.pg.sql',
+      'admin-access-delegation-project-objects.sql','admin-access-delegation-project-objects-rollback.sql',
+      'admin-access-delegation-project-objects.test.pg.sql')
+    foreach($file in $files){
+      Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
+      $sqlFiles+=$file
+    }
+    $fixtures=@(
+      @{name='admin-access-delegation-published-order.test.pg.sql'; anchor='admin-access-delegation-published-order-rollback.sql'
+        before=@('admin-access-delegation-external-staffing-v2.test.pg.sql');after=@()},
+      @{name='admin-access-delegation-external-staffing-v2.test.pg.sql';anchor='admin-access-delegation-external-staffing-v2.sql'
+        before=@();after=@('admin-access-delegation-exact-object.test.pg.sql','admin-access-delegation-independent-staffing.sql',
+          'admin-access-delegation-third-party.test.pg.sql','admin-access-delegation-independent-staffing-rollback.sql')},
+      @{name='admin-access-delegation-external-staffing-v2.test.pg.sql';anchor='admin-access-delegation-external-staffing-v2-rollback.sql'
+        before=@('admin-access-delegation-independent-staffing.test.pg.sql','admin-access-delegation-exact-object-rollback.sql');after=@()},
+      @{name='admin-access-delegation-third-party.test.pg.sql';anchor='admin-access-delegation-third-party-rollback.sql'
+        before=@('admin-access-delegation-project-objects.test.pg.sql');after=@()}
+    )
+    foreach($fixture in $fixtures){
+      $path=Join-Path $stage $fixture.name
+      $source=[IO.File]::ReadAllText($path)
+      $anchor='\ir '+$fixture.anchor
+      if(!$source.Contains($anchor)){throw ('Missing project-object baseline '+$fixture.anchor)}
+      $replacement=@($fixture.before)+@($fixture.anchor)+@($fixture.after) |
+        ForEach-Object {'\ir '+$_}
+      [IO.File]::WriteAllText($path,$source.Replace($anchor,($replacement -join [char]10)),$utf)
+    }
   }
   $password=[guid]::NewGuid().ToString('N')
   $dockerArgs=@('run','--detach','--network','none','--name',$container,'--label','p6one.fixture=admin-access-delegation',

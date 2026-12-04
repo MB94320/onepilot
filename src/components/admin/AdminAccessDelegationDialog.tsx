@@ -11,6 +11,7 @@ import {formatP6DateTime} from "@/lib/p6-ui/formatters";
 import {delegatedWbsPath} from "@/lib/projects/planningWorkspaceNavigation";
 import {delegatedStaffingRelativePath} from "@/lib/business/navigation";
 import {thirdPartyConsultationHref,thirdPartyDelegationObject} from "@/lib/business/thirdPartyConsultation";
+import {isProjectObjectScope,projectObjectConsultationHref,projectObjectDelegationId} from "@/lib/projects/projectObjectConsultation";
 import {
  adminAccessDelegationRule,adminBusinessObjectDelegationOffers,adminDelegationExpiry,adminPilotageDelegationOffers,adminProjectDelegationOffers,canReactivateDelegation,canShortenDelegation,isShorterDelegationExpiry,isAdminBusinessObjectDelegationOption,isAdminBusinessObjectDelegationScope,isAdminPilotageDelegationOption,isAdminProjectDelegationOption,isAdminProjectDelegationScope,isAdminPublishedOrderDelegationOption,PILOTAGE_ACCESS_SHARING_SCOPE,PUBLISHED_ORDER_DELEGATION_SCOPE,publishedOrderDelegationObject,sameDelegationOption,validAdminAccessDelegationPayload,
  type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminAccessDelegationRule,type AdminProjectDelegationOffer,
@@ -44,6 +45,10 @@ const fr={
  partyRead:"La consultation affiche uniquement la raison sociale pour ce rôle. Le bénéficiaire doit être connecté avec MFA.",
  checkingParty:"Vérification du tiers et de l’échéance…",partyUnavailable:"Impossible de vérifier l’offre pour ce tiers.",
  partyDenied:"La lecture de ce tiers ne peut pas être attribuée à ce compte.",
+ portfolioScope:"Portefeuille",lotScope:"Lot",projectObjectField:"Lien de consultation ou identifiant du portefeuille ou du lot",
+ projectObjectRead:"La consultation affiche uniquement le code, le nom et le statut. Le bénéficiaire doit être connecté avec MFA.",
+ checkingProjectObject:"Vérification de l’objet et de l’échéance…",projectObjectUnavailable:"Impossible de vérifier l’offre pour cet objet.",
+ projectObjectDenied:"La lecture de cet objet ne peut pas être attribuée à ce compte.",
  checkingProject:"Vérification des droits sur ce projet…",projectUnavailable:"Le catalogue de ce projet est indisponible.",
  projectDenied:"Cette permission ne peut pas être attribuée sur le projet sélectionné.",finishBy:"Échéance maximale",
  validation:"Vérifiez la période et le périmètre saisis.",denied:"Votre session ou votre périmètre ne permettent pas cette action.",
@@ -73,6 +78,10 @@ const en:typeof fr={
  partyRead:"Consultation only shows the legal name for this role. The recipient needs a verified MFA session.",
  checkingParty:"Checking the third party and expiry…",partyUnavailable:"The offer for this third party could not be verified.",
  partyDenied:"Read access for this third party cannot be granted to this account.",
+ portfolioScope:"Portfolio",lotScope:"Work package",projectObjectField:"Consultation link or portfolio or work package ID",
+ projectObjectRead:"Consultation only shows the code, name and status. The recipient needs a verified MFA session.",
+ checkingProjectObject:"Checking the object and expiry…",projectObjectUnavailable:"The offer for this object could not be verified.",
+ projectObjectDenied:"Read access for this object cannot be granted to this account.",
  checkingProject:"Checking access to this project…",projectUnavailable:"The catalogue for this project is unavailable.",
  projectDenied:"This permission cannot be granted for the selected project.",finishBy:"Latest expiry",
  validation:"Check the selected validity window and scope.",denied:"Your session or scope does not allow this action.",
@@ -148,8 +157,10 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  const objectScope=selected&&isAdminBusinessObjectDelegationScope(selected.scope_key)&&isAdminBusinessObjectDelegationOption(selected)
   ? selected.scope_key : null;
  const projectScope=isAdminProjectDelegationScope(selected?.scope_key)?selected.scope_key:null;
+ const projectObject=isProjectObjectScope(objectScope);
  const objectId=publishedOrder?publishedOrderDelegationObject(objectInput,tenantReference)
-  : thirdPartyDelegationObject(objectInput,tenantReference,objectScope)??"";
+  : (projectObject?projectObjectDelegationId(objectInput,tenantReference,objectScope)
+      :thirdPartyDelegationObject(objectInput,tenantReference,objectScope))??"";
  const scopeId=personal?tenantId:objectScope?objectId:projectId;
  const offerScope=personal?PILOTAGE_ACCESS_SHARING_SCOPE:objectScope??projectScope;
  const projectKey=operation==="create"&&offerScope&&scopeId
@@ -208,7 +219,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  const scopeTitle=(scope:string)=>({
   [PILOTAGE_ACCESS_SHARING_SCOPE]:copy.pilotageScope,"projects.planning":copy.planning,"projects.governance":copy.governance,
   "resources.staffing":copy.staffingScope,[PUBLISHED_ORDER_DELEGATION_SCOPE]:copy.orderScope,
-  client:copy.clientScope,supplier:copy.supplierScope,project:copy.project,
+  client:copy.clientScope,supplier:copy.supplierScope,portfolio:copy.portfolioScope,lot:copy.lotScope,project:copy.project,
  } as Record<string,string>)[scope]??scope;
  const ruleTitle=(rule:AdminAccessDelegationRule)=>[
   domainLabel(rule.module_key,locale),rule.permission_key,scopeTitle(rule.scope_key),
@@ -244,6 +255,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
       const businessObject=active&&isAdminBusinessObjectDelegationOption(rule)
        ?isAdminPublishedOrderDelegationOption(rule)
         ?`/${encodeURIComponent(tenantReference)}/commandes-consultation/${encodeURIComponent(rule.scope_id)}`
+        :isProjectObjectScope(rule.scope_key)?projectObjectConsultationHref(tenantReference,rule.scope_key,rule.scope_id)
         :thirdPartyConsultationHref(tenantReference,rule.scope_key,rule.scope_id):null;
       return <li key={rule.id}>{ruleTitle(rule)} · {rule.suspension
        ?<>{copy.suspendedAt} {date(rule.suspension.suspended_at)} · {copy.originalEnd} {rule.suspension.original_ends_at?date(rule.suspension.original_ends_at):copy.noEnd}</>
@@ -286,8 +298,8 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
     </p>}
     {selected?.scope_key==="project"&&selected.permission_key==="APPROVE"&&<p className="text-xs sm:col-span-2">{copy.projectApproval}</p>}
     {personal?<p className="text-xs sm:col-span-2">{copy.pilotageRead}</p>:objectScope?<label className="grid gap-1 text-sm sm:col-span-2">
-     {publishedOrder?copy.orderField:copy.partyField}<input className={goldenInputClassName} value={objectInput} disabled={saving} onChange={event=>setObjectInput(event.target.value)}/>
-     <span className="text-xs">{publishedOrder?copy.orderRead:copy.partyRead}</span>
+     {publishedOrder?copy.orderField:projectObject?copy.projectObjectField:copy.partyField}<input className={goldenInputClassName} value={objectInput} disabled={saving} onChange={event=>setObjectInput(event.target.value)}/>
+     <span className="text-xs">{publishedOrder?copy.orderRead:projectObject?copy.projectObjectRead:copy.partyRead}</span>
     </label>:<label className="grid gap-1 text-sm sm:col-span-2">{copy.project}
      <select className={goldenInputClassName} value={projectId} disabled={!selected||saving} onChange={event=>setProjectId(event.target.value)}>
       <option value="">{copy.select}</option>
@@ -295,9 +307,9 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
      </select>
     </label>}
     {projectKey&&(checkedProject===null
-     ?<p role="status" className="text-xs sm:col-span-2">{personal?copy.checkingPilotage:publishedOrder?copy.checkingOrder:objectScope?copy.checkingParty:copy.checkingProject}</p>
-     :checkedProject.offers===null?<p role="alert" className="text-xs sm:col-span-2">{personal?copy.pilotageUnavailable:publishedOrder?copy.orderUnavailable:objectScope?copy.partyUnavailable:copy.projectUnavailable}</p>
-     :!permittedOffer?<p role="status" className="text-xs sm:col-span-2">{personal?copy.pilotageDenied:publishedOrder?copy.orderDenied:objectScope?copy.partyDenied:copy.projectDenied}</p>:null)}
+     ?<p role="status" className="text-xs sm:col-span-2">{personal?copy.checkingPilotage:publishedOrder?copy.checkingOrder:projectObject?copy.checkingProjectObject:objectScope?copy.checkingParty:copy.checkingProject}</p>
+     :checkedProject.offers===null?<p role="alert" className="text-xs sm:col-span-2">{personal?copy.pilotageUnavailable:publishedOrder?copy.orderUnavailable:projectObject?copy.projectObjectUnavailable:objectScope?copy.partyUnavailable:copy.projectUnavailable}</p>
+     :!permittedOffer?<p role="status" className="text-xs sm:col-span-2">{personal?copy.pilotageDenied:publishedOrder?copy.orderDenied:projectObject?copy.projectObjectDenied:objectScope?copy.partyDenied:copy.projectDenied}</p>:null)}
     <label className="grid gap-1 text-sm">{copy.start}<input className={goldenInputClassName} type="datetime-local" value={startsAt} disabled={saving} onChange={event=>setStartsAt(event.target.value)}/></label>
     {permittedOffer&&maxEnd===null&&<label className="grid gap-1 text-sm">{copy.duration}
      <select className={goldenInputClassName} value={duration} disabled={saving} onChange={event=>{

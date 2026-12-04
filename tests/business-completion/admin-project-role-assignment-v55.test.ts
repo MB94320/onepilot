@@ -160,3 +160,19 @@ test("linked renewal must confirm both persisted expiries while role-only renewa
  assert.match(source,/useState\(false\);[\s\S]*setExtendLinked\(false\)/);
  assert.match(source,/extending&&extendLinked/);
 });
+
+test("a Director can opt into exact APPROVE without inheriting the Manager WRITE action",()=>{
+ const option={role_key:"project_director",module_key:"projects",permission_key:"APPROVE",scope_key:"projects.governance"};
+ const profile={role_key:"project_director",eligible_primary_roles:["member","manager"],permissions:[],governance_option:option};
+ const catalog={organization_id:tenant,profiles:[profile]};
+ assert.ok(projectRoleGovernanceOffered(catalog,tenant,"manager","project_director"));
+ assert.equal(projectRoleGovernanceOffered(catalog,tenant,"external","project_director"),false);
+ assert.equal(projectRoleGovernanceOffered(catalog,tenant,"manager","project_manager"),false);
+ const end="2026-12-03T08:20:00Z";
+ const raw={...assignment,role_key:"project_director",permissions:[],ends_at:end,governance_delegation:{
+  id:tenant,permission_key:"APPROVE",ends_at:end,can_extend_linked:true}};
+ const receipt=readAdminProjectRoleAssignment(raw,tenant,user);
+ assert.ok(projectRoleMutationMatches(receipt,{action:"create",project:receipt.project_id,
+  role:"project_director",start:null,end,governance:true}));
+ assert.throws(()=>readAdminProjectRoleAssignment({...raw,governance_delegation:{...raw.governance_delegation,permission_key:"WRITE"}},tenant,user));
+});

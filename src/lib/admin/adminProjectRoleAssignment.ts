@@ -1,4 +1,5 @@
 export type AdminProjectRole = "member" | "manager" | "project_director" | "project_manager";
+export type ProjectGovernanceAction = "WRITE" | "APPROVE";
 type ProjectRolePermission = {module_key:"projects"|"finance";permission_key:"READ";scope_key:"project"};
 
 export type AdminProjectRoleAssignment = {
@@ -6,7 +7,7 @@ export type AdminProjectRoleAssignment = {
  role_key:AdminProjectRole; starts_at:string; ends_at:string|null; revoked_at:string|null; suspended_at:string|null;
  status:"scheduled"|"active"|"expired"|"suspended"|"revoked";
  permissions:ProjectRolePermission[];
- governance_delegation?:{id:string;permission_key:"WRITE";ends_at:string;can_extend_linked?:boolean}|null;
+ governance_delegation?:{id:string;permission_key:ProjectGovernanceAction;ends_at:string;can_extend_linked?:boolean}|null;
 };
 
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -43,13 +44,20 @@ export function readAdminProjectRoleCatalog(raw:unknown,tenant:string,primaryRol
  return available;
 }
 
-export function projectRoleGovernanceOffered(raw:unknown,tenant:string,primaryRole:string){
- if(!readAdminProjectRoleCatalog(raw,tenant,primaryRole).includes("project_manager"))return false;
+function governanceActionForRole(role:AdminProjectRole):ProjectGovernanceAction|null{
+ if(role==="project_manager")return "WRITE";
+ if(role==="project_director")return "APPROVE";
+ return null;
+}
+
+export function projectRoleGovernanceOffered(raw:unknown,tenant:string,primaryRole:string,role:AdminProjectRole="project_manager"){
+ const action=governanceActionForRole(role);
+ if(!action||!readAdminProjectRoleCatalog(raw,tenant,primaryRole).includes(role))return false;
  const catalog=raw as {profiles:{role_key:AdminProjectRole;governance_option?:unknown}[]};
- const option=catalog.profiles.find(profile=>profile.role_key==="project_manager")?.governance_option as
+ const option=catalog.profiles.find(profile=>profile.role_key===role)?.governance_option as
   {role_key?:unknown;module_key?:unknown;scope_key?:unknown;permission_key?:unknown}|null|undefined;
- return option?.role_key==="project_manager"&&option.module_key==="projects"&&
-  option.scope_key==="projects.governance"&&option.permission_key==="WRITE";
+ return option?.role_key===role&&option.module_key==="projects"&&
+  option.scope_key==="projects.governance"&&option.permission_key===action;
 }
 
 export function readAdminProjectRoleAssignment(raw:unknown,tenant:string,user:string):AdminProjectRoleAssignment{
@@ -62,7 +70,7 @@ export function readAdminProjectRoleAssignment(raw:unknown,tenant:string,user:st
   throw Error("ADMIN_PROJECT_ROLES_UNAVAILABLE");
  }
  if(row.governance_delegation!=null&&(
-  row.role_key!=="project_manager"||!isUuid(row.governance_delegation.id)||row.governance_delegation.permission_key!=="WRITE"
+  !isUuid(row.governance_delegation.id)||row.governance_delegation.permission_key!==governanceActionForRole(row.role_key)
   ||!isTime(row.governance_delegation.ends_at)
   ||(row.governance_delegation.can_extend_linked!==undefined&&typeof row.governance_delegation.can_extend_linked!=="boolean")))throw Error("ADMIN_PROJECT_ROLES_UNAVAILABLE");
  return row as AdminProjectRoleAssignment;
@@ -81,7 +89,7 @@ export function projectRoleMutationMatches(row:AdminProjectRoleAssignment,mutati
  if(mutation.action==="create"){
   return row.project_id===mutation.project&&row.role_key===mutation.role&&row.revoked_at===null&&row.suspended_at===null&&
    (mutation.start===null||sameInstant(row.starts_at,mutation.start))&&sameInstant(row.ends_at,mutation.end)&&
-   (mutation.governance?Boolean(row.governance_delegation&&sameInstant(row.governance_delegation.ends_at,mutation.end))
+   (mutation.governance?Boolean(row.governance_delegation&&row.governance_delegation.permission_key===governanceActionForRole(mutation.role)&&sameInstant(row.governance_delegation.ends_at,mutation.end))
     :!row.governance_delegation);
  }
  const before=mutation.previous;
@@ -91,7 +99,8 @@ export function projectRoleMutationMatches(row:AdminProjectRoleAssignment,mutati
  }
  if(row.id!==before.id||row.role_key!==before.role_key||row.project_id!==before.project_id||
   !sameInstant(row.starts_at,before.starts_at)||!sameInstant(row.ends_at,mutation.action==="extend"?mutation.end:before.ends_at)
-  ||row.governance_delegation?.id!==before.governance_delegation?.id)return false;
+  ||row.governance_delegation?.id!==before.governance_delegation?.id
+  ||row.governance_delegation?.permission_key!==before.governance_delegation?.permission_key)return false;
  if(mutation.action==="suspend")return row.suspended_at!==null&&row.revoked_at===null;
  if(mutation.action==="reactivate")return row.suspended_at===null&&row.revoked_at===null;
  if(mutation.action==="revoke")return row.revoked_at!==null&&sameInstant(row.suspended_at,before.suspended_at);

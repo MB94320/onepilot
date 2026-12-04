@@ -1,3 +1,5 @@
+import {isProjectObjectScope,type ProjectObjectScope} from "../projects/projectObjectConsultation.ts";
+
 export const ADMIN_ACCESS_DELEGATION_ACTIONS = [
  "create_access_delegation", "extend_access_delegation", "shorten_access_delegation",
  "suspend_access_delegation", "reactivate_access_delegation", "revoke_access_delegation",
@@ -8,9 +10,9 @@ export type AdminProjectDelegationOffer = AdminAccessDelegationOption & {max_end
 export type AdminProjectDelegationScope = "project" | "projects.planning" | "projects.governance" | "resources.staffing";
 export const PILOTAGE_ACCESS_SHARING_SCOPE = "pilotage.access_sharing";
 export const PUBLISHED_ORDER_DELEGATION_SCOPE = "contract";
-export type AdminBusinessObjectDelegationScope = "contract" | "client" | "supplier";
+export type AdminBusinessObjectDelegationScope = "contract" | "client" | "supplier" | ProjectObjectScope;
 export function isAdminBusinessObjectDelegationScope(value:unknown):value is AdminBusinessObjectDelegationScope {
- return value===PUBLISHED_ORDER_DELEGATION_SCOPE||value==="client"||value==="supplier";
+ return value===PUBLISHED_ORDER_DELEGATION_SCOPE||value==="client"||value==="supplier"||isProjectObjectScope(value);
 }
 export type AdminAccessDelegationRule = AdminAccessDelegationOption & {
  id:string; organization_id:string; user_id:string; scope_id:string;
@@ -63,7 +65,8 @@ export function isAdminPublishedOrderDelegationOption(value:AdminAccessDelegatio
 }
 
 export function isAdminBusinessObjectDelegationOption(value:AdminAccessDelegationOption){
- return value.module_key==="commerce"&&value.permission_key==="READ"&&isAdminBusinessObjectDelegationScope(value.scope_key);
+ return value.permission_key==="READ"&&isAdminBusinessObjectDelegationScope(value.scope_key)
+  &&value.module_key===(isProjectObjectScope(value.scope_key)?"projects":"commerce");
 }
 export function adminDelegationOptionsForRecipient(
  options:readonly AdminAccessDelegationOption[],role:string,
