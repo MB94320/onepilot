@@ -11,6 +11,7 @@ param(
  [ValidateSet('active','denied')][string]$PersonalRegistry,
  [guid]$PersonalRegistryGrant,
  [ValidateSet('active','denied')][string]$PublishedOrder,
+ [ValidateSet('baseline','active','revoked')][string]$ThirdParty,
  [switch]$VerifyStaffing,
  [switch]$VerifyAdministrativeAudit,
  [switch]$NexaReaderSecurityHandoff,
@@ -72,6 +73,11 @@ if($PublishedOrder -and ($Scenario.Count -ne 1 -or $Scenario[0] -ne 'external' -
  $PersonalRegistry -or $VerifyInvitationReference -or $VerifyPlanningRepresentations -or $Expected)){
  throw 'La recette Commandes requiert le seul lecteur synthétique ORION et une phase explicite.'
 }
+if($ThirdParty -and ($Scenario.Count -ne 1 -or $Scenario[0] -ne 'external' -or
+ ($PSBoundParameters.Keys | Where-Object {$_ -notin @('Build','Scenario','ThirdParty')}) -or
+ $env:P6ONE_QA_BROWSER_ORIGIN -cne 'https://demo.p6one.com' -or $Build -cnotmatch '^[a-f0-9]{40}$')){
+ throw 'La recette Tiers requiert le seul lecteur synthétique ORION, une phase, le SHA complet et DEMO public.'
+}
 $planningFlags=@()
 if($VerifyStaffing -and ($Scenario | Where-Object {$_ -notin @('staffing-writer','external')})){
  throw 'La recette Staffing utilise uniquement les acteurs synthétiques NEXA writer et ORION reader.'
@@ -121,7 +127,9 @@ foreach($name in $Scenario){
   if($VerifyInvitationReference){$flags+=@('--invitation-reference')}
   if($Expected){$flags+=@("--expect-$Expected")}
   $flags+=$planningFlags
-  if($PublishedOrder){
+  if($ThirdParty){
+   $payload | ConvertTo-Json -Compress | node (Join-Path $PSScriptRoot 'verify-admin-third-party-qa-browser.mjs') $Build $ThirdParty
+  }elseif($PublishedOrder){
    $payload | ConvertTo-Json -Compress | node (Join-Path $PSScriptRoot 'verify-admin-published-order-qa-browser.mjs') $Build $PublishedOrder
   }elseif($PersonalRegistry){
    $registryArguments=@($Build,$PersonalRegistry)
