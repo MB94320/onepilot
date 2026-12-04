@@ -22,7 +22,10 @@ const handlerCode=ts.transpileModule(readFileSync("src/app/api/platform/admin/or
 const projectionCode=ts.transpileModule(readFileSync("src/lib/admin/adminPlatformOrganizationMembers.ts","utf8"),{
  compilerOptions:{module:ts.ModuleKind.CommonJS},
 }).outputText;
-const projection={} as {platformOrganizationMembersPage(value:unknown,organization:string,cursor:string|null):PlatformOrganizationMembersPage|null};
+const projection={} as {
+ organizationMemberCursorBefore(userId:string):string|null;
+ platformOrganizationMembersPage(value:unknown,organization:string,cursor:string|null,exactMember?:string|null):PlatformOrganizationMembersPage|null;
+};
 new Function("require","exports",projectionCode)((name:string)=>name==="./adminInvitationClaim"?invitationClaim:undefined,projection);
 const {platformOrganizationMembersPage}=projection;
 const commandProjection={} as {
@@ -40,7 +43,7 @@ function mount(options:{context?:contextModule.AdminContext|Error;platformDenied
   "next/server":{NextResponse:Response},
   "@/lib/admin/adminContext":contextModule,
   "@/lib/admin/adminOrganizationContract":{organizationContractId},
-  "@/lib/admin/adminPlatformOrganizationMembers":{platformOrganizationMembersPage},
+  "@/lib/admin/adminPlatformOrganizationMembers":projection,
   "@/lib/server/authorization/requireOrganizationAccess":{ROLE_SIMULATION_COOKIE:"p6-role-simulation"},
   "@/lib/server/admin/context":{getAdminContext:async(scope:string,reference?:string)=>{
    calls.push([scope,reference]);
@@ -133,6 +136,45 @@ test("the administrative members branch uses only the bounded projection and str
  assert.equal((await mount({rpcResult:{data:{organization_id:other,members:[],next_after:null}}}).read(query)).status,503);
  assert.equal(platformOrganizationMembersPage({organization_id:organization,members:[member],next_after:other},organization,null),null);
  assert.equal(platformOrganizationMembersPage({organization_id:organization,members:[member],next_after:null},organization,other),null);
+});
+
+test("the Super Admin can find one exact member without entering tenant context or publishing adjacent accounts",async()=>{
+ const user="20000000-0000-4000-8000-000000000000";
+ const cursor="20000000-0000-4000-7fff-ffffffffffff";
+ const member={user_id:user,role:"member",state:"active",ends_at:null,can_manage_administrator:true};
+ const adjacent={...member,user_id:"20000000-0000-4000-8000-000000000001"};
+ const query=`organization=${organization}&view=members&member=${user}`;
+ assert.equal(projection.organizationMemberCursorBefore(user),cursor);
+ assert.equal(projection.organizationMemberCursorBefore("00000000-0000-0000-0000-000000000001"),"00000000-0000-0000-0000-000000000000");
+ assert.equal(projection.organizationMemberCursorBefore("00000000-0000-0000-0000-000000000000"),null);
+ assert.equal(projection.organizationMemberCursorBefore("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"),"ffffffff-ffff-ffff-ffff-fffffffffffe");
+ const included=mount({context:new Error("No business membership"),rpcResult:{data:{organization_id:organization,
+  members:[{...member,email:"redacted@example.test"},adjacent],next_after:null}}});
+ const found=await included.read(query);
+ assert.equal(found.status,200);
+ assert.equal(found.headers.get("Cache-Control"),"private, no-store");
+ assert.deepEqual(included.calls,[["platform",undefined]]);
+ assert.deepEqual(included.rpcCalls,[["p6_admin_platform_organization_members",{p_organization:organization,p_after:cursor}]]);
+ const reply=await found.json();
+ assert.deepEqual(reply,{organization_id:organization,lookup_user_id:user,members:[member],next_after:null});
+ assert.deepEqual(platformOrganizationMembersPage(reply,organization,null,user)?.members,[member]);
+ assert.equal(platformOrganizationMembersPage(reply,organization,null,other),null);
+ assert.equal(platformOrganizationMembersPage({...reply,members:[adjacent]},organization,null,user),null);
+ const absent=await mount({rpcResult:{data:{organization_id:organization,members:[adjacent],next_after:null}}}).read(query);
+ assert.deepEqual(await absent.json(),{organization_id:organization,lookup_user_id:user,members:[],next_after:null});
+ const stale=mount({rpcResult:{data:{organization_id:other,members:[member],next_after:null}}});
+ assert.equal((await stale.read(query)).status,503);
+ const differentCompany=mount({rpcResult:{error:{code:"P0002"}}});
+ assert.equal((await differentCompany.read(query.replace(organization,other))).status,404);
+ assert.deepEqual(differentCompany.rpcCalls,[["p6_admin_platform_organization_members",{p_organization:other,p_after:cursor}]]);
+ for(const [run,request,status] of [
+  [mount({aal:"aal1"}),query,403],[mount({platformDenied:true}),query,403],
+  [mount(),`${query}&after=${cursor}`,400],[mount(),`${query}&member=${other}`,400],
+  [mount(),query.replace("&view=members",""),400],[mount(),query.replace(user,"broken"),400],
+ ] as const){
+  assert.equal((await run.read(request)).status,status);
+  assert.deepEqual(run.rpcCalls,[]);
+ }
 });
 
 test("the platform can only promote or demote an active, explicitly eligible numbered membership",async()=>{

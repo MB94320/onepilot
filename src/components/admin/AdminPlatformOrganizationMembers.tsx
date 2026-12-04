@@ -4,17 +4,22 @@ import {useState,type FormEvent} from "react";
 import {P6Button} from "@/components/p6/P6Primitives";
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import {platformOrganizationMembersPage,type PlatformOrganizationMembersPage} from "@/lib/admin/adminPlatformOrganizationMembers";
+import {normalizeInvitationClaimId} from "@/lib/admin/adminInvitationClaim";
 import {changeCompanyAdministrator} from "@/lib/server/admin/companyAdministratorActions";
 
 const copy={
  FR:{open:"Consulter les adhésions de recette",title:"Adhésions administratives",reference:"Référence du compte",role:"Rôle principal",state:"État de l’adhésion",ends:"Échéance (UTC)",
   next:"Page suivante",first:"Première page",retry:"Réessayer",empty:"Aucune adhésion sur cette page.",
+  search:"Rechercher un compte",exactReference:"UUID du compte",clear:"Revenir à la liste",
+  invalidReference:"Saisissez l’UUID complet du compte.",noMatch:"Ce compte n’a pas d’adhésion dans cette entreprise.",
   denied:"Cette consultation exige une session Super Admin AAL2 et une société de recette autorisée.",
   unavailable:"La consultation des adhésions est indisponible.",active:"Active",suspended:"Suspendue",revoked:"Révoquée",expired:"Expirée",pending:"En attente",none:"Aucune",
   action:"Administration",grant:"Nommer administrateur",remove:"Retirer le rôle administrateur",cancel:"Annuler",confirm:"Confirmer",reason:"Motif (12 caractères minimum)",
   conflict:"L’adhésion a changé. Actualisez le registre avant de continuer.",commandError:"Le rôle n’a pas pu être vérifié. Actualisez le registre.",saved:"Rôle enregistré et journalisé."},
  EN:{open:"View test memberships",title:"Administrative memberships",reference:"Account reference",role:"Primary role",state:"Membership status",ends:"Expiry (UTC)",
   next:"Next page",first:"First page",retry:"Retry",empty:"No memberships on this page.",
+  search:"Find an account",exactReference:"Account UUID",clear:"Back to list",
+  invalidReference:"Enter the full account UUID.",noMatch:"This account has no membership in this organization.",
   denied:"This view requires an AAL2 Super Admin session and an authorized test company.",
   unavailable:"Memberships are unavailable right now.",active:"Active",suspended:"Suspended",revoked:"Revoked",expired:"Expired",pending:"Pending",none:"None",
   action:"Administration",grant:"Appoint administrator",remove:"Remove administrator role",cancel:"Cancel",confirm:"Confirm",reason:"Reason (12 characters minimum)",
@@ -23,12 +28,16 @@ const copy={
 
 const roles={owner:["Propriétaire","Owner"],admin:["Administrateur","Administrator"],member:["Membre","Member"],
  manager:["Responsable","Manager"],approver:["Approbateur","Approver"],external:["Externe","External"]} as const;
+type MemberQuery={after:string|null;member:null}|{after:null;member:string};
+const firstPage:MemberQuery={after:null,member:null};
 
 export function AdminPlatformOrganizationMembers({organization,language}:{organization:string;language:keyof typeof copy}){
  const labels=copy[language];
  const [page,setPage]=useState<PlatformOrganizationMembersPage|null>(null);
- const [after,setAfter]=useState<string|null>(null);
- const [failedAfter,setFailedAfter]=useState<string|null>(null);
+ const [query,setQuery]=useState<MemberQuery>(firstPage);
+ const [failedQuery,setFailedQuery]=useState<MemberQuery>(firstPage);
+ const [reference,setReference]=useState("");
+ const [invalidReference,setInvalidReference]=useState(false);
  const [issue,setIssue]=useState<"denied"|"unavailable"|null>(null);
  const [busy,setBusy]=useState(false);
  const [target,setTarget]=useState<{id:string;role:"member"|"admin"}|null>(null);
@@ -37,19 +46,28 @@ export function AdminPlatformOrganizationMembers({organization,language}:{organi
  const hasActions=page?.members.some(member=>member.can_manage_administrator)??false;
  const dates=new Intl.DateTimeFormat(language==="EN"?"en-GB":"fr-FR",{dateStyle:"short",timeStyle:"short",timeZone:"UTC"});
 
- async function read(cursor:string|null){
+ async function read(selection:MemberQuery){
   if(busy)return;
   const params=new URLSearchParams({organization,view:"members"});
-  if(cursor)params.set("after",cursor);
-  setBusy(true);setIssue(null);setFailedAfter(cursor);
+  if(selection.after)params.set("after",selection.after);
+  if(selection.member)params.set("member",selection.member);
+  setBusy(true);setIssue(null);setFailedQuery(selection);
   try{
    const response=await fetch(`/api/platform/admin/organization-administration?${params}`,{cache:"no-store"});
    if([401,403,404].includes(response.status)){setPage(null);setIssue("denied");return;}
-   const next=response.ok?platformOrganizationMembersPage(await response.json(),organization,cursor):null;
-   if(next){setPage(next);setAfter(cursor);}
+   const next=response.ok?platformOrganizationMembersPage(await response.json(),organization,selection.after,selection.member):null;
+   if(next){setPage(next);setQuery(selection);}
    else setIssue("unavailable");
   }catch{setIssue("unavailable");}
   finally{setBusy(false);}
+ }
+
+ function find(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  const member=normalizeInvitationClaimId(reference.trim());
+  if(!member){setInvalidReference(true);return;}
+  setTarget(null);setCommandStatus(null);setInvalidReference(false);
+  void read({after:null,member});
  }
 
  async function save(event:FormEvent<HTMLFormElement>){
@@ -64,17 +82,28 @@ export function AdminPlatformOrganizationMembers({organization,language}:{organi
     return;
    }
    setCommandStatus("saved");setTarget(null);
-   await read(after);
+   await read(query);
   }catch{setCommandStatus("commandError");}
   finally{setCommandBusy(false);}
  }
 
  return <div className="space-y-2">
-  {!page&&!issue&&<P6Button loading={busy} onClick={()=>void read(null)}>{labels.open}</P6Button>}
+  {!page&&!issue&&<P6Button loading={busy} onClick={()=>void read(firstPage)}>{labels.open}</P6Button>}
   {issue&&<p role="alert" className="text-[13px]">{labels[issue]}</p>}
-  {issue==="unavailable"&&<P6Button loading={busy} onClick={()=>void read(failedAfter)}>{labels.retry}</P6Button>}
+  {issue==="unavailable"&&<P6Button loading={busy} onClick={()=>void read(failedQuery)}>{labels.retry}</P6Button>}
+  {page&&<form onSubmit={find} className="flex flex-wrap items-end gap-2">
+   <label className="grid gap-1 text-[13px]">{labels.exactReference}
+    <input type="search" value={reference} required maxLength={36} disabled={busy||commandBusy} aria-invalid={invalidReference}
+     className={goldenInputClassName} onChange={event=>{setReference(event.target.value);setInvalidReference(false);}}/>
+   </label>
+   <P6Button type="submit" disabled={commandBusy} loading={busy}>{labels.search}</P6Button>
+   {query.member&&<P6Button type="button" disabled={busy||commandBusy} onClick={()=>{
+    setReference("");setInvalidReference(false);setTarget(null);setCommandStatus(null);void read(firstPage);
+   }}>{labels.clear}</P6Button>}
+   {invalidReference&&<p role="alert" className="w-full text-[13px]">{labels.invalidReference}</p>}
+  </form>}
   {commandStatus&&<p role={commandStatus==="saved"?"status":"alert"} className="text-[13px]">{labels[commandStatus]}</p>}
-  {target&&<form key={target.id} onSubmit={save} className="space-y-2">
+  {target&&!issue&&<form key={target.id} onSubmit={save} className="space-y-2">
    <p className="text-[13px] font-semibold">{target.role==="admin"?labels.remove:labels.grant} · {target.id}</p>
    <label className="grid max-w-lg gap-1 text-[13px]">{labels.reason}<textarea name="reason" required minLength={12} maxLength={500} disabled={commandBusy} className={goldenInputClassName}/></label>
    <div className="flex flex-wrap gap-2">
@@ -82,7 +111,7 @@ export function AdminPlatformOrganizationMembers({organization,language}:{organi
     <P6Button type="button" disabled={commandBusy} onClick={()=>{setTarget(null);setCommandStatus(null);}}>{labels.cancel}</P6Button>
    </div>
   </form>}
-  {page&&(page.members.length===0?<p role="status" className="text-[13px]">{labels.empty}</p>:
+  {page&&!issue&&(page.members.length===0?<p role="status" className="text-[13px]">{query.member?labels.noMatch:labels.empty}</p>:
    <div className="overflow-x-auto">
     <table className="w-full text-left text-[13px]">
      <caption className="text-left font-semibold">{labels.title}</caption>
@@ -98,10 +127,10 @@ export function AdminPlatformOrganizationMembers({organization,language}:{organi
      </tr>)}</tbody>
     </table>
    </div>)}
-  {page&&<div className="flex flex-wrap gap-2">
-   {after&&<P6Button disabled={busy||commandBusy} onClick={()=>{setTarget(null);void read(null);}}>{labels.first}</P6Button>}
-   {page.next_after&&<P6Button disabled={busy||commandBusy} onClick={()=>{setTarget(null);void read(page.next_after);}}>{labels.next}</P6Button>}
-   {commandStatus&&commandStatus!=="saved"&&<P6Button disabled={busy||commandBusy} onClick={()=>{setTarget(null);setCommandStatus(null);void read(after);}}>{labels.retry}</P6Button>}
+  {page&&!issue&&<div className="flex flex-wrap gap-2">
+   {query.after&&<P6Button disabled={busy||commandBusy} onClick={()=>{setTarget(null);void read(firstPage);}}>{labels.first}</P6Button>}
+   {page.next_after&&<P6Button disabled={busy||commandBusy} onClick={()=>{setTarget(null);void read({after:page.next_after,member:null});}}>{labels.next}</P6Button>}
+   {commandStatus&&commandStatus!=="saved"&&<P6Button disabled={busy||commandBusy} onClick={()=>{setTarget(null);setCommandStatus(null);void read(query);}}>{labels.retry}</P6Button>}
   </div>}
  </div>;
 }

@@ -3,7 +3,7 @@ import {NextResponse} from "next/server";
 import {AdminDenied,activeAdminMembership,adminDenial,adminRole,requireAdminSection} from "@/lib/admin/adminContext";
 import {organizationContractId} from "@/lib/admin/adminOrganizationContract";
 import type {OrganizationAdministrationReceipt} from "@/lib/admin/adminOrganizationAdministration";
-import {platformOrganizationMembersPage} from "@/lib/admin/adminPlatformOrganizationMembers";
+import {organizationMemberCursorBefore,platformOrganizationMembersPage} from "@/lib/admin/adminPlatformOrganizationMembers";
 import {getAdminContext} from "@/lib/server/admin/context";
 import {ROLE_SIMULATION_COOKIE} from "@/lib/server/authorization/requireOrganizationAccess";
 import {createClient} from "@/lib/supabase/server";
@@ -14,15 +14,17 @@ export async function GET(request:Request){
  if(request.headers.get("sec-fetch-site")==="cross-site"||(await cookies()).has(ROLE_SIMULATION_COOKIE))
   return NextResponse.json({error:"FORBIDDEN"},{status:403,headers});
  const params=new URL(request.url).searchParams;
- const ids=params.getAll("organization"),views=params.getAll("view"),cursors=params.getAll("after");
+ const ids=params.getAll("organization"),views=params.getAll("view"),cursors=params.getAll("after"),members=params.getAll("member");
  const readMembers=views.length===1&&views[0]==="members";
  if(ids.length!==1||!organizationContractId.test(ids[0])||(views.length>0&&!readMembers)||
-    cursors.length>1||(cursors.length===1&&(!readMembers||!organizationContractId.test(cursors[0]))))
+    cursors.length>1||(cursors.length===1&&(!readMembers||!organizationContractId.test(cursors[0])))||
+    members.length>1||(members.length===1&&(!readMembers||cursors.length!==0||!organizationContractId.test(members[0]))))
   return NextResponse.json({error:"INVALID_TARGET"},{status:400,headers});
  const site=request.headers.get("sec-fetch-site");
  if(readMembers&&site&&site!=="same-origin")return NextResponse.json({error:"FORBIDDEN"},{status:403,headers});
  const organization=ids[0].toLowerCase();
- const after=cursors[0]?.toLowerCase()??null;
+ const member=members[0]?.toLowerCase()??null;
+ const after=member?organizationMemberCursorBefore(member):cursors[0]?.toLowerCase()??null;
  const membershipRequired={organization_id:organization,state:"membership_required"} satisfies OrganizationAdministrationReceipt;
 
  try{
@@ -43,7 +45,10 @@ export async function GET(request:Request){
     return NextResponse.json({error:"ORGANIZATION_MEMBERS_UNAVAILABLE"},{status:503,headers});
    }
    const page=platformOrganizationMembersPage(result.data,organization,after);
-   return page?NextResponse.json(page,{headers}):NextResponse.json({error:"ORGANIZATION_MEMBERS_UNAVAILABLE"},{status:503,headers});
+   if(!page)return NextResponse.json({error:"ORGANIZATION_MEMBERS_UNAVAILABLE"},{status:503,headers});
+   if(member)return NextResponse.json({organization_id:organization,lookup_user_id:member,
+    members:page.members[0]?.user_id===member?[page.members[0]]:[],next_after:null},{headers});
+   return NextResponse.json(page,{headers});
   }
 
   const tenant=await getAdminContext("tenant",organization).catch(error=>{
