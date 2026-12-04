@@ -41,13 +41,13 @@ test('historical access route mounts a bilingual register and preserves the audi
   assert.match(route,/<P6ModuleDenied orgId=\{orgId\} reason=/);
   assert.doesNotMatch(route,/select-organization/);
   assert.match(page,/organizationId&&canAdmin&&data\?\.delegated===false\?.*\/admin\/utilisateurs/);
-  assert.match(guard,/p6_pilotage_access_registry_delegated/);
+  assert.match(guard,/p6_pilotage_access_registry_self_service/);
   assert.match(guard,/assurance\.data\.currentLevel !== "aal2"/);
-  assert.match(guard,/delegated\.error \|\| typeof delegated\.data !== "boolean"/);
+  assert.match(guard,/readPilotageOwnRegistry\(delegated, organizationId, 0\)/);
   assert.match(route,/<PlatformAccessPage params=\{params\} delegated/);
-  assert.match(model,/\.eq\("module_key","pilotage"\)\.contains\("submodule_keys",\["accès & partage"\]\)/);
+  assert.match(model,/access === "delegated"[\s\S]*?readPilotageOwnRegistry[\s\S]*?identities: \{\}, delegated: true/);
   assert.match(model,/\.eq\("organization_id",organizationId\)/);
-  assert.match(model,/if \(!delegated && context\.allowedModules\.includes\("resources"\)\) \{[\s\S]*?\.eq\("organization_id",organizationId\)\.in\("id",employeeIds\.slice/);
+  assert.match(model,/if \(context\.allowedModules\.includes\("resources"\)\) \{[\s\S]*?\.eq\("organization_id",organizationId\)\.in\("id",employeeIds\.slice/);
   assert.match(page,/canCopy=\{false\} canExport=\{false\}/);
   assert.ok(page.includes('query.isError?<P6EmptyState title={errorTitle}'));
   assert.ok(page.includes('!data?<P6Loading'));
@@ -118,7 +118,7 @@ test('data-source permission and session failures cannot become an empty registe
 
 test('registry revalidation distinguishes access withdrawal, missing session and unavailable source from an authorized empty result',async()=>{
   const tenant='00000000-0000-4000-8000-000000000001';
-  const empty={organizationId:tenant,rows:[],complete:true,identities:{},delegated:true};
+  const empty={organizationId:tenant,rows:[],complete:true,identities:{},delegated:true,scope:'own_pilotage_access'};
   const signal=new AbortController().signal;
   const read=(status:number,result:unknown)=>requestAccessRegistry('orion-freelance',tenant,signal,async(input,init)=>{
     assert.equal(input,'/api/organizations/orion-freelance/pilotage/access-registry');
@@ -209,9 +209,10 @@ function mountRegistryModel(options:{
     }},
     '@/lib/supabase/server':{createClient:async()=>({
       rpc:async(name:string,args:unknown)=>{
-        assert.equal(name,'p6_pilotage_access_registry_projection');
-        assert.deepEqual(args,{p_tenant:projectionTenant,p_limit:pilotageAccessRegistryLimit});
-        events.push('projection');
+        const delegated=options.access==='delegated';
+        assert.equal(name,delegated?'p6_pilotage_access_registry_self_service':'p6_pilotage_access_registry_projection');
+        assert.deepEqual(args,{p_tenant:projectionTenant,p_limit:delegated?accessRegistry.pilotageOwnRegistryLimit:pilotageAccessRegistryLimit});
+        events.push(delegated?'personal':'projection');
         return {data:options.data??null,error:options.error??null,status:options.status??200};
       },
       from:(table:string)=>{
@@ -261,7 +262,7 @@ test('denied, expired and invalid projection responses never fall back to table 
   assert.deepEqual(fixture.events,['gate','projection']);
 });
 
-test('missing DEMO RPC preserves partial coverage; delegated and historical callers stay on their bounded paths',async()=>{
+test('a missing administrator DEMO RPC preserves the historical RLS fallback and partial coverage',async()=>{
   const missing={status:404,error:{code:'PGRST202'}};
   const empty=mountRegistryModel(missing);
   await assert.rejects(empty.read(),(failure:unknown)=>failure instanceof AccessRegistryReadError&&failure.reason==='source');
@@ -270,16 +271,11 @@ test('missing DEMO RPC preserves partial coverage; delegated and historical call
   assert.equal((await visible.read()).complete,false);
   assert.ok(visible.events.includes('legacy'));
 
-  for(const options of [{access:'delegated',visible:[firstGrant]},{demo:false},{canAdmin:false,visible:[firstGrant]}]){
+  for(const options of [{demo:false},{canAdmin:false,visible:[firstGrant]}]){
     const fixture=mountRegistryModel(options);
     const data=await fixture.read();
     assert.equal(fixture.events.includes('projection'),false);
     assert.ok(fixture.events.includes('organization_id='+projectionTenant));
-    if(options.access==='delegated') {
-      assert.ok(fixture.events.includes('module_key=pilotage'));
-      assert.ok(fixture.events.includes('submodule_keys=accès & partage'));
-      assert.equal(data.delegated,true);
-    }
     assert.equal(data.complete,options.demo===false);
   }
 
@@ -287,4 +283,35 @@ test('missing DEMO RPC preserves partial coverage; delegated and historical call
     assert.ok(getPlatformAccessCopy(language).pilotageScope.includes('Pilotage'));
   }
   assert.match(readFileSync('src/components/access/PlatformAccessPage.tsx','utf8'),/data\.scope==="tenant_pilotage"&&<p[^>]*>\{copy\.pilotageScope\}/);
+});
+
+test('delegated registry only returns personal lifecycle metadata and fails closed on unseen scope or extra fields',async()=>{
+  const personalRule={id:firstGrant.id,status:'active',effect:'allow',starts_at:firstGrant.starts_at,ends_at:null,archived_at:null};
+  const payload={organization_id:projectionTenant,scope:'own_pilotage_access',rules:[personalRule],complete:true};
+  const fixture=mountRegistryModel({access:'delegated',data:payload});
+  const page=await fixture.read();
+  assert.deepEqual(fixture.events,['gate','personal']);
+  assert.equal(page.scope,'own_pilotage_access');
+  assert.equal(page.delegated,true);
+  assert.deepEqual(page.identities,{});
+  assert.deepEqual(page.rows[0],{...personalRule,module_key:'pilotage',submodule_keys:['accès & partage'],
+    access_level:'view',can_export:false,can_share:false,employee_id:null,external_name:null,external_email:null,justification:null,permission_matrix:{}});
+
+  const asResponse=(body:unknown)=>async()=>Response.json(body);
+  assert.deepEqual(await requestAccessRegistry('orion-freelance',projectionTenant,undefined,asResponse(page)),page);
+  for(const body of [
+    {...page,scope:'tenant_pilotage'},
+    {...page,identities:{hidden:{name:'Synthetic',email:null}}},
+    {...page,rows:[{...page.rows[0],external_email:'synthetic@example.test'}]},
+  ]) await assert.rejects(requestAccessRegistry('orion-freelance',projectionTenant,undefined,asResponse(body)),/ACCESS_REGISTRY_READ_FAILED/);
+  for(const response of [
+    {status:404,error:{code:'PGRST202'}},
+    {status:403,error:{code:'42501'}},
+    {data:{...payload,organization_id:'foreign'}},
+    {data:{...payload,rules:[{...personalRule,justification:'private'}]}},
+  ]){
+    const denied=mountRegistryModel({access:'delegated',visible:[firstGrant],...response});
+    await assert.rejects(denied.read(),/ACCESS_REGISTRY_READ_FAILED/);
+    assert.deepEqual(denied.events,['gate','personal']);
+  }
 });

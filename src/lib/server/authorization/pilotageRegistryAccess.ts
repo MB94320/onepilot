@@ -5,6 +5,7 @@ import {
   OrganizationAuthorizationError, requireOrganizationAccess, ROLE_SIMULATION_COOKIE,
 } from "@/lib/server/authorization/requireOrganizationAccess";
 import { PILOT_ROUTE_POLICIES } from "@/lib/server/authorization/pilotRoutes";
+import { AccessRegistryReadError, readPilotageOwnRegistry } from "@/lib/pilotage/accessRegistryRead";
 import { createClient } from "@/lib/supabase/server";
 
 type PilotageRegistryAccess =
@@ -28,12 +29,16 @@ export async function pilotageRegistryAccess({
     }
 
     if ((await cookies()).has(ROLE_SIMULATION_COOKIE)) return "role-preview";
-    const delegated = await db.rpc("p6_pilotage_access_registry_delegated" as never, {
-      p_organization_id: organizationId,
+    // The deployed self-service RPC uses zero to check authority without reading rows.
+    const delegated = await db.rpc("p6_pilotage_access_registry_self_service" as never, {
+      p_tenant: organizationId, p_limit: 0,
     } as never);
-    if (delegated.error || typeof delegated.data !== "boolean") return "unavailable";
-    return delegated.data ? "delegated" : "missing-right";
+    readPilotageOwnRegistry(delegated, organizationId, 0);
+    return "delegated";
   } catch (error) {
+    if (error instanceof AccessRegistryReadError) {
+      return error.reason === "permission" ? "missing-right" : error.reason === "session" ? "no-session" : "unavailable";
+    }
     if (!(error instanceof OrganizationAuthorizationError) || error.status === 503) return "unavailable";
     if (error.code === "NO_SESSION") return "no-session";
     if (error.code === "ORGANIZATION_NOT_FOUND") return "tenant-denied";

@@ -58,8 +58,8 @@ const mountProjectRoute = compile(projectReferencePath);
 const noCall = () => { throw new Error("Unexpected backend call"); };
 
 function mountSession(actor: (typeof actors)[number], {
-  aal = "aal2", role = "reader",
-}: { aal?: "aal1" | "aal2"; role?: "reader" | "manager" } = {}) {
+  aal = "aal2", role = "reader", personalAccess, projectRead = true,
+}: { aal?: "aal1" | "aal2"; role?: "reader" | "manager" | "external"; personalAccess?: "active" | "missing" | "revoked"; projectRead?: boolean } = {}) {
   const audits: authorization.AuthorizationAuditEvent[] = [];
   const reads: { table: string; filters: Record<string, string | null>; kind: string }[] = [];
   const rpcChecks: unknown[] = [];
@@ -96,7 +96,16 @@ function mountSession(actor: (typeof actors)[number], {
       mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: aal }, error: null }) },
     },
     rpc: async (name: string, args?: unknown) => {
-      if (role === "manager" && name === "p6one_authorize") {
+      if (personalAccess && name === "p6_pilotage_access_registry_self_service") {
+        const limit = rpcChecks.length === 0 ? 0 : accessRegistry.pilotageOwnRegistryLimit;
+        rpcChecks.push({ name, args });
+        assert.deepEqual(args, { p_tenant: actor.tenant.id, p_limit: limit });
+        if (personalAccess === "missing") return { data: null, error: { code: "PGRST202" }, status: 404 };
+        if (personalAccess === "revoked" && limit > 0) return { data: null, error: { code: "42501" }, status: 403 };
+        const metadata = { id: actor.id + "-personal", status: "active", effect: "allow", starts_at: "2026-01-01T00:00:00Z", ends_at: null, archived_at: null };
+        return { data: { organization_id: actor.tenant.id, scope: "own_pilotage_access", rules: limit ? [metadata] : [], complete: limit > 0 }, error: null, status: 200 };
+      }
+      if ((role === "manager" || role === "external") && name === "p6one_authorize") {
         rpcChecks.push(args);
         const project = projects.find(candidate => candidate.organization_id === actor.tenant.id);
         const requestedProject = (args as { p_scope_id?: string })?.p_scope_id;
@@ -105,7 +114,7 @@ function mountSession(actor: (typeof actors)[number], {
           p_organization_id: actor.tenant.id, p_module_key: "projects", p_permission_key: "READ",
           p_scope_key: "project", p_scope_id: owned ? project?.id : unassignedProject.id,
         });
-        return { data: owned, error: null };
+        return { data: owned && projectRead, error: null };
       }
       assert.equal(name, "is_platform_superadmin");
       return { data: false, error: null };
@@ -118,7 +127,7 @@ function mountSession(actor: (typeof actors)[number], {
     "next/server": { NextResponse: Response },
     "@/lib/supabase/server": { createClient: async () => client },
     "@/lib/pilotage/accessRegistryRead": accessRegistry,
-    "@/lib/server/auth/uiContext": { getUiContext: async () => ({ tenants: [actor.tenant], allowedModules: ["pilotage"], canAdmin: false }) },
+    "@/lib/server/auth/uiContext": { getUiContext: async () => ({ tenants: [actor.tenant], allowedModules: personalAccess ? [] : ["pilotage"], canAdmin: false }) },
     "@/lib/server/auth/founderDemoReference": { isBoundDemoTenant: () => false },
     "@/lib/server/auth/effectiveTenantEntitlements": { isCanonicalFounderDemoTenant: noCall },
     "@/lib/server/authorization/pilotRoutes": pilotRoutes,
@@ -185,6 +194,33 @@ test("the Pilotage GET applies fresh AAL2 and exact registry READ to each tenant
   assert.deepEqual(weakSession.reads, []);
 });
 
+test("the Pilotage GET rechecks personal scope in the RPC and keeps tenant and MFA boundaries", async () => {
+  for (const [index, actor] of actors.entries()) {
+    const session = mountSession(actor, { personalAccess: "active" });
+    const response = await session.read();
+    assert.equal(response.status, 200);
+    const page = await response.json() as accessRegistry.AccessRegistryPage;
+    assert.equal(page.organizationId, actor.tenant.id);
+    assert.equal(page.scope, "own_pilotage_access");
+    assert.equal(page.rows[0].id, actor.id + "-personal");
+    assert.equal(page.rows[0].external_email, null);
+    assert.deepEqual(page.identities, {});
+    assert.equal(await session.read(tenants[1 - index].slug).then(result => result.status), 403);
+    assert.equal(session.rpcChecks.length, 2);
+    assert.deepEqual(session.reads, []);
+  }
+  for (const [options, status, rpcCount] of [
+    [{ aal: "aal1", personalAccess: "active" }, 403, 0],
+    [{ personalAccess: "revoked" }, 403, 2],
+    [{ personalAccess: "missing" }, 503, 1],
+  ] as const) {
+    const session = mountSession(actors[0], options);
+    assert.equal(await session.read().then(response => response.status), status);
+    assert.equal(session.rpcChecks.length, rpcCount);
+    assert.deepEqual(session.reads, []);
+  }
+});
+
 // The registry endpoint always supplies a named scope. Exercise module-wide
 // requests directly at the existing adapter without adding an HTTP entry point.
 test("the server adapter retains exact tenant and explicit deny for module-wide requests", async () => {
@@ -232,4 +268,26 @@ test("the project reference GET returns only the object authorized in the actor'
   assert.deepEqual(session.reads.filter(read => read.table === "project_projects").map(read => read.filters), [
     { organization_id: actors[0].tenant.id, id: unassignedProject.id },
   ]);
+});
+
+test("an external project recipient uses exact canonical READ for the AAL2 reference only", async () => {
+  const actor = actors[0];
+  const project = projects[0];
+  const session = mountSession(actor, { role: "external" });
+  const response = await session.readProjectReference(project.id);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { project });
+  assert.equal((await session.readProjectReference(unassignedProject.id)).status, 403);
+  assert.equal((await session.readProjectReference(projects[1].id)).status, 404);
+  assert.equal((await session.readProjectReference(projects[1].id, tenants[1].slug)).status, 403);
+  await assert.rejects(session.requireOrganizationAccess({ orgId: actor.tenant.slug,
+    ...pilotRoutes.PILOT_ROUTE_POLICIES.projectDetail, allowExternalGrantOnlyMembership: true,
+  }), { code: "GRANT_DENIED" });
+  for (const options of [{ aal: "aal1" }, { projectRead: false }] as const) {
+    const denied = mountSession(actor, { role: "external", ...options });
+    const result = await denied.readProjectReference(project.id);
+    assert.equal(result.status, 403);
+    assert.equal("project" in await result.json(), false);
+    assert.ok(!denied.reads.some(read => read.table === "project_projects" && Object.hasOwn(read.filters, "archived_at")));
+  }
 });

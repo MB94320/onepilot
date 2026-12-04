@@ -252,6 +252,8 @@ export function createOrganizationAccessGuard(port: AuthorizationPort) {
         if (superadminRecord) return deny("SUPERADMIN_INACTIVE", 403);
         return deny("NO_MEMBERSHIP", 403);
       }
+      const externalGrantOnly = request.allowExternalGrantOnlyMembership === true && !platformSuperadmin
+        && normalize(membership?.role) === "external";
       if (membership) {
         if (!isActiveRecord(membership, now)) return deny(!isAfter(membership.endsAt, now) ? "MEMBERSHIP_EXPIRED" : "MEMBERSHIP_INACTIVE", 403);
         role = normalizeRole(membership.role);
@@ -264,8 +266,6 @@ export function createOrganizationAccessGuard(port: AuthorizationPort) {
           && platformSuperadmin && !context.simulation && !request.requireMembership && !request.resource
           && request.module === "finance" && request.action === "view" && normalize(membership.role) === "external"
           && submodule !== null && ["finance.overview", "finance.billing", "finance.cash"].includes(submodule);
-        const externalGrantOnly = request.allowExternalGrantOnlyMembership && !platformSuperadmin
-          && normalize(membership.role) === "external";
         if (!role && !platformProjectRead && !platformFinanceDemoRead && !externalGrantOnly) return deny("INVALID_ROLE", 403);
         if (role && !platformSuperadmin && request.allowedRoles && !request.allowedRoles.includes(role) && !request.authorizeMembershipRoles) return deny("ROLE_DENIED", 403);
       }
@@ -319,7 +319,7 @@ export function createOrganizationAccessGuard(port: AuthorizationPort) {
       if (!active.some((grant) => normalize(grant.effect || "allow") === "allow")) {
         if (scoped.some((grant) => normalize(grant.status) === "suspended" || Boolean(grant.suspendedAt))) return deny("GRANT_SUSPENDED", 403);
         if (scoped.some((grant) => !isAfter(grant.endsAt, now))) return deny("GRANT_EXPIRED", 403);
-        if (role && request.module === "projects" && submodule === normalize("portefeuille projets")
+        if ((role || externalGrantOnly) && request.module === "projects" && submodule === normalize("portefeuille projets")
           && request.action === "view" && request.resource?.type === "project"
           && await port.getCanonicalProjectRead?.(organizationId, request.resource.id)) {
           try { await audit("allow", "ALLOWED"); } catch { throw new OrganizationAuthorizationError("AUDIT_UNAVAILABLE", 503); }

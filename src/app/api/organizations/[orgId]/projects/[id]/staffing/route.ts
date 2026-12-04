@@ -45,8 +45,14 @@ export async function GET(request:Request,context:Context){try{
  if(search.getAll('view').length===1&&search.get('view')==='project-reference'){
   const {orgId,id}=await context.params;
   if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))return NextResponse.json({error:'INVALID_PROJECT_REFERENCE'},{status:400,headers});
-  const access=await requireOrganizationAccess({orgId,...PILOT_ROUTE_POLICIES.projectDetail,resource:{type:'project',id}});
+  const access=await requireOrganizationAccess({orgId,...PILOT_ROUTE_POLICIES.projectDetail,
+   allowExternalGrantOnlyMembership:true,resource:{type:'project',id}});
   const db=await createClient();
+  if(access.role===null&&!access.platformSuperadmin){
+   const assurance=await db.auth.mfa.getAuthenticatorAssuranceLevel();
+   if(assurance.error||!assurance.data)throw new OrganizationAuthorizationError("AUTHORIZATION_BACKEND_ERROR",503);
+   if(assurance.data.currentLevel!=="aal2")throw new OrganizationAuthorizationError("GRANT_DENIED",403);
+  }
   const decision=await db.rpc('p6one_authorize' as never,{
    p_organization_id:access.organizationId,p_module_key:'projects',p_permission_key:'READ',p_scope_key:'project',p_scope_id:id,
   } as never);

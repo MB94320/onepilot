@@ -13,7 +13,7 @@ export type AccessRegistryPage = {
   complete: boolean;
   identities: Record<string,{name:string|null;email:string|null}>;
   delegated: boolean;
-  scope?: "tenant_pilotage";
+  scope?: "tenant_pilotage" | "own_pilotage_access";
 };
 
 export class AccessRegistryReadError extends Error {
@@ -35,6 +35,9 @@ export function readAccessRegistryPage<T>({
 }
 
 export const pilotageAccessRegistryLimit = 1000;
+export const pilotageOwnRegistryLimit = 100;
+const ownPilotageScope = "own_pilotage_access";
+const accessAndSharing = "accès & partage";
 
 const projectionNullableText = [
   "employee_id", "external_name", "external_email", "ends_at", "archived_at", "justification",
@@ -77,6 +80,44 @@ export function readPilotageAccessProjection({data, error, status}: {
   return {rows: value.rules, complete: value.complete, scope: "tenant_pilotage"};
 }
 
+/** A personal registry row carries only lifecycle metadata from the self-service RPC. */
+export function readPilotageOwnRegistry({ data, error, status }: {
+  data: unknown;
+  error: { code: string; message?: string } | null;
+  status: number;
+}, organizationId: string, limit = pilotageOwnRegistryLimit): { scope: typeof ownPilotageScope; rows: AccessRegistryGrant[]; complete: boolean } {
+  if (status === 401 || error?.code === "PGRST301" || error?.message === "SESSION_REQUIRED") throw new AccessRegistryReadError("session");
+  if (status === 403 || error?.code === "42501") throw new AccessRegistryReadError("permission");
+  if (error || !data || typeof data !== "object" || Array.isArray(data)) throw new AccessRegistryReadError("source");
+  const { organization_id, scope, rules, complete } = data as Record<string, unknown>;
+  if (organization_id !== organizationId || scope !== ownPilotageScope || typeof complete !== "boolean"
+    || !Array.isArray(rules) || rules.length > limit || (!complete && rules.length !== limit)
+    || (limit === 0 && complete)) throw new AccessRegistryReadError("source");
+
+  const rows: AccessRegistryGrant[] = rules.map((rule: unknown) => {
+    if (!rule || typeof rule !== "object" || Array.isArray(rule) || Object.keys(rule).length !== 6) throw new AccessRegistryReadError("source");
+    const { id, status: state, effect, starts_at, ends_at, archived_at } = rule as Record<string, unknown>;
+    if (typeof id !== "string" || !id || typeof state !== "string" || (effect !== "allow" && effect !== "deny")
+      || typeof starts_at !== "string" || (ends_at !== null && typeof ends_at !== "string")
+      || (archived_at !== null && typeof archived_at !== "string")) throw new AccessRegistryReadError("source");
+    return {
+      id, status: state, effect, starts_at, ends_at, archived_at, module_key: "pilotage",
+      submodule_keys: [accessAndSharing], access_level: "view", can_export: false, can_share: false,
+      employee_id: null, external_name: null, external_email: null, permission_matrix: {}, justification: null,
+    };
+  });
+  if (new Set(rows.map(row => row.id)).size !== rows.length) throw new AccessRegistryReadError("source");
+  return { scope, rows, complete };
+}
+
+function isPersonalRegistryGrant(row: unknown) {
+  return isPilotageAccessGrant(row) && row.employee_id === null && row.external_name === null
+    && row.external_email === null && row.justification === null && !row.can_export && !row.can_share
+    && row.access_level === "view" && row.submodule_keys.length === 1 && row.submodule_keys[0] === accessAndSharing
+    && row.permission_matrix !== null && typeof row.permission_matrix === "object"
+    && !Array.isArray(row.permission_matrix) && Object.keys(row.permission_matrix).length === 0;
+}
+
 // Direct RLS can hide every row and count only those it allows. Until the
 // exact DEMO projection is active, treat this source as bounded visibility.
 export function accessRegistryCoverage<T>(page: {rows: T[]; complete: boolean}, restrictedSource: boolean) {
@@ -101,9 +142,11 @@ export async function requestAccessRegistry(reference: string, organizationId: s
   const result = await response.json() as Partial<AccessRegistryPage> | null;
   if (!result || result.organizationId !== organizationId || !Array.isArray(result.rows)
     || typeof result.complete !== "boolean" || typeof result.delegated !== "boolean"
-    || (result.scope !== undefined && (result.scope !== "tenant_pilotage" || result.delegated))
+    || (result.delegated ? result.scope !== ownPilotageScope || result.rows.length > pilotageOwnRegistryLimit || !result.rows.every(isPersonalRegistryGrant)
+      : result.scope !== undefined && result.scope !== "tenant_pilotage")
     || !result.identities || typeof result.identities !== "object" || Array.isArray(result.identities)) {
     throw new AccessRegistryReadError("source");
   }
+  if (result.delegated && Object.keys(result.identities).length !== 0) throw new AccessRegistryReadError("source");
   return result as AccessRegistryPage;
 }

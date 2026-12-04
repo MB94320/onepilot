@@ -1,6 +1,6 @@
 import "server-only";
 import {headers} from "next/headers";
-import {AccessRegistryReadError, accessRegistryCoverage, accessRegistryFields, pilotageAccessRegistryLimit, readAccessRegistryPage, readPilotageAccessProjection, type AccessRegistryGrant, type AccessRegistryPage} from "@/lib/pilotage/accessRegistryRead";
+import {AccessRegistryReadError, accessRegistryCoverage, accessRegistryFields, pilotageAccessRegistryLimit, pilotageOwnRegistryLimit, readAccessRegistryPage, readPilotageAccessProjection, readPilotageOwnRegistry, type AccessRegistryGrant, type AccessRegistryPage} from "@/lib/pilotage/accessRegistryRead";
 import {isBoundDemoTenant, isOvhDemo} from "@/lib/server/auth/founderDemoReference";
 import {getUiContext} from "@/lib/server/auth/uiContext";
 import {createClient} from "@/lib/supabase/server";
@@ -24,10 +24,15 @@ export async function readPilotageAccessRegistry(orgId: string): Promise<AccessR
   if (access !== "standard" && access !== "delegated") throw new AccessRegistryReadError("permission");
 
   const db = await createClient();
-  const delegated = access === "delegated";
+  if (access === "delegated") {
+    const page = readPilotageOwnRegistry(await db.rpc("p6_pilotage_access_registry_self_service" as never, {
+      p_tenant: organizationId, p_limit: pilotageOwnRegistryLimit,
+    } as never), organizationId);
+    return { ...page, organizationId, identities: {}, delegated: true };
+  }
   const restrictedSource = tenant.slug !== null && isBoundDemoTenant({id: organizationId, slug: tenant.slug})
     && isOvhDemo(process.env,(await headers()).get("host"));
-  const projected = restrictedSource && !delegated && context.canAdmin
+  const projected = restrictedSource && context.canAdmin
     ? readPilotageAccessProjection(await db.rpc("p6_pilotage_access_registry_projection", {
         p_tenant: organizationId, p_limit: pilotageAccessRegistryLimit,
       }), organizationId)
@@ -36,7 +41,6 @@ export async function readPilotageAccessRegistry(orgId: string): Promise<AccessR
     const query = db.from("platform_access_grants")
       .select(accessRegistryFields.join(","),{count:"exact"})
       .eq("organization_id",organizationId);
-    if(delegated)query.eq("module_key","pilotage").contains("submodule_keys",["accès & partage"]);
     const page = readAccessRegistryPage(await query.order("created_at",{ascending:false}).order("id")
       .limit(pilotageAccessRegistryLimit).overrideTypes<AccessRegistryGrant[],{merge:false}>());
     return accessRegistryCoverage(page,restrictedSource);
@@ -44,7 +48,7 @@ export async function readPilotageAccessRegistry(orgId: string): Promise<AccessR
   const page = projected ?? await readVisibleRows();
   const {rows} = page;
   const identities: Record<string,{name:string|null;email:string|null}> = {};
-  if (!delegated && context.allowedModules.includes("resources")) {
+  if (context.allowedModules.includes("resources")) {
     const employeeIds = [...new Set(rows.flatMap(row => row.employee_id ? [row.employee_id] : []))];
     for (let offset = 0; offset < employeeIds.length; offset += 100) {
       const {data} = await db.from("hr_employee_overview").select("id,full_name,professional_email")
@@ -54,5 +58,5 @@ export async function readPilotageAccessRegistry(orgId: string): Promise<AccessR
       }
     }
   }
-  return {...page, organizationId, identities, delegated};
+  return {...page, organizationId, identities, delegated:false};
 }
