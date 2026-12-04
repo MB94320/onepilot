@@ -63,7 +63,10 @@ async function checkedMembership({ownerPage,recipientPage,recipient,getProfile,g
  await recipientPage.reload({waitUntil:"domcontentloaded"});
  const memberships=await getProfile(recipientPage,datedRecipientEmail);
  assert.ok(memberships.some(row=>row.id===orion&&row.role==="external"&&row.status==="active"),"L’affiliation d’origine ORION n’est pas confirmée.");
- assert.ok(memberships.some(row=>row.id===datedCompanyId&&row.role==="member"&&row.status==="active"),"L’adhésion temporaire n’est pas active après F5.");
+ const expired=allowExpired&&Date.parse(endsAt)<=Date.now();
+ if(!expired){
+  assert.ok(memberships.some(row=>row.id===datedCompanyId&&row.role==="member"&&row.status==="active"),"L’adhésion temporaire n’est pas active après F5.");
+ }
  await go(ownerPage,administration+"/users?admin_user="+encodeURIComponent(recipient.userId));
  await exactTenant(ownerPage);
  const details=ownerPage.getByRole("dialog");
@@ -73,14 +76,15 @@ async function checkedMembership({ownerPage,recipientPage,recipient,getProfile,g
  if(await storedEnd.count()===1){
   assert.equal(Date.parse(await storedEnd.getAttribute("datetime")),Date.parse(endsAt),"L’échéance de l’adhésion diffère du reçu.");
  }else{
-  const term=affiliations.locator("dt").filter({hasText:/^(Échéance de l’adhésion (UTC)|Membership expires (UTC))$/});
+  const term=affiliations.getByText("Échéance de l’adhésion (UTC)",{exact:true}).or(
+   affiliations.getByText("Membership expires (UTC)",{exact:true}));
   assert.equal(await term.count(),1,"L’échéance enregistrée du membre n’est pas disponible dans la fiche ciblée.");
   const value=await term.evaluate(node=>node.nextElementSibling?.textContent?.trim());
   assert.ok(["fr","en"].some(locale=>formatP6DateTime(endsAt,{locale,timeZone:"UTC"})===value),"La valeur UTC affichée après F5 diffère du reçu.");
  }
  const ui=await recipientPage.request.get(origin+"/api/ui-context?reference="+companySlug,{maxRedirects:0,timeout:10000});
- if(allowExpired&&ui.status()===403){
-  assert.ok(Date.parse(endsAt)<=Date.now(),"L’autorisation a disparu avant l’échéance confirmée.");
+ if(expired){
+  assert.equal(ui.status(),403,"L’autorisation reste active après l’échéance confirmée.");
   return;
  }
  assert.equal(ui.status(),200);
