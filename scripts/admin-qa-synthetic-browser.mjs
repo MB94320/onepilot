@@ -8,6 +8,45 @@ export const browserArgs=origin===privateOrigin
  ? ["--host-resolver-rules=MAP p6one-qa.test 127.0.0.1","--no-proxy-server","--disable-sync"]
  : ["--disable-sync"];
 
+export const nexaReaderSecurityPath="/profile?profile_section=security";
+const nexaPasswordTokenUrl="https://rstazhtzkfftspusooqc.supabase.co/auth/v1/token?grant_type=password";
+
+export function nexaReaderPasswordInput(input){
+ let password;
+ try{password=JSON.parse(input.replace(/^\uFEFF/,""));}catch{}
+ if(typeof password!=="string"||password.length<16||password.length>1024||/\p{Cc}/u.test(password))
+  throw new Error("Invalid synthetic password input.");
+ return password;
+}
+
+export async function submitNexaReaderPassword(page,password){
+ const next=encodeURIComponent(nexaReaderSecurityPath);
+ const login=`${publicOrigin}/login?next=${next}`;
+ if(origin!==publicOrigin||page.url()!==login)throw new Error("Expected the exact NEXA reader login on the public QA origin.");
+ let sent=false;
+ const sendOnce=route=>{
+  const request=route.request();
+  if(["GET","HEAD","OPTIONS"].includes(request.method()))return route.continue();
+  if(sent||request.method()!=="POST"||request.url()!==nexaPasswordTokenUrl)return route.abort();
+  sent=true;
+  return route.continue();
+ };
+ await page.route("**/*",sendOnce);
+ try{
+  await page.waitForLoadState("networkidle",{timeout:15000});
+  if(page.url()!==login)throw Error();
+  await page.locator("#login-email").fill("nexa-conseil.reader@demo360.example.test");
+  await page.locator("#login-password[type=password]").fill(password);
+  if(page.url()!==login)throw Error();
+  const [response]=await Promise.all([
+   page.waitForResponse(item=>item.url()===nexaPasswordTokenUrl&&item.request().method()==="POST",{timeout:20000}),
+   page.locator("form button[type=submit]").click(),
+  ]);
+  if(!response.ok())throw Error();
+ }catch{throw new Error("The ordinary NEXA reader login step did not complete.");}
+ finally{await page.unroute("**/*",sendOnce);}
+}
+
 export async function assertQaBuild(page,expected) {
  if(origin===publicOrigin){
   if(!/^[a-f0-9]{40}$/.test(expected))throw new Error("The public recipe requires the full expected Git commit.");

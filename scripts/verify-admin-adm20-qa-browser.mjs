@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {assertQaBuild,browserArgs,origin,signInSynthetic} from "./admin-qa-synthetic-browser.mjs";
+import {assertQaBuild,browserArgs,nexaReaderPasswordInput,nexaReaderSecurityPath,origin,signInSynthetic,submitNexaReaderPassword} from "./admin-qa-synthetic-browser.mjs";
 import {createRequire} from "node:module";
 import {isAbsolute} from "node:path";
 
@@ -24,6 +24,7 @@ const scenarios={
 const actorEmail=({tenant,actor})=>tenant.slug+"."+actor+"@demo360.example.test";
 const [, ,build,scenarioKey,...flags]=process.argv;
 const useVault=flags.includes("--synthetic-vault-stdin");
+const nexaSecurityHandoff=flags.includes("--nexa-reader-security-handoff");
 const verifyInvitationReference=flags.includes("--invitation-reference");
 const verifyPlanning=flags.includes("--planning-representations");
 const verifyStaffing=flags.includes("--staffing-read-only");
@@ -41,7 +42,7 @@ if(build==="--list"&&process.argv.length===3){
 }
 assert.match(build??"",/^[A-Za-z0-9_-]+$/,"Pass the exact hosted Next.js build ID.");
 assert.ok(Object.hasOwn(scenarios,scenarioKey??""),"Choose a supported scenario. Use --list to see the actors.");
-const recipeOptions=["--expect-visible","--expect-denied","--synthetic-vault-stdin","--invitation-reference","--planning-representations","--staffing-read-only","--administrative-audit-read-only"];
+const recipeOptions=["--expect-visible","--expect-denied","--synthetic-vault-stdin","--invitation-reference","--planning-representations","--staffing-read-only","--administrative-audit-read-only","--nexa-reader-security-handoff"];
 const planningOptions=["--planning-project", "--other-project", "--planning-task"];
 const optionNames=flags.map(flag=>flag.split("=",1)[0]);
 assert.ok(optionNames.length===new Set(optionNames).size&&flags.every((flag,index)=>recipeOptions.includes(flag)||
@@ -52,6 +53,12 @@ assert.ok(optionNames.length===new Set(optionNames).size&&flags.every((flag,inde
 if(verifyInvitationReference&&!useVault)throw new Error("Synthetic vault input is required to verify the exact account reference.");
 const scenario=scenarios[scenarioKey];
 const expected=expectedOverride?.slice("--expect-".length)??scenario.expected;
+if(nexaSecurityHandoff){
+ assert.ok(scenarioKey==="staffing-reader"&&verifyStaffing&&staffingPhase==="baseline"&&!useVault&&
+  origin==="https://demo.p6one.com"&&/^[a-f0-9]{40}$/.test(build),"NEXA reader handoff is confined to the exact public DEMO baseline.");
+ delete process.env.DEBUG;
+ delete process.env.PWDEBUG;
+}
 if(verifyAdministrativeAudit)assert.ok(useVault&&["administrator","director","lead"].includes(scenarioKey)&&
  !verifyStaffing&&!verifyPlanning&&!verifyInvitationReference&&!expectedOverride,"Use only the dedicated synthetic administrative audit actors.");
 if(verifyStaffing){
@@ -88,7 +95,7 @@ async function ownProfile(page,{tenant,role,email}){
  },{tenant,role,email});
 }
 
-async function readSyntheticCredential(email){
+async function readCredentialStdin(){
  if(process.stdin.isTTY)throw new Error("Synthetic credential input must be piped.");
  const chunks=[];
  let size=0;
@@ -97,8 +104,12 @@ async function readSyntheticCredential(email){
   if(size>4096)throw new Error("Invalid synthetic credential input.");
   chunks.push(chunk);
  }
+ return Buffer.concat(chunks).toString("utf8").replace(/^\uFEFF/,"");
+}
+
+async function readSyntheticCredential(email){
  try{
-  const c=JSON.parse(Buffer.concat(chunks).toString("utf8").replace(/^\uFEFF/,""));
+  const c=JSON.parse(await readCredentialStdin());
   if(c.ref!=="rstazhtzkfftspusooqc"||c.email!==email||typeof c.password!=="string"||
      c.password.length<16||typeof c.totp!=="string"||!/^([A-Z2-7]{16,128})=*$/.test(c.totp))throw Error();
   if(verifyInvitationReference&&(typeof c.userId!=="string"||!/^([0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12})$/i.test(c.userId)))throw Error();
@@ -116,6 +127,15 @@ async function waitForActor(page,expected){
   if(current.origin===origin&&current.pathname==="/profile"){
    const profile=await ownProfile(page,expected).catch(()=>null);
    if(profile?.status===200&&profile.exactActor&&profile.founder===false&&profile.exactMembership&&profile.aal==="aal2")return;
+   if(nexaSecurityHandoff&&profile?.status===200&&profile.exactActor&&profile.founder===false&&profile.exactMembership&&
+      profile.aal==="aal1"&&current.href===origin+nexaReaderSecurityPath){
+    if(previousStatus!=="SECURITY_HANDOFF")console.log("ADM20_NEXA_READER_SECURITY_HANDOFF",{aal:"aal1",path:nexaReaderSecurityPath});
+    previousStatus="SECURITY_HANDOFF";
+    await new Promise(resolve=>setTimeout(resolve,1500));
+    continue;
+   }
+   if(nexaSecurityHandoff&&profile?.status===200&&(!profile.exactActor||profile.founder!==false||!profile.exactMembership))
+    throw new Error("Unexpected account or membership in the dedicated security browser.");
    const status=profile?.status===200&&profile.founder?"WRONG_ACCOUNT_FOUNDER":
     profile?.status===200&&profile.exactActor?"CHECK_MEMBERSHIP_OR_MFA":"WAITING_FOR_DEDICATED_ACCOUNT";
    if(status!==previousStatus)console.log("ADM20_SIGN_IN_PENDING",status);
@@ -441,18 +461,22 @@ async function observeAdministrativeAudit(page,scenario,target){
 
 const email=actorEmail(scenario);
 const credential=useVault?await readSyntheticCredential(email):null;
+let nexaPassword=nexaSecurityHandoff?nexaReaderPasswordInput(await readCredentialStdin()):null;
 const browser=await chromium.launch({
  channel:"chrome",headless:useVault,
  args:browserArgs,
 });
 try{
- const context=await browser.newContext({viewport:{width:1440,height:940}});
+ const context=await browser.newContext({viewport:{width:1440,height:940},...(nexaSecurityHandoff?{serviceWorkers:"block"}:{})});
  const page=await context.newPage();
- await page.goto(origin+"/profile",{waitUntil:"domcontentloaded"});
+ const start=nexaSecurityHandoff?"/login?next="+encodeURIComponent(nexaReaderSecurityPath):"/profile";
+ await page.goto(origin+start,{waitUntil:"domcontentloaded"});
  assert.equal(new URL(page.url()).origin,origin,"Use the established authorized TLS origin.");
  await assertQaBuild(page,build);
 
- if(credential)await signInSynthetic(page,email,credential);
+ if(nexaSecurityHandoff){
+  try{await submitNexaReaderPassword(page,nexaPassword);}finally{nexaPassword=null;}
+ }else if(credential)await signInSynthetic(page,email,credential);
  else console.log("QA_READY_FOR_LOCAL_SIGN_IN",scenarioKey,email,origin+"/profile");
  await waitForActor(page,{tenant:scenario.tenant.id,role:scenario.role,email});
  console.log("ADM20_AUTHENTICATED_ACTOR",{scenario:scenarioKey,role:scenario.role,aal:"aal2"});

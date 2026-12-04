@@ -12,7 +12,8 @@ param(
  [guid]$PersonalRegistryGrant,
  [ValidateSet('active','denied')][string]$PublishedOrder,
  [switch]$VerifyStaffing,
- [switch]$VerifyAdministrativeAudit
+ [switch]$VerifyAdministrativeAudit,
+ [switch]$NexaReaderSecurityHandoff
 )
 
 $ErrorActionPreference='Stop'
@@ -32,6 +33,25 @@ function Unprotect-SyntheticValue([string]$Encrypted){
  if([string]::IsNullOrWhiteSpace($Encrypted)){throw 'Identifiant synthétique indisponible dans le coffre.'}
  $secure=ConvertTo-SecureString -String $Encrypted
  return [System.Net.NetworkCredential]::new('', $secure).Password
+}
+
+if($NexaReaderSecurityHandoff){
+ if(($PSBoundParameters.Keys | Where-Object {$_ -notin @('Build','NexaReaderSecurityHandoff')}) -or
+    $env:P6ONE_QA_BROWSER_ORIGIN -cne 'https://demo.p6one.com' -or $Build -cnotmatch '^[a-f0-9]{40}$'){
+  throw "Utiliser uniquement le mode NEXA lecteur, le SHA complet et l'origine DEMO publique."
+ }
+ $email='nexa-conseil.reader@demo360.example.test'
+ $actors=Get-Content -Raw -LiteralPath (Join-Path $vault 'actors.dpapi.json') | ConvertFrom-Json
+ if($actors.ref -cne $ref){throw 'Le coffre ne correspond pas au projet DEMO.'}
+ $password=$null
+ $previousOutputEncoding=$OutputEncoding
+ try {
+  $OutputEncoding=[System.Text.UTF8Encoding]::new($false)
+  $password=Unprotect-SyntheticValue $actors.actors.$email
+  ConvertTo-Json -Compress -InputObject $password | node (Join-Path $PSScriptRoot 'verify-admin-adm20-qa-browser.mjs') $Build staffing-reader --staffing-read-only --staffing-phase=baseline --nexa-reader-security-handoff
+  if($LASTEXITCODE){throw 'Le parcours de recette NEXA lecteur a échoué.'}
+ } finally {$password=$null;$OutputEncoding=$previousOutputEncoding}
+ return
 }
 
 if($Expected -and ($Scenario.Count -ne 1 -or $Scenario[0] -eq 'administrator')){
