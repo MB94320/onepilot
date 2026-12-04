@@ -36,9 +36,10 @@ import {subscriptionStatePresentation,subscriptionCycleLabel} from '@/lib/subscr
 import {P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {
-  assignableManualLicencePlans, manualDemoLicenceEnvironment, manualLicenceActions, manualLicenceExtension,
+  assignableManualLicencePlans, customManualLicenceKinds, customManualLicenceOptions, customManualLicencePlanKind, customManualLicenceReceipt,
+  manualDemoLicenceEnvironment, manualLicenceActions, manualLicenceExtension, validCustomManualLicence,
   manualLicenceFailure, manualLicenceLifecycleIds, manualLicenceModulePreview, manualLicenceOrganizations, manualLicenceTargets, missingSubscriptionCapacity, validManualLicence,
-  type ManualLicenceAction,
+  type CustomManualLicenceKind, type ManualLicenceAction,
 } from "@/lib/subscription/manualDemoLicence";
 
 const supabase = createClient();
@@ -83,7 +84,14 @@ const emptyPlan = (): PlanDraft => ({
   benefits: "", isPublic: true, isQaOnly: false, selfServiceEnabled: true, quoteOnly: false,
 });
 
+const customLicenceCopy = {
+  offered: ["Offerte", "Complimentary"],
+  pilot: ["Pilote", "Pilot"],
+  partner: ["Partenaire", "Partner"],
+} as const;
+
 type AssignmentDraft = {
+  kind: "plan" | CustomManualLicenceKind; modules: string[]; seats: string; expectedSubscriptionId: string | null;
   organizationId: string; planVersionId: string; cycle: string; status: string; startsAt: string; renewsAt: string; endsAt: string; reason: string;
 };
 type LicenceTransitionDraft = { subscription: SubscriptionView; action: ManualLicenceAction; endsAt: string; reason: string };
@@ -213,8 +221,20 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
   const assignmentOrganizations = demoLicence
     ? manualLicenceOrganizations(organizations, licenceTargets.data?.ids ?? [], english ? "Reference" : "Référence")
     : organizations;
-  const assignmentPlans = assignableManualLicencePlans(plans, query.data?.versions ?? []);
-  const targetVersionId = assignment?.planVersionId ?? null;
+  const assignmentPlans = assignableManualLicencePlans(plans.filter((plan) => !customManualLicencePlanKind(plan.code)), query.data?.versions ?? []);
+  const targetVersionId = assignment?.kind === "plan" ? assignment.planVersionId || null : null;
+  const customOptions = useQuery({
+    queryKey: ["admin-custom-manual-licence-options", actorId, assignment?.organizationId],
+    enabled: demoLicence && view === "subscriptions" && query.data?.founder === true &&
+      assignmentOrganizations.some(({ id }) => id === assignment?.organizationId),
+    queryFn: async () => {
+      const organizationId = assignment?.organizationId;
+      if (!organizationId) return null;
+      const result = await supabase.rpc("p6_admin_custom_manual_licence_options" as never, { p_tenant: organizationId } as never);
+      return customManualLicenceOptions(result, organizationId);
+    },
+  });
+  const selectableLicenceModules = customOptions.isFetching ? [] : customOptions.data?.modules ?? [];
   const currentVersionId = assignment
     ? subscriptions.find((subscription) => subscription.organization_id === assignment.organizationId)?.plan_version_id ?? null
     : null;
@@ -239,19 +259,24 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
   const preview = assignmentPreview.isFetching ? null : assignmentPreview.data;
   const assignmentValid = demoLicence && !!assignment &&
     assignmentOrganizations.some((organization) => organization.id === assignment.organizationId) &&
-    assignmentPlans.some((plan) => plan.version.id === assignment.planVersionId) && validManualLicence(assignment);
+    validManualLicence(assignment) && (assignment.kind === "plan"
+      ? assignmentPlans.some((plan) => plan.version.id === assignment.planVersionId)
+      : validCustomManualLicence(assignment.kind, assignment.modules, assignment.seats, selectableLicenceModules));
   const licenceUnavailable = demoLicence && (
     (licenceTargets.isPending || licenceTargets.isFetching) ? (english ? "Checking licence assignment…" : "Vérification de l’attribution des licences…")
       : licenceTargets.data?.state === "not_deployed" ? (english ? "Manual licence assignment is not deployed." : "La commande d’attribution manuelle est en attente de déploiement.")
       : licenceTargets.data?.state === "restricted" ? (english ? "Assignment requires an AAL2 Founder session and an eligible DEMO organization." : "L’attribution requiert une session Founder AAL2 et une organisation DEMO éligible.")
       : !licenceTargets.data || licenceTargets.data.state === "unavailable" ? (english ? "Licence authorization could not be verified." : "La vérification de l’autorisation d’attribution est indisponible.")
-      : !assignmentOrganizations.length || !assignmentPlans.length ? (english ? "No eligible organization or active plan is visible." : "Aucune organisation éligible ou version de plan active n’est visible.")
+      : !assignmentOrganizations.length ? (english ? "No eligible organization is visible." : "Aucune organisation éligible n’est visible.")
       : "");
   const openAssignment = (subscription?: SubscriptionView) => {
     setFeedback(null);
     const planVersionId = subscription?.plan_version_id;
+    const organizationId = subscription?.organization_id || assignmentOrganizations[0]?.id || "";
     setAssignment({
-      organizationId: subscription?.organization_id || assignmentOrganizations[0]?.id || "",
+      kind: "plan", modules: [], seats: "",
+      expectedSubscriptionId: null,
+      organizationId,
       planVersionId: assignmentPlans.some((plan) => plan.version.id === planVersionId)
         ? planVersionId! : assignmentPlans[0]?.version.id || "",
       cycle: "manual",
@@ -345,16 +370,32 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
     operating.current = true;
     setPending(true); setFeedback(null);
     try {
-      const result = await supabase.rpc("assign_platform_subscription", {
+      const result = assignment.kind !== "plan" ? await supabase.rpc("p6_admin_assign_custom_manual_licence" as never, {
+        p_tenant: assignment.organizationId, p_expected_subscription: assignment.expectedSubscriptionId,
+        p_kind: assignment.kind, p_modules: assignment.modules, p_seats: Number(assignment.seats),
+        p_starts_at: new Date(`${assignment.startsAt}T00:00:00Z`).toISOString(),
+        p_ends_at: new Date(`${assignment.endsAt}T00:00:00Z`).toISOString(), p_reason: assignment.reason.trim(),
+      } as never) : await supabase.rpc("assign_platform_subscription", {
         p_organization_id: assignment.organizationId, p_plan_version_id: assignment.planVersionId, p_billing_cycle: "manual",
         p_status: assignment.status, p_starts_at: assignment.startsAt ? new Date(`${assignment.startsAt}T00:00:00Z`).toISOString() : null,
         p_renews_at: null,
         p_ends_at: assignment.endsAt ? new Date(`${assignment.endsAt}T00:00:00Z`).toISOString() : null, p_reason: assignment.reason.trim(),
       });
-      if (result.error) { setFeedback({ tone: "error", message: manualLicenceFailure(result.error.message, locale) }); return; }
+      if (result.error) {
+        if (result.error.code === "40001") {
+          await queryClient.invalidateQueries({ queryKey: ["admin-saas-control-plane"] });
+          router.refresh();
+          setAssignment(null);
+          setFeedback({ tone: "error", message: english ? "The current licence changed. Reopen its actions." : "La licence courante a changé. Rouvrez ses actions." });
+          return;
+        }
+        setFeedback({ tone: "error", message: manualLicenceFailure(result.error.message, locale) });
+        return;
+      }
       const receipt = result.data as { subscription_id?: unknown; organization_id?: unknown; status?: unknown } | null;
       if (!receipt || typeof receipt.subscription_id !== "string" ||
-          receipt.organization_id !== assignment.organizationId || receipt.status !== assignment.status) {
+          receipt.organization_id !== assignment.organizationId || receipt.status !== assignment.status ||
+          (assignment.kind !== "plan" && !customManualLicenceReceipt(receipt, assignment))) {
         router.refresh();
         setFeedback({ tone: "error", message: english ? "The result could not be verified. Check the current licence." : "Le résultat est incertain. Vérifiez la licence courante." });
         return;
@@ -489,14 +530,51 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
       onClose={() => { if (!pending) setAssignment(null); }} footer={<div className="flex justify-end gap-2"><button type="button" className={goldenSecondaryButtonClassName} disabled={pending} onClick={() => setAssignment(null)}>{english ? "Cancel" : "Annuler"}</button><button type="button" className={goldenPrimaryButtonClassName} disabled={pending || !assignmentValid} onClick={saveAssignment}>{pending ? (english ? "Saving…" : "Enregistrement…") : (english ? "Save licence" : "Enregistrer la licence")}</button></div>}>
       {feedback && <p role={feedback.tone === "error" ? "alert" : "status"} className={`rounded-xl border p-3 text-xs font-bold ${feedback.tone === "error" ? "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/35 dark:text-rose-200" : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/35 dark:text-emerald-200"}`}>{feedback.message}</p>}
       <GoldenFormSection title={english ? "Organization and plan" : "Tenant et plan"} description={english ? "Choose an eligible organization and a current plan version." : "Choisissez une organisation éligible et une version active du plan."}>
-        <label><span className="text-xs font-bold">Organisation</span><select className={`${goldenInputClassName} mt-1`} value={assignment.organizationId} onChange={(event) => setAssignment({ ...assignment, organizationId: event.target.value })}>{assignmentOrganizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}</select></label>
-        <label><span className="text-xs font-bold">Plan / version</span><select className={`${goldenInputClassName} mt-1`} value={assignment.planVersionId} onChange={(event) => setAssignment({ ...assignment, planVersionId: event.target.value })}>{assignmentPlans.map((plan) => <option key={plan.version.id} value={plan.version.id}>{plan.name} · v{plan.version.version} · {plan.version.included_seats} {english ? "seats" : "sièges"}</option>)}</select></label>
-        <label><span className="text-xs font-bold">{english ? "Licence type" : "Type de licence"}</span><select className={`${goldenInputClassName} mt-1`} value={assignment.status} onChange={(event) => setAssignment({ ...assignment, status: event.target.value })}><option value="trialing">{english ? "Pilot / trial" : "Pilote / essai"}</option><option value="active">{english ? "Complimentary" : "Offerte"}</option></select></label>
+        <label><span className="text-xs font-bold">Organisation</span><select className={`${goldenInputClassName} mt-1`} value={assignment.organizationId} onChange={(event) => {
+          const organizationId = event.target.value;
+          setAssignment({ ...assignment, organizationId, kind: "plan", status: "active",
+            modules: [], seats: "", expectedSubscriptionId: null });
+        }}>{assignmentOrganizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}</select></label>
+        {(selectableLicenceModules.length > 0 || assignment.kind !== "plan") && <label>
+          <span className="text-xs font-bold">{english ? "Offer" : "Offre"}</span>
+          <select className={`${goldenInputClassName} mt-1`} value={assignment.kind} onChange={(event) => {
+            const kind = event.target.value as AssignmentDraft["kind"];
+            setAssignment({ ...assignment, kind, status: kind === "pilot" ? "trialing" : "active",
+              expectedSubscriptionId: kind === "plan" ? null : customOptions.data?.currentSubscriptionId ?? null });
+          }}>
+            <option value="plan">{english ? "Existing plan" : "Plan existant"}</option>
+            {customManualLicenceKinds.map((kind) => <option key={kind} value={kind}>
+              {customLicenceCopy[kind][english ? 1 : 0]} {english ? "· custom modules" : "· modules sur mesure"}
+            </option>)}
+          </select>
+        </label>}
+        {assignment.kind === "plan" ? <>
+          <label><span className="text-xs font-bold">Plan / version</span><select className={`${goldenInputClassName} mt-1`} value={assignment.planVersionId} onChange={(event) => setAssignment({ ...assignment, planVersionId: event.target.value })}>{assignmentPlans.map((plan) => <option key={plan.version.id} value={plan.version.id}>{plan.name} · v{plan.version.version} · {plan.version.included_seats} {english ? "seats" : "sièges"}</option>)}</select></label>
+          <label><span className="text-xs font-bold">{english ? "Licence type" : "Type de licence"}</span><select className={`${goldenInputClassName} mt-1`} value={assignment.status} onChange={(event) => setAssignment({ ...assignment, status: event.target.value })}><option value="trialing">{english ? "Pilot / trial" : "Pilote / essai"}</option><option value="active">{english ? "Complimentary" : "Offerte"}</option></select></label>
+        </> : <label>
+          <span className="text-xs font-bold">{english ? "Seat limit" : "Limite de sièges"}</span>
+          <input type="number" min="1" step="1" className={`${goldenInputClassName} mt-1`} value={assignment.seats}
+            onChange={(event) => setAssignment({ ...assignment, seats: event.target.value })} />
+        </label>}
         <label><span className="text-xs font-bold">{english ? 'Start' : 'Début'}</span><input type="date" max={new Date().toISOString().slice(0,10)} className={`${goldenInputClassName} mt-1`} value={assignment.startsAt} onChange={(event) => setAssignment({ ...assignment, startsAt: event.target.value })} /></label>
         <label><span className="text-xs font-bold">{english ? 'Expiry date (UTC, exclusive)' : 'Échéance (UTC, exclue)'}</span><input type="date" required className={`${goldenInputClassName} mt-1`} value={assignment.endsAt} onChange={(event) => setAssignment({ ...assignment, endsAt: event.target.value })} /></label>
         <div className="flex items-end"><p className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs font-semibold text-sky-900 dark:border-sky-900 dark:bg-sky-950/35 dark:text-sky-100"><CalendarClock className="mr-2 inline h-4 w-4" />{english ? "Saving replaces the current manual licence. The previous licence stays in history. Access from this licence ends at midnight UTC on the selected date." : "L’enregistrement remplace la licence manuelle courante et conserve son historique. L’accès lié à cette licence prend fin à minuit UTC à la date choisie."}</p></div>
       </GoldenFormSection>
-      <GoldenFormSection title={english ? "Modules in the selected version" : "Modules de la version sélectionnée"}
+      {assignment.kind !== "plan" ? <GoldenFormSection title={english ? "Included modules" : "Modules inclus"}
+        description={english ? "Select the modules included in this contract. The offer does not grant user permissions." : "Sélectionnez les modules souscrits. L’offre n’accorde aucun droit utilisateur."}>
+        {selectableLicenceModules.length === 0 ? <p role="status" className="md:col-span-2 text-sm">
+          {english ? "The module catalogue is unavailable." : "Le catalogue des modules est indisponible."}
+        </p> : <fieldset className="grid gap-2 sm:grid-cols-2 md:col-span-2">
+          <legend className="sr-only">{english ? "Included modules" : "Modules inclus"}</legend>
+          {selectableLicenceModules.map((key) => <label key={key} className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={assignment.modules.includes(key)} onChange={(event) => {
+              const modules = event.target.checked ? [...assignment.modules, key] : assignment.modules.filter((module) => module !== key);
+              setAssignment({ ...assignment, modules });
+            }} />
+            {moduleNames([key])}
+          </label>)}
+        </fieldset>}
+      </GoldenFormSection> : <GoldenFormSection title={english ? "Modules in the selected version" : "Modules de la version sélectionnée"}
         description={english ? "Plan coverage only. Each person’s role and access limits still apply." : "Périmètre souscrit du plan. Le rôle et les restrictions de chaque personne continuent de s’appliquer."}>
         {assignmentPreview.isFetching ? <p role="status" className="md:col-span-2 text-sm">
           {english ? "Checking the coverage of this version…" : "Vérification du périmètre de cette version…"}
@@ -512,7 +590,7 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
               <dd>{moduleNames(preview.removed) || (english ? "None" : "Aucun")}</dd></div>
           </>}
         </dl>}
-      </GoldenFormSection>
+      </GoldenFormSection>}
       <GoldenFormSection title={english ? "Audit" : "Traçabilité"} description={english ? "Every assignment is recorded in history and audit." : "Toute affectation est historisée et auditée."}><label className="md:col-span-2"><span className="text-xs font-bold">{english ? "Reason (12 characters minimum)" : "Motif (12 caractères minimum)"}</span><textarea className={`${goldenInputClassName} mt-1 min-h-20 py-3`} value={assignment.reason} maxLength={500} onChange={(event) => setAssignment({ ...assignment, reason: event.target.value })} /></label></GoldenFormSection>
     </GoldenDrawer>}
 
@@ -528,7 +606,7 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
     return <section aria-label={english ? "Manual DEMO licences" : "Licences manuelles DEMO"} className="space-y-3">
       <div className="flex flex-wrap items-end gap-3">
         <button type="button" className={goldenPrimaryButtonClassName}
-          disabled={pending || Boolean(licenceUnavailable) || !assignmentPlans.length} onClick={() => openAssignment()}>
+          disabled={pending || Boolean(licenceUnavailable)} onClick={() => openAssignment()}>
           <Plus className="h-4 w-4" />{english ? "Assign a licence" : "Attribuer une licence"}
         </button>
         {historyReady && <button type="button" className={goldenSecondaryButtonClassName} disabled={pending}

@@ -79,6 +79,25 @@ test("project offers preserve actual Finance eligibility and expiry, binding all
  }
 });
 
+test("the same offer route checks the exact Planning scope and never reuses a parent offer",async()=>{
+ const scope="projects.planning" as const;
+ const planning={...projectOptions,scope_key:scope,options:[{...option,module_key:"projects",scope_key:scope,max_ends_at:end}]};
+ const eligible=fixture({offers:planning});
+ assert.deepEqual(await port.readAdminProjectDelegationOffers(eligible.db,tenant,user,project,scope),
+  {ok:true,options:planning.options,checked_at:start});
+ assert.deepEqual(eligible.calls,[{name:"p6_admin_access_delegation_options_for_object",
+  args:{p_tenant:tenant,p_recipient:user,p_scope:scope,p_scope_id:project}}]);
+ for(const offers of [projectOptions,{...planning,options:[{...planning.options[0],module_key:"finance"}]},
+  {...planning,options:[{...planning.options[0],permission_key:"APPROVE"}]}]){
+  assert.deepEqual(await port.readAdminProjectDelegationOffers(fixture({offers}).db,tenant,user,project,scope),{ok:false,status:503});
+ }
+ const dialog=readFileSync("src/components/admin/AdminAccessDelegationDialog.tsx","utf8");
+ assert.match(dialog,/JSON.stringify\(\[tenantId,recipientId,projectId,projectScope\]\)/);
+ assert.match(dialog,/Boolean\(projectKey&&permittedOffer/);
+ const route=readFileSync("src/app/api/organizations/[orgId]/admin/delegations/route.ts","utf8");
+ assert.match(route,/scopes.length>1.*!isAdminProjectDelegationScope\(scope\)/);
+});
+
 test("generic delegation validations isolate action fields, tenant and reason",()=>{
  const input={action:"create_access_delegation",tenantId:tenant,targetId:user,reason,payload:{...option,scope_id:project,starts_at:start,ends_at:end}};
  assert.equal(parseAdminCommand(context,input).targetId,user);

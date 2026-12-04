@@ -7,12 +7,14 @@ import { domainLabel } from '@/lib/p6-ui/domainLabels';
 import { formatP6Number, p6MeasuredNumber } from '@/lib/p6-ui/formatters';
 import type { AdminRow } from '@/lib/server/admin/readModel';
 import { adminSubscriptionEntitlementCoverage, adminSubscriptionEntitlementSource } from '@/lib/admin/subscriptionEntitlementCoverage';
+import { customManualLicencePlanKind } from '@/lib/subscription/manualDemoLicence';
 import { currentSubscriptionDate, currentSubscriptionGuarantee, currentSubscriptionLicense, currentSubscriptionManualWindow, currentSubscriptionPrice } from '@/lib/admin/currentSubscription';
 
 const subscriptionCopy = {
  FR: {
   title:'Mon abonnement', description:'Conditions réellement souscrites. Aucun paiement ou prorata simulé. Un module inclus nécessite toujours des permissions et un périmètre autorisés.',
   empty:'Aucun contrat courant dans le périmètre', emptyDetail:'Vérifiez le périmètre et la disponibilité de la source des abonnements.',
+  customPlan:{offered:'Licence offerte sur mesure',pilot:'Licence pilote sur mesure',partner:'Licence partenaire sur mesure'},
   manualTitle:'Licence manuelle', starts:'Début de validité (UTC)', ends:'Fin de validité (UTC, exclue)',
   contract:'Tarification contractuelle', historical:'Ancien tarif souscrit / version précédente. Tarif distinct du catalogue courant.',
   taxIncluded:'TTC', taxExcluded:'HT · par licence utilisateur', version:'Version', cycle:'Cycle', annual:'Annuel', monthly:'Mensuel', manual:'Manuel',
@@ -28,6 +30,7 @@ const subscriptionCopy = {
  EN: {
   title:'My subscription', description:'Review your subscribed terms and licence usage. Each included module requires its own permissions and scope.',
   empty:'No current contract in scope', emptyDetail:'Check the selected scope and the availability of the subscription source.',
+  customPlan:{offered:'Custom complimentary licence',pilot:'Custom pilot licence',partner:'Custom partner licence'},
   manualTitle:'Manual licence', starts:'Valid from (UTC)', ends:'Valid until (UTC, exclusive)',
   contract:'Contract pricing', historical:'Previously subscribed rate or version. The current catalogue has separate pricing.',
   taxIncluded:'Tax included', taxExcluded:'Excluding tax · per user licence', version:'Version', cycle:'Billing cycle', annual:'Annual', monthly:'Monthly', manual:'Manual',
@@ -60,6 +63,8 @@ export function CurrentSubscription({rows,licenses,guarantees,canonicalEntitleme
    const coverage=adminSubscriptionEntitlementCoverage(row.entitlements,adminSubscriptionEntitlementSource(row.plan_version_id,canonicalPlanVersionId,canonicalEntitlements));
    const license=currentSubscriptionLicense(row,licenses);
    const manualWindow=currentSubscriptionManualWindow(row,locale,copy.missing);
+   const customPlan=customManualLicencePlanKind(row.plan_code);
+   const planName=customPlan ? copy.customPlan[customPlan] : String(row.plan_name??copy.missing);
    const guarantee=currentSubscriptionGuarantee(row,guarantees);
    const seats=[
     {key:'purchased',label:copy.purchased,value:row.plan_code==='solo'?1:license?.licensed_seats},
@@ -73,7 +78,7 @@ export function CurrentSubscription({rows,licenses,guarantees,canonicalEntitleme
 
    return <article key={row.id} className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
     <div>
-     <h3 className="break-words font-semibold">{String(row.plan_name??copy.missing)} · {String(row.organization??copy.missing)}</h3>
+     <h3 className="break-words font-semibold">{planName} · {String(row.organization??copy.missing)}</h3>
      <p className="text-xl font-bold">{manualWindow?copy.manualTitle:currentSubscriptionPrice(amount,row.currency,cycle,locale)??copy.contract}</p>
      {manualWindow?null:version!==null&&version<=2?<p className="text-xs font-semibold text-amber-800 dark:text-amber-200">{copy.historical}</p>
       :<p className="text-xs">{row.plan_code==='solo'?copy.taxIncluded:copy.taxExcluded}</p>}

@@ -10,13 +10,13 @@ const copy={
   title:"Rechercher dans toutes les entreprises autorisées",field:"Rechercher par",query:"Terme recherché",
   create:"Créer une entreprise de recette",name:"Nom",slug:"Identifiant d’URL",reference:"Référence exacte",find:"Rechercher",clear:"Effacer la recherche",
   invalid:"Vérifiez le critère de recherche. Pour une référence, saisissez son UUID complet.",
-  results:(count:number)=>`${count.toLocaleString("fr-FR")} résultats dans le registre`,
+  results:(count:number)=>`${count.toLocaleString("fr-FR")} ${count===1?"résultat":"résultats"} dans le registre`,
  },
  EN:{
   title:"Search across all authorized organizations",field:"Search by",query:"Search term",
   create:"Create test organization",name:"Name",slug:"URL identifier",reference:"Exact reference",find:"Search",clear:"Clear search",
   invalid:"Check the search criterion. For a reference, enter its complete UUID.",
-  results:(count:number)=>`${count.toLocaleString("en")} results in the register`,
+  results:(count:number)=>`${count.toLocaleString("en")} ${count===1?"result":"results"} in the register`,
  },
 } as const;
 

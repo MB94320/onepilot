@@ -48,6 +48,13 @@ export function activeAdminMembership(m: AdminMembership | null, now = Date.now(
     && (!m.starts_at || Date.parse(m.starts_at) <= now) && (!m.ends_at || Date.parse(m.ends_at) > now));
 }
 
+/** Display state only; an expired or revoked membership cannot be used for authorization. */
+export function adminMembershipDisplayStatus(membership: AdminMembership, now = Date.now()): string {
+  if (membership.revoked_at || membership.status === "revoked") return "revoked";
+  if (membership.ends_at && Date.parse(membership.ends_at) <= now) return "expired";
+  return membership.status;
+}
+
 export function adminCanOfferMembershipRevocation(context:AdminContext, membership?:AdminMembership, now=Date.now()) {
  return context.scope==="tenant" && context.membershipLifecycleActions?.includes("revoke_membership")===true &&
    membership?.organization_id===context.activeTenantId &&

@@ -4,6 +4,7 @@ export const ADMIN_ACCESS_DELEGATION_ACTIONS = [
 export type AdminAccessDelegationAction = (typeof ADMIN_ACCESS_DELEGATION_ACTIONS)[number];
 export type AdminAccessDelegationOption = {module_key:string;permission_key:string;scope_key:string};
 export type AdminProjectDelegationOffer = AdminAccessDelegationOption & {max_ends_at:string|null};
+export type AdminProjectDelegationScope = "project" | "projects.planning";
 export type AdminAccessDelegationRule = AdminAccessDelegationOption & {
  id:string; organization_id:string; user_id:string; scope_id:string;
  starts_at:string; ends_at:string|null; revoked_at:string|null;
@@ -17,6 +18,10 @@ const key=(value:unknown):value is string=>typeof value==="string"&&KEY_PATTERN.
 export const adminAccessDelegationTimestamp=(value:unknown):value is string=>typeof value==="string"&&TIMESTAMP_PATTERN.test(value)&&Number.isFinite(Date.parse(value));
 export const sameDelegationOption=(a:AdminAccessDelegationOption,b:AdminAccessDelegationOption)=>
  a.module_key===b.module_key&&a.permission_key===b.permission_key&&a.scope_key===b.scope_key;
+
+export function isAdminProjectDelegationScope(value:unknown):value is AdminProjectDelegationScope{
+ return value==="project"||value==="projects.planning";
+}
 
 export function isAdminProjectDelegationOption(value:AdminAccessDelegationOption){
  if(value.scope_key==="projects.planning")return value.module_key==="projects"&&value.permission_key==="READ";
@@ -52,9 +57,9 @@ export function adminAccessDelegationOptions(value:unknown,tenant:string):AdminA
  }
  return options;
 }
-export function adminProjectDelegationOffers(value:unknown,tenant:string,recipient:string,project:string):AdminProjectDelegationOffer[]|null {
+export function adminProjectDelegationOffers(value:unknown,tenant:string,recipient:string,project:string,scope:AdminProjectDelegationScope="project"):AdminProjectDelegationOffer[]|null {
  const row=object(value);
- if(!row||row.user_id!==recipient||row.scope_key!=="project"||row.scope_id!==project
+ if(!row||row.user_id!==recipient||row.scope_key!==scope||row.scope_id!==project
    ||!adminAccessDelegationTimestamp(row.checked_at))return null;
  const options=adminAccessDelegationOptions(value,tenant);
  if(!options)return null;
@@ -62,7 +67,7 @@ export function adminProjectDelegationOffers(value:unknown,tenant:string,recipie
  const rawOptions=row.options as Record<string,unknown>[];
  for(const [index,parsed] of options.entries()){
   const end=rawOptions[index].max_ends_at;
-  if(parsed.scope_key!=="project"||!isAdminProjectDelegationOption(parsed)
+  if(parsed.scope_key!==scope||!isAdminProjectDelegationOption(parsed)
     ||(end!==null&&(!adminAccessDelegationTimestamp(end)||Date.parse(end)<=Date.parse(row.checked_at))))return null;
   offers.push({...parsed,max_ends_at:end});
  }

@@ -4,6 +4,10 @@ import test from "node:test";
 import {
   assignableManualLicencePlans,
   assignableManualLicenceVersion,
+  customManualLicenceOptions,
+  customManualLicencePlanKind,
+  customManualLicenceReceipt,
+  validCustomManualLicence,
   manualDemoLicenceEnvironment,
   manualLicenceTargets,
   manualLicenceOrganizations,
@@ -140,8 +144,7 @@ test("plan coverage reports only enabled canonical modules and warns about remov
   assert.equal(manualLicenceModulePreview({ ...preview, error: { code: "42501" } }, "target", "current"), null);
   assert.equal(manualLicenceModulePreview({ ...preview, data: [...data.slice(1), data[1]] }, "target", "current"), null);
   assert.equal(manualLicenceModulePreview({ ...preview, data: [...data.slice(1), { ...data[0], plan_version_id: "foreign" }] }, "target", "current"), null);
-  assert.deepEqual(manualLicenceModulePreview({ data: [], error: null, count: 0 }, "target", null),
-    { target: [], current: null, added: [], removed: [] });
+  assert.equal(manualLicenceModulePreview({ data: [], error: null, count: 0 }, "target", null), null);
 });
 
 test("licence history keeps only complete manual pages for the exact authorized tenant", () => {
@@ -180,4 +183,26 @@ test("licence failures explain seat limits and omit unrecognized database messag
   assert.match(manualLicenceFailure(new Error("SEAT_LIMIT_EXCEEDED"), "en"), /occupied and reserved seats/);
   assert.match(manualLicenceFailure("PROVIDER_SUBSCRIPTION_PROTECTED", "fr"), /fournisseur/);
   assert.equal(manualLicenceFailure("unknown database detail", "en"), "The licence could not be saved.");
+});
+
+test("custom licence options, request and receipt agree on the exact tenant, modules, kind and seats", () => {
+  const options = { organization_id: "tenant-a", current_subscription_id: "contract-a", modules: ["projects", "quality"] };
+  assert.deepEqual(customManualLicenceOptions({ data: options, error: null }, "tenant-a"), { modules: options.modules, currentSubscriptionId: "contract-a" });
+  assert.equal(customManualLicenceOptions({ data: options, error: null }, "tenant-b"), null);
+  assert.equal(customManualLicenceOptions({ data: { ...options, modules: ["projects", "projects"] }, error: null }, "tenant-a"), null);
+  assert.equal(customManualLicenceOptions({ data: null, error: { code: "PGRST202" } }, "tenant-a"), null);
+  assert.equal(validCustomManualLicence("partner", ["quality"], "2", options.modules), true);
+  assert.equal(validCustomManualLicence("offered", ["finance"], "2", options.modules), false);
+  assert.equal(validCustomManualLicence("pilot", ["quality"], "2.5", options.modules), false);
+  assert.equal(validCustomManualLicence("pilot", ["quality", "quality"], "2", options.modules), false);
+  assert.equal(validCustomManualLicence("unknown", ["quality"], "2", options.modules), false);
+  assert.equal(customManualLicencePlanKind("qa-manual-partner-" + "a".repeat(32)), "partner");
+  assert.equal(customManualLicencePlanKind("pro"), null);
+  const draft = { kind: "partner", modules: ["quality", "projects"], seats: "2", endsAt: "2026-12-10" };
+  const receipt = { kind: "partner", modules: ["projects", "quality"], seats_limit: 2, plan_version_id: "v3", ends_at: "2026-12-10T00:00:00Z" };
+  assert.equal(customManualLicenceReceipt(receipt, draft), true);
+  assert.equal(customManualLicenceReceipt({ ...receipt, modules: ["projects", "finance"] }, draft), false);
+  assert.equal(customManualLicenceReceipt({ ...receipt, seats_limit: 3 }, draft), false);
+  assert.equal(customManualLicenceReceipt({ ...receipt, kind: "pilot" }, draft), false);
+  assert.equal(customManualLicenceReceipt({ ...receipt, ends_at: "2026-12-11T00:00:00Z" }, draft), false);
 });

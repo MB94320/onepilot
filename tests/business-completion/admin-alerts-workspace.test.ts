@@ -53,6 +53,9 @@ function mount(language:'FR'|'EN', scope:adminContext.AdminScope, initial:string
       P6Drawer:(props:Parameters<typeof container>[0]&{onClose:()=>void})=>{close=props.onClose;return container(props);},
       P6PropertyGrid:({items}:{items:{label:string;value:ReactNode}[]})=>React.createElement('dl',null,
         items.map(({label,value})=>React.createElement('div',{key:label},React.createElement('dt',null,label),React.createElement('dd',null,value)))),
+      P6PageShell:({composition,children}:React.PropsWithChildren<{composition:{header:ReactNode;kpis:ReactNode;selector:ReactNode}}>)=>
+        React.createElement('main',null,composition.header,composition.kpis,composition.selector,children),
+      P6SemanticBadge:({label}:{label:string})=>React.createElement('span',null,label),
       P6PageHeader:({title,helpAction}:{title:string;helpAction:ReactNode})=>React.createElement('header',null,title,helpAction),
     },
     '@/components/ui/PageHelp':{default:({content}:{content:{objective:string}})=>React.createElement('aside',null,content.objective)},
@@ -70,6 +73,11 @@ function mount(language:'FR'|'EN', scope:adminContext.AdminScope, initial:string
     '@/lib/admin/adminSessionsWorkspace':{adminSessionsCopy:{FR:{},EN:{}}},
     '@/lib/admin/subscriptionComparison':{adminSubscriptionComparisonCopy:{},adminSubscriptionComparison:localized},
     '@/lib/p6-ui/formatters':formatters,
+    './AdminPlatformNavigation':{
+      AdminPlatformSectionSelector:({scope,hrefForSection}:{scope:string;hrefForSection:(key:string)=>string})=>
+        React.createElement("nav",{"data-workflow-scope":scope,"data-audit-route":hrefForSection("audit")}),
+      adminPlatformHelp:(_section:string,title:string,_language:string,help:{why:string})=>({title,content:{objective:help.why}}),
+    },
     './adminAlertsWorkspace':alerts,
     './adminSecurityWorkspace':security,
     './adminIdentityWorkspace':{adminIdentityCopy:localized},
@@ -109,6 +117,7 @@ test('the mounted registry opens and closes the exact alert across reload with t
   const reload=mount('EN','tenant',view.query(),[account,suspended]);
   const html=reload.render();
   assert.match(html,/Alert details/);
+  assert.match(html,/<nav data-workflow-scope="tenant" data-audit-route="\/organization\/admin\/audit"/);
   assert.match(html,/Authorized account/);
   assert.match(html,/Find accounts that need a security review/);
   assert.match(html,/2 alerts on page 2 · 150 accounts in the source/);
@@ -226,6 +235,6 @@ test('both live routes retain their independent authorization and source page',(
   assert.match(read('src/app/[orgId]/(protected)/admin/[section]/page.tsx'),/<AdminRoute scope="tenant" reference=\{orgId\} section=\{section\} page=/);
   const route=read('src/components/admin/AdminRoute.tsx');
   assert.match(route,/authorizedSection=requireAdminSection\(context,section\)/);
-  assert.match(route,/readAdminSection\(context,authorizedSection,Number\.isSafeInteger\(page\) && page>=0 \? page : 0\)/);
+  assert.match(route,/readAdminSection\(context,authorizedSection,Number\.isSafeInteger\(page\) && page>=0 \? page : 0,organizationLookup\)/);
   assert.match(route,/<AdminWorkspace[^>]+context=\{context\} section=\{authorizedSection\} model=\{model\}/);
 });

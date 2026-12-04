@@ -1,4 +1,5 @@
 import {AdminMembershipHistory} from "./AdminMembershipHistory";
+import {AdminMembershipArchive} from "./AdminMembershipArchive";
 import {AdminProjectRoles} from './AdminProjectRoles';
 import {AdminMembershipRevocationAction} from './AdminProductActions';
 import {useRef,useState} from 'react';
@@ -8,14 +9,14 @@ import {P6Button,P6CoverageNotice,P6EmptyState,P6SemanticBadge} from '@/componen
 import {goldenInputClassName} from '@/components/golden/GoldenPage';
 import {useSearchParams} from 'next/navigation';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
-import type {AdminContext} from '@/lib/admin/adminContext';
+import {activeAdminMembership,adminMembershipDisplayStatus,type AdminContext,type AdminMembership} from '@/lib/admin/adminContext';
 import {adminUserScopedRows,adminUsersCopy,adminUserValue} from '@/lib/admin/adminUsersCopy';
 import {adminUserAccessModules,adminUserGrantWindowState} from '@/lib/admin/adminUserAccessScope';
 import {adminUserDetailFilters,adminUserDetailFilterSelection,adminUserGrantStates} from '@/lib/admin/adminUsersWorkspace';
 import type {AdminProductOptions,AdminRow} from '@/lib/server/admin/readModelCore';
 import {formatP6DateTime} from '@/lib/p6-ui/formatters';
 
-type Membership=AdminProductOptions['accounts'][number]['memberships'][number];
+type Membership=AdminProductOptions['accounts'][number]['memberships'][number]&AdminMembership;
 
 export function AdminUserDetails({row,context,options,language}:{row:AdminRow;context:AdminContext;options:AdminProductOptions|null;language:keyof typeof adminUsersCopy}){
  const copy=adminUsersCopy[language];
@@ -107,18 +108,24 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
      <p className="text-sm font-semibold">{membership.organization||copy.unknown}</p>
      <dl className="mt-2 grid gap-2 text-xs sm:grid-cols-3">
       <div><dt>{copy.role}</dt><dd>{adminUserValue('role',membership.role,language)}</dd></div>
-      <div><dt>{copy.status}</dt><dd>{adminUserValue('status',membership.status,language)}</dd></div>
+      <div><dt>{copy.status}</dt><dd>{adminUserValue('status',context.scope==='tenant'&&row.membership_status==='revoked'?'revoked':adminMembershipDisplayStatus(membership),language)}</dd></div>
       <div><dt>{copy.modules}</dt><dd><P6Domains domains={membership.module_keys??[]}/></dd></div>
+      {membership.starts_at&&<div><dt>{copy.membershipStart}</dt><dd>{date(membership.starts_at)}</dd></div>}
+      {membership.ends_at&&<div><dt>{copy.membershipEnd}</dt><dd>{date(membership.ends_at)}</dd></div>}
+      {membership.revoked_at&&<div><dt>{copy.membershipRevokedAt}</dt><dd>{date(membership.revoked_at)}</dd></div>}
      </dl>
      {context.scope==='tenant'&&context.authoritySource!=='platform_superadmin'&&context.tenantReference&&membership.organization_id===context.activeTenantId&&
       <>
        <AdminMembershipRevocationAction key={pageKey+"-revoke"} context={context} row={row} membership={membership} language={language}/>
+       {membership.status==="revoked"&&row.id!==context.actorId&&
+        ["manager","member","user"].includes(membership.role)&&<AdminMembershipArchive key={pageKey+"-archive"}
+        tenantId={membership.organization_id} tenantReference={context.tenantReference} userId={row.id} language={language}/>}
        <AdminMembershipHistory key={pageKey} tenantId={membership.organization_id} tenantReference={context.tenantReference} userId={row.id} language={language}/>
       </>}
     </li>)}
    </ul>}
   </section>
-  {tenantMembership&&["member","user","external"].includes(tenantMembership.role)&&tenantMembership.status==="active"&&
+  {tenantMembership&&["member","user","external"].includes(tenantMembership.role)&&row.membership_status!=='revoked'&&activeAdminMembership(tenantMembership)&&
    <AdminProjectRoles key={pageKey} tenantId={tenantMembership.organization_id} userId={row.id} primaryRole={tenantMembership.role} language={language} projects={options?.projects??[]}/>}
   {tenantMembership&&accessSources&&<section aria-label={copy.accessSources} className="space-y-2">
    <h3 className="text-sm font-semibold">{copy.accessSources}</h3>

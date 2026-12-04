@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
 import type { PageHelpContent } from "@/components/ui/PageHelp";
-import { adminSections, type AdminSection } from "@/lib/admin/adminContext";
+import { adminSections, type AdminScope, type AdminSection } from "@/lib/admin/adminContext";
 import { adminSectionLabelsEn } from "@/lib/admin/adminInvitationWorkspaceCopy";
 
 type Language = "FR" | "EN";
@@ -80,11 +80,11 @@ export function adminPlatformOverviewLabel(language: Language) {
   return copy[language].overview;
 }
 
-export function adminPlatformSectionItems(language: Language) {
-  return adminSections("platform").map(({ key, label, group }) => ({
+export function adminPlatformSectionItems(language: Language, scope: AdminScope = "platform") {
+  return adminSections(scope).map(({ key, label, group }) => ({
     key,
-    label: key === "overview" ? adminPlatformOverviewLabel(language) : language === "EN" ? adminSectionLabelsEn[key]
-      : key === "analytics" ? "Analyses administratives" : label,
+    label: scope === "platform" && key === "overview" ? adminPlatformOverviewLabel(language)
+      : language === "EN" ? adminSectionLabelsEn[key] : scope === "platform" && key === "analytics" ? "Analyses administratives" : label,
     group: language === "EN" ? groupLabelsEn[group] : group,
   }));
 }
@@ -106,15 +106,16 @@ export function adminPlatformHelp(section: AdminSection, title: string, language
   return { title: section === "help" ? labels.helpPage : labels.helpTitle(title), content };
 }
 
-export function AdminPlatformSectionSelector({ section, language, hrefForSection }: Readonly<{
+export function AdminPlatformSectionSelector({ section, language, scope = "platform", hrefForSection }: Readonly<{
   section: AdminSection;
   language: Language;
+  scope?: AdminScope;
   hrefForSection: (key: AdminSection) => string;
 }>) {
   const router = useRouter();
   const label = copy[language].selector;
-  return <nav aria-label={label} data-platform-admin-workflow>
-    <P6WorkflowSelector items={adminPlatformSectionItems(language)} value={section} label={label} presentation="select"
+  return <nav aria-label={label} data-admin-section-selector={scope} data-platform-admin-workflow={scope === "platform" ? "" : undefined}>
+    <P6WorkflowSelector items={adminPlatformSectionItems(language, scope)} value={section} label={label} presentation="select"
       onChange={key => router.push(hrefForSection(key))}/>
   </nav>;
 }

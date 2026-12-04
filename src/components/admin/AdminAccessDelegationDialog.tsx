@@ -10,7 +10,7 @@ import {validAuditReason} from "@/lib/p6-ui/reason";
 import {formatP6DateTime} from "@/lib/p6-ui/formatters";
 import {delegatedWbsPath} from "@/lib/projects/planningWorkspaceNavigation";
 import {
- adminAccessDelegationRule,adminProjectDelegationOffers,isAdminProjectDelegationOption,sameDelegationOption,validAdminAccessDelegationPayload,
+ adminAccessDelegationRule,adminProjectDelegationOffers,isAdminProjectDelegationOption,isAdminProjectDelegationScope,sameDelegationOption,validAdminAccessDelegationPayload,
  type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminAccessDelegationRule,type AdminProjectDelegationOffer,
 } from "@/lib/admin/adminAccessDelegation";
 
@@ -98,19 +98,21 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  const moduleKeys=[...new Set(selectableOptions.map(option=>option.module_key))];
  const moduleOptions=selectableOptions.filter(option=>option.module_key===moduleKey);
  const selected=moduleOptions.find(option=>optionKey(option)===optionSelection);
- const projectKey=operation==="create"&&selected?.scope_key==="project"&&projectId
-  ?JSON.stringify([tenantId,recipientId,projectId]):null;
+ const projectScope=isAdminProjectDelegationScope(selected?.scope_key)?selected.scope_key:null;
+ const projectKey=operation==="create"&&projectScope&&projectId
+  ?JSON.stringify([tenantId,recipientId,projectId,projectScope]):null;
  const checkedProject=projectOffers?.key===projectKey?projectOffers:null;
  const permittedOffer=selected&&checkedProject?.offers?.find(option=>sameDelegationOption(option,selected));
  useEffect(()=>{
-  if(!projectKey)return;
+  if(!projectKey||!projectScope)return;
+  const scope=projectScope;
   const controller=new AbortController();
-  const query=new URLSearchParams({recipient:recipientId,project:projectId});
+  const query=new URLSearchParams({recipient:recipientId,project:projectId,scope});
   const url="/api/organizations/"+encodeURIComponent(tenantReference)+"/admin/delegations?"+query;
   async function loadProject(){
    try{
     const response=await fetch(url,{signal:controller.signal,cache:"no-store"});
-    const offers=response.ok?adminProjectDelegationOffers(await response.json(),tenantId,recipientId,projectId)
+    const offers=response.ok?adminProjectDelegationOffers(await response.json(),tenantId,recipientId,projectId,scope)
      :response.status===403?[]:null;
     if(!controller.signal.aborted&&projectKey)setProjectOffers({key:projectKey,offers});
    }catch{
@@ -119,14 +121,14 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
   }
   void loadProject();
   return ()=>controller.abort();
- },[projectKey,projectId,recipientId,tenantId,tenantReference]);
+ },[projectKey,projectId,projectScope,recipientId,tenantId,tenantReference]);
  const extendable=rows?.filter(rule=>isAdminProjectDelegationOption(rule)&&rule.ends_at!==null&&Date.parse(rule.ends_at)>openedAt&&options.some(option=>sameDelegationOption(option,rule)))??[];
  const availableRules=operation==="extend"?extendable:rows??[];
  const selectedRule=availableRules.find(rule=>rule.id===grantId);
  const start=instant(startsAt);
  const end=instant(endsAt);
  const maxEnd=permittedOffer?.max_ends_at??null;
- const projectAllowsCreation=!projectKey||Boolean(permittedOffer&&(maxEnd===null||(end&&Date.parse(end)<=Date.parse(maxEnd))));
+ const projectAllowsCreation=Boolean(projectKey&&permittedOffer&&(maxEnd===null||(end&&Date.parse(end)<=Date.parse(maxEnd))));
  const action:AdminAccessDelegationAction=operation==="extend"?"extend_access_delegation"
   :operation==="revoke"?"revoke_access_delegation":"create_access_delegation";
  const patch:Record<string,unknown>=operation==="create"

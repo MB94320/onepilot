@@ -38,6 +38,14 @@ async function verifyCommand(db:Awaited<ReturnType<typeof createClient>>,command
   return !read.error && read.data?.status==="revoked" && read.data.revoked_at===result.revoked_at &&
    read.data.suspended_at===null;
  }
+ if(command.action==="archive_membership"){
+  const {readMembershipArchive}=await import("@/lib/admin/adminMembershipArchive");
+  const receipt=readMembershipArchive(result,command.tenantId,command.targetId);
+  if(!receipt?.archivedAt)return false;
+  const read=await db.rpc("p6_admin_membership_archive_status" as never,{p_tenant:command.tenantId,p_target:command.targetId} as never);
+  const current=readMembershipArchive(read.data,command.tenantId,command.targetId);
+  return !read.error&&current?.archivedAt===receipt.archivedAt&&current.revokedAt===receipt.revokedAt;
+ }
  if(command.action==="set_membership_expiry"){
   const requested=typeof command.payload.ends_at==="string"?Date.parse(command.payload.ends_at):NaN;
   if(result.organization_id!==command.tenantId||result.user_id!==command.targetId||typeof result.ends_at!=="string"||
@@ -150,7 +158,7 @@ export async function handleAdminCommand(request:Request,scope:AdminScope,refere
       return failure("MUTATION_VERIFICATION_PENDING",409);
     return NextResponse.json({ok:true,verified:true,action:command.action,tenantId:command.tenantId,targetId:command.targetId,result:receipt},{headers});
    }
-   if (context.membershipLifecycleActions && !context.membershipLifecycleActions.some(action=>action===command.action))
+   if (command.action!=="archive_membership" && context.membershipLifecycleActions && !context.membershipLifecycleActions.some(action=>action===command.action))
     return failure("ADMIN_CUTOVER_REQUIRED",503);
    const db=await createClient();
    if(command.action==="change_plan"){
@@ -161,7 +169,7 @@ export async function handleAdminCommand(request:Request,scope:AdminScope,refere
    }
    // JWT-bound database RPC: final AAL/session/role/tenant guard + mutation/audit atomicity.
    const result=await db.rpc("p6_admin_command" as never,{p_scope:scope,p_tenant:command.tenantId,p_action:command.action,p_target:command.targetId,p_reason:command.reason,p_payload:command.payload} as never);
-   if(result.error){if(result.error.code==="PGRST202")return failure("ADMIN_CUTOVER_REQUIRED",503);const code=Object.keys(errors).find(key=>result.error.message.includes(key)) ?? "FORBIDDEN";return failure(code,code === "VALIDATION_ERROR" ? 400 : 403);}
+   if(result.error){if(result.error.code==="PGRST202")return failure("ADMIN_CUTOVER_REQUIRED",503);const code=Object.keys(errors).find(key=>result.error.message.includes(key)) ?? "FORBIDDEN";return failure(code,code === "VALIDATION_ERROR" ? 400 : command.action==="archive_membership"&&code==="CONFLICT"?409:403);}
    const payload=result.data as unknown as RpcPayload;
    if(!payload?.result || !await verifyCommand(db,command,payload,scope))return failure("MUTATION_VERIFICATION_PENDING",409);
    return NextResponse.json({ok:true,verified:true,action:command.action,tenantId:command.tenantId,targetId:command.targetId,result:payload.result},{headers});

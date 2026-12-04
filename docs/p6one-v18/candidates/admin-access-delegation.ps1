@@ -1,4 +1,4 @@
-param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$PlatformAuditCoverage)
+param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -6,8 +6,10 @@ $stage=Join-Path ([IO.Path]::GetTempPath()) ('p6-admin-delegation-'+[guid]::NewG
 $container='p6one-admin-delegation-'+[guid]::NewGuid().ToString('N')
 $utf=[System.Text.UTF8Encoding]::new($false)
 $started=$false
+$ProjectApproval=$ProjectApproval -or $PlanningObjectOffers
 $ExternalPlanning=$ExternalPlanning -or $ProjectApproval -or $ScopedNavigation
 $PlanningReadContext=$PlanningReadContext -or $ExternalPlanning
+$LicenceSyntheticCompany=$LicenceSyntheticCompany -or $LicenceCustomOffers
 $LicenceLifecycle=$LicenceLifecycle -or $PlatformAuditCoverage -or $LicenceSyntheticCompany
 $LicenceCapacity=$LicenceCapacity -or $LicenceLifecycle
 $LicenceWindow=$LicenceWindow -or $LicenceCapacity -or $Multirole
@@ -59,6 +61,10 @@ try {
       'admin-licence-synthetic-company-scope.sql','admin-licence-synthetic-company-scope-rollback.sql',
       'admin-licence-synthetic-company-scope.test.pg.sql')
   }
+  if($LicenceCustomOffers){
+    $sqlFiles+=@('admin-licence-custom-offers.sql','admin-licence-custom-offers-rollback.sql',
+      'admin-licence-custom-offers.test.pg.sql')
+  }
   if($PlanningSubmodule){
     $sqlFiles+=@('admin-planning-project-delegation.sql','admin-planning-project-delegation-rollback.sql',
       'admin-planning-project-delegation.test.pg.sql')
@@ -99,6 +105,10 @@ try {
   if($ScopedNavigation){
     $sqlFiles+=@('admin-scoped-navigation.sql','admin-scoped-navigation-rollback.sql','admin-scoped-navigation.test.pg.sql')
   }
+  if($PlanningObjectOffers){
+    $sqlFiles+=@('admin-access-delegation-planning-object-offers.sql','admin-access-delegation-planning-object-offers-rollback.sql',
+      'admin-access-delegation-planning-object-offers.test.pg.sql')
+  }
   foreach($file in $sqlFiles){
     if($file -eq 'project-wbs-before-delete.fixture.sql'){continue}
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
@@ -124,6 +134,13 @@ try {
     $anchor='\ir admin-planning-external-read-rollback.sql'
     if(!$source.Contains($anchor)){throw 'Missing WBS source approval hook'}
     [IO.File]::WriteAllText($path,$source.Replace($anchor,('\ir admin-access-delegation-project-approve.test.pg.sql'+[char]10+$anchor)),$utf)
+  }
+  if($PlanningObjectOffers){
+    $path=Join-Path $stage 'admin-access-delegation-project-approve.test.pg.sql'
+    $source=[IO.File]::ReadAllText($path)
+    $anchor='\ir admin-access-delegation-project-approve-rollback.sql'
+    if(!$source.Contains($anchor)){throw 'Missing verified project delegation rollback anchor'}
+    [IO.File]::WriteAllText($path,$source.Replace($anchor,('\ir admin-access-delegation-planning-object-offers.test.pg.sql'+[char]10+$anchor)),$utf)
   }
   if($LicenceWindow){
     $roleFixture=Join-Path $stage 'admin-additional-project-role-assignments.test.pg.sql'
@@ -186,6 +203,14 @@ SET fixture.session = '30000000-0000-4000-8000-000000000057';
     if(!$lifecycleSql.Contains($lifecycleAnchor)){throw 'Missing the active lifecycle for synthetic company licence'}
     [IO.File]::WriteAllText($lifecycleFixture,$lifecycleSql.Replace($lifecycleAnchor,
       ('\ir admin-licence-synthetic-company-scope.test.pg.sql' + [char]10 + $lifecycleAnchor)),$utf)
+  }
+  if($LicenceCustomOffers){
+    $companyFixture=Join-Path $stage 'admin-licence-synthetic-company-scope.test.pg.sql'
+    $companySql=[IO.File]::ReadAllText($companyFixture)
+    $companyAnchor='\ir admin-licence-synthetic-company-scope-rollback.sql'
+    if(!$companySql.Contains($companyAnchor)){throw 'Missing the active synthetic company licence baseline'}
+    [IO.File]::WriteAllText($companyFixture,$companySql.Replace($companyAnchor,
+      ('\ir admin-licence-custom-offers.test.pg.sql' + [char]10 + $companyAnchor)),$utf)
   }
   if($PlatformAuditCoverage){
     $roleFixture=Join-Path $stage 'admin-additional-project-role-assignments.test.pg.sql'

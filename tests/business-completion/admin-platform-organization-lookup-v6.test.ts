@@ -176,11 +176,16 @@ test("the invalid reference form shows the submitted text and selected field wit
   "@/lib/admin/platformOrganizationLookup":{platformOrganizationLookupFields:["name","slug","reference"]},
  };
  const require=createRequire(import.meta.url);
- const page={} as {AdminPlatformOrganizationLookup:ComponentType<{lookup:typeof lookup;total:number;language:"EN"}>};
+ const page={} as {AdminPlatformOrganizationLookup:ComponentType<{lookup:typeof lookup;total:number;language:"FR"|"EN"}>};
  new Function("require","exports",compiled)((path:string)=>imports[path]??require(path),page);
  const rendered=renderToStaticMarkup(createElement(page.AdminPlatformOrganizationLookup,{lookup,total:0,language:"EN"}));
  assert.match(rendered,/<option value="reference" selected="">Exact reference/);
  assert.match(rendered,/<input[^>]*name="org_query"[^>]*value="A1111111-1111-"/);
  assert.match(rendered,/enter its complete UUID/);
  assert.doesNotMatch(rendered,/results in the register/);
+ const exactLookup=parsePlatformOrganizationLookup(record.id,"reference");
+ const french=renderToStaticMarkup(createElement(page.AdminPlatformOrganizationLookup,{lookup:exactLookup,total:1,language:"FR"}));
+ const english=renderToStaticMarkup(createElement(page.AdminPlatformOrganizationLookup,{lookup:exactLookup,total:1,language:"EN"}));
+ assert.match(french,/>1 résultat dans le registre</);
+ assert.match(english,/>1 result in the register</);
 });

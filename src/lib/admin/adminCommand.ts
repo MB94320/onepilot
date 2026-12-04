@@ -2,7 +2,7 @@ import {ADMIN_ACCESS_DELEGATION_ACTIONS,isAdminAccessDelegationAction,validAdmin
 import type { AdminContext } from "./adminContext";
 import { validAuditReason } from "../p6-ui/reason.ts";
 export const ADMIN_COMMANDS=[
- "suspend_membership","reactivate_membership","set_membership_role","set_membership_expiry","revoke_membership","change_plan",
+ "suspend_membership","reactivate_membership","set_membership_role","set_membership_expiry","revoke_membership","archive_membership","change_plan",
  "modify_profile","set_membership_modules","create_project_grant","revoke_project_grant",
  "create_invitation","cancel_invitation","attach_resource","detach_resource",
  "create_privacy_request","cancel_privacy_request","create_audit_delegation","revoke_audit_delegation",
@@ -23,7 +23,7 @@ export function parseAdminCommand(context:AdminContext,input:unknown) {
  const patch=payload as Record<string,unknown>;
  const action=body.action as AdminCommand;
  const keys:Record<AdminCommand,readonly string[]>={
-  suspend_membership:[],reactivate_membership:[],set_membership_role:["role"],set_membership_expiry:["ends_at"],revoke_membership:[],change_plan:["plan_version_id","billing_cycle"],
+  suspend_membership:[],reactivate_membership:[],set_membership_role:["role"],set_membership_expiry:["ends_at"],revoke_membership:[],archive_membership:[],change_plan:["plan_version_id","billing_cycle"],
   modify_profile:["full_name"],set_membership_modules:["module_keys"],create_project_grant:["project_id","effect"],revoke_project_grant:[],
   create_invitation:["email","first_name","last_name","role","module_keys"],cancel_invitation:[],
   attach_resource:["user_id","expected_email","confirmed"],detach_resource:["user_id","confirmed"],
@@ -36,6 +36,10 @@ export function parseAdminCommand(context:AdminContext,input:unknown) {
     !(patch.role==="external" && context.scope==="tenant" && context.canTransitionExternalMembership===true))throw new Error("ROLE_DENIED");
  if(action === "revoke_membership"){
   if(context.scope!=="tenant"||!context.membershipLifecycleActions?.includes(action))throw new Error("ROLE_DENIED");
+  return {action,targetId:body.targetId.toLowerCase(),tenantId,reason:body.reason.trim(),payload:patch};
+ }
+ if(action === "archive_membership"){
+  if(context.scope!=="tenant"||context.authoritySource==="platform_superadmin"||body.targetId.toLowerCase()===context.actorId)throw new Error("ROLE_DENIED");
   return {action,targetId:body.targetId.toLowerCase(),tenantId,reason:body.reason.trim(),payload:patch};
  }
  if(action === "set_membership_expiry"){

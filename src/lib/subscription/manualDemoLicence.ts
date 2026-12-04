@@ -27,6 +27,52 @@ export function validManualLicence(draft: LicenceDraft, now = Date.now()) {
     start <= now && end > now && reasonLength >= 12 && reasonLength <= 500;
 }
 
+export const customManualLicenceKinds = ["offered", "pilot", "partner"] as const;
+export type CustomManualLicenceKind = (typeof customManualLicenceKinds)[number];
+
+export function customManualLicencePlanKind(code: unknown) {
+  return typeof code === "string"
+    ? customManualLicenceKinds.find((kind) => new RegExp(`^qa-manual-${kind}-[a-f0-9]{32}$`).test(code)) ?? null
+    : null;
+}
+
+const isModuleKey = (key: unknown): key is string => typeof key === "string" && /^[a-z][a-z0-9_-]*$/.test(key);
+
+export function customManualLicenceOptions(
+  result: { data: unknown; error: unknown },
+  organizationId: string,
+) {
+  const data = result.data as { organization_id?: unknown; current_subscription_id?: unknown; modules?: unknown } | null;
+  if (result.error || data?.organization_id !== organizationId ||
+      (data.current_subscription_id !== null && typeof data.current_subscription_id !== "string") ||
+      !Array.isArray(data.modules) ||
+      !data.modules.length || !data.modules.every(isModuleKey) ||
+      new Set(data.modules).size !== data.modules.length) return null;
+  return { modules: data.modules, currentSubscriptionId: data.current_subscription_id };
+}
+
+export function validCustomManualLicence(
+  kind: string,
+  modules: readonly string[],
+  seats: string,
+  eligibleModules: readonly string[],
+) {
+  return customManualLicenceKinds.some((value) => value === kind) &&
+    modules.length > 0 && new Set(modules).size === modules.length &&
+    modules.every((module) => eligibleModules.includes(module)) &&
+    /^[1-9]\d*$/.test(seats) && Number(seats) <= 2_147_483_647;
+}
+
+export function customManualLicenceReceipt(value: unknown, draft: { kind: string; modules: readonly string[]; seats: string; endsAt: string }) {
+  const receipt = value as { kind?: unknown; modules?: unknown; seats_limit?: unknown; plan_version_id?: unknown; ends_at?: unknown } | null;
+  return Boolean(receipt?.kind === draft.kind && receipt.seats_limit === Number(draft.seats) &&
+    typeof receipt.plan_version_id === "string" && receipt.plan_version_id &&
+    typeof receipt.ends_at === "string" && Date.parse(receipt.ends_at) === Date.parse(draft.endsAt) &&
+    Array.isArray(receipt.modules) && receipt.modules.length === draft.modules.length &&
+    new Set(receipt.modules).size === draft.modules.length &&
+    receipt.modules.every((module: unknown) => isModuleKey(module) && draft.modules.includes(module)));
+}
+
 type ManualLicenceTargetResult = {
   state: "available" | "restricted" | "not_deployed" | "unavailable";
   ids: string[];
@@ -119,6 +165,8 @@ export function manualLicenceModulePreview(
     if (!plan || plan.has(key)) return null;
     plan.set(key, row.enabled);
   }
+  // A scoped read can return an empty array when RLS hides the plan rows.
+  if ([...modules.values()].some((rows) => rows.size === 0)) return null;
   const enabled = (id: string) => [...(modules.get(id)?.entries() ?? [])]
     .filter(([, allowed]) => allowed).map(([key]) => key).sort();
   const target = enabled(targetVersionId);
@@ -180,6 +228,18 @@ export function manualLicenceHistoryPage(
 }
 
 const manualLicenceMessages = {
+  CUSTOM_LICENCE_MODULES_INVALID: {
+    fr: "Les modules sélectionnés ne sont plus tous disponibles. Vérifiez le catalogue.",
+    en: "Some selected modules are no longer available. Check the catalogue.",
+  },
+  CUSTOM_LICENCE_INVALID: {
+    fr: "Vérifiez le type de licence et la capacité en sièges.",
+    en: "Check the licence type and seat limit.",
+  },
+  CUSTOM_LICENCE_PLAN_CONFLICT: {
+    fr: "Cette configuration existe sous une version incompatible. L’offre n’a pas été modifiée.",
+    en: "This configuration has an incompatible version. The offer was not changed.",
+  },
   SEAT_LIMIT_EXCEEDED: {
     fr: "Le plan ne couvre pas les sièges occupés et réservés. Choisissez une capacité suffisante.",
     en: "This plan cannot cover occupied and reserved seats. Select a plan with sufficient capacity.",

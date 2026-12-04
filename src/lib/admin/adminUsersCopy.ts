@@ -14,6 +14,7 @@ const fr={
  memberships:'Appartenances par organisation',noMemberships:'Aucune appartenance dans le périmètre chargé.',organization:'Organisation',
  projectRules:'Règles de lecture Projet',noRules:'Aucune règle Projet enregistrée dans le lot chargé.',noRuleSource:'Les règles Projet sont indisponibles.',projectUnknown:'Projet non renseigné',allow:'Autorisation',deny:'Refus',
  rulesCoverage:'Règles autorisées du lot chargé. La validité temporelle est calculée à l’instant de consultation ; le droit effectif reste réévalué par le serveur pour chaque action.',
+ membershipStart:'Début de l’adhésion (UTC)',membershipEnd:'Échéance de l’adhésion (UTC)',membershipRevokedAt:'Révocation de l’adhésion (UTC)',
  ruleValidity:'Validité',grantStates:{current:'Applicable maintenant',scheduled:'Planifiée',expired:'Expirée',revoked:'Révoquée',invalid:'Période invalide'},
  allGrantStates:'Toutes les validités',ruleStarts:'Début (UTC)',ruleEnds:'Fin (UTC)',ruleRevoked:'Révocation (UTC)',ruleNoEnd:'Aucune fin enregistrée',
  allOrganizations:'Toutes les organisations du lot',allEffects:'Tous les effets',ruleEffect:'Effet de la règle',
@@ -23,7 +24,7 @@ const fr={
  resetFilters:'Réinitialiser les filtres de la fiche',
  help:{why:'Consulter les identités, les adhésions et les sources d’habilitation du périmètre autorisé.',contains:'Identité, e-mail, rôles, état, modules, dernière activité et présence d’un facteur MFA vérifié.',audience:'Administrateurs autorisés dans le périmètre actif.',actions:'Recherchez et filtrez le lot chargé, puis ouvrez la fiche. Fermez la fiche pour revenir au même lot et à ses filtres. Les actions proposées sont soumises à une vérification serveur.',relations:'Dans la fiche tenant, les sources sont regroupées par module. Vérifiez le rôle principal, les règles explicites, la portée et les dates. La décision serveur tient aussi compte de la licence, de la session et des restrictions en vigueur.'},
  roles:{owner:'Propriétaire',tenant_owner:'Propriétaire',admin:'Administrateur',tenant_admin:'Administrateur',manager:'Responsable',member:'Membre',external:'Externe','Platform Superadmin':'Platform Superadmin','Sans appartenance':'Sans appartenance'},
- statuses:{active:'Actif',pending:'En attente',suspended:'Suspendu',revoked:'Révoqué',archived:'Archivé',invited:'Invité'},
+ statuses:{active:'Actif',pending:'En attente',suspended:'Suspendu',expired:'Expiré',revoked:'Révoqué',archived:'Archivé',invited:'Invité'},
 };
 const en:typeof fr={
  details:'User details',unavailable:'User unavailable',description:'This user is not in the currently loaded authorized results.',back:'Back to users',
@@ -39,6 +40,7 @@ const en:typeof fr={
  memberships:'Memberships by organization',noMemberships:'No memberships in the loaded scope.',organization:'Organization',
  projectRules:'Project read rules',noRules:'No Project rules in the loaded results.',noRuleSource:'Project rules are unavailable.',projectUnknown:'Project not provided',allow:'Allow',deny:'Deny',
  rulesCoverage:'Authorized rules from the loaded results. Temporal validity is calculated at consultation time; the server still re-evaluates effective permission for every action.',
+ membershipStart:'Membership starts (UTC)',membershipEnd:'Membership expires (UTC)',membershipRevokedAt:'Membership revoked (UTC)',
  ruleValidity:'Validity',grantStates:{current:'Applicable now',scheduled:'Scheduled',expired:'Expired',revoked:'Revoked',invalid:'Invalid window'},
  allGrantStates:'All validity states',ruleStarts:'Starts (UTC)',ruleEnds:'Ends (UTC)',ruleRevoked:'Revoked (UTC)',ruleNoEnd:'No end recorded',
  allOrganizations:'All organizations in the loaded results',allEffects:'All effects',ruleEffect:'Rule effect',
@@ -48,7 +50,7 @@ const en:typeof fr={
  resetFilters:'Reset record filters',
  help:{why:'Review identities, memberships and access sources in the authorized scope.',contains:'Identity, email, roles, status, modules, last activity and presence of a verified MFA factor.',audience:'Administrators authorized in the active scope.',actions:'Search and filter the loaded results, then open a user. Close the details to return to the same page and filters. The server checks any available action.',relations:'In the tenant record, sources are grouped by module. Check the primary role, explicit rules, scope and dates. The server decision also considers the licence, session and active restrictions.'},
  roles:{owner:'Owner',tenant_owner:'Owner',admin:'Administrator',tenant_admin:'Administrator',manager:'Manager',member:'Member',external:'External','Platform Superadmin':'Platform Superadmin','Sans appartenance':'No membership'},
- statuses:{active:'Active',pending:'Pending',suspended:'Suspended',revoked:'Revoked',archived:'Archived',invited:'Invited'},
+ statuses:{active:'Active',pending:'Pending',suspended:'Suspended',expired:'Expired',revoked:'Revoked',archived:'Archived',invited:'Invited'},
 };
 export const adminUsersCopy={FR:fr,EN:en};
 
