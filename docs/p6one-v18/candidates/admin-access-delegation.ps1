@@ -1,4 +1,4 @@
-param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage)
+param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -79,6 +79,7 @@ try {
       'admin-platform-audit-role-licence-coverage.test.pg.sql')
   }
   if($Multirole){$sqlFiles+=@('admin-adm20-multirole.test.pg.sql')}
+  if($InvitationPartialBoundary){$sqlFiles+=@('admin-tenant-invitation-partial-boundary.test.pg.sql')}
   if($ExternalPlanning){
     $sqlFiles+=@('admin-planning-external-read.sql','admin-planning-external-read-rollback.sql',
       'admin-planning-external-read.test.pg.sql')
@@ -236,6 +237,7 @@ SET fixture.session = '30000000-0000-4000-8000-000000000057';
   docker cp "$stage/." "$($container):/tmp/admin-access-delegation"
   if($LASTEXITCODE -ne 0){throw 'Fixture copy failed'}
   $scenario=if($PlanningDeleteBoundary){'project-wbs-delete-boundary.test.pg.sql'}
+    elseif($InvitationPartialBoundary){'admin-tenant-invitation-partial-boundary.test.pg.sql'}
     elseif($PlanningReadContext){'admin-planning-read-context.test.pg.sql'}
     elseif($PlanningSubmodule){'admin-planning-project-delegation.test.pg.sql'}
     elseif($AdditionalRoles -or $LicenceWindow){'admin-additional-project-role-assignments.test.pg.sql'}
