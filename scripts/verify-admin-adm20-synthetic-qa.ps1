@@ -12,6 +12,7 @@ param(
  [guid]$PersonalRegistryGrant,
  [ValidateSet('active','denied')][string]$PublishedOrder,
  [ValidateSet('baseline','active','revoked')][string]$ThirdParty,
+ [ValidateSet('active','revoked')][string]$NexaProjectObjects,
  [switch]$VerifyStaffing,
  [switch]$VerifyAdministrativeAudit,
  [switch]$VerifyNexaGovernancePreflight,
@@ -80,6 +81,13 @@ if($ThirdParty -and ($Scenario.Count -ne 1 -or $Scenario[0] -ne 'external' -or
  ($PSBoundParameters.Keys | Where-Object {$_ -notin @('Build','Scenario','ThirdParty')}) -or
  $env:P6ONE_QA_BROWSER_ORIGIN -cne 'https://demo.p6one.com' -or $Build -cnotmatch '^[a-f0-9]{40}$')){
  throw 'La recette Tiers requiert le seul lecteur synthétique ORION, une phase, le SHA complet et DEMO public.'
+}
+if($NexaProjectObjects){
+ if(($PSBoundParameters.Keys | Where-Object {$_ -notin @('Build','NexaProjectObjects')}) -or
+    $env:P6ONE_QA_BROWSER_ORIGIN -cne 'https://demo.p6one.com' -or $Build -cnotmatch '^[a-f0-9]{40}$'){
+  throw 'Utiliser le seul scénario Portefeuille et Lot NEXA sur DEMO public avec le SHA complet.'
+ }
+ $Scenario=@('lead')
 }
 $planningFlags=@()
 if($VerifyNexaGovernancePreflight){
@@ -150,6 +158,11 @@ foreach($name in $Scenario){
   if($VerifyInvitationReference){$flags+=@('--invitation-reference')}
   if($Expected){$flags+=@("--expect-$Expected")}
   $flags+=$planningFlags
+  if($NexaProjectObjects){
+   $payload | ConvertTo-Json -Compress | node (Join-Path $PSScriptRoot 'verify-admin-nexa-project-objects-qa-browser.mjs') $Build $NexaProjectObjects
+   if($LASTEXITCODE -ne 0){$failed+=@($name)}
+   continue
+  }
   if($ThirdParty){
    $payload | ConvertTo-Json -Compress | node (Join-Path $PSScriptRoot 'verify-admin-third-party-qa-browser.mjs') $Build $ThirdParty
   }elseif($PublishedOrder){
