@@ -301,6 +301,7 @@ async function observeStaffing(page,scenario){
   ? `/${slug}/projects/${project}/ressources?resource_summary=staffing&capacity_from=${from}&capacity_to=${to}`
   : `/${slug}/projects/staffing/${project}?from=${from}&to=${to}`;
  const captures=[];
+ const tablePath=pagePath.replace('?from=', '?view=table&from=');
  for(const reload of [false,true]){
   const capacity=page.waitForResponse(response=>response.request().method()==="GET"&&responseUrls.has(response.url()),{timeout:20000});
   const [,observed]=await Promise.all([
@@ -308,7 +309,7 @@ async function observeStaffing(page,scenario){
    capacity,
   ]);
   console.log("ADM_STAFFING_CAPACITY_HTTP",{scenario:scenarioKey,reload,status:observed.status()});
-  assert.equal(page.url(),origin+pagePath);
+  assert.equal(page.url(),origin+(scoped&&reload?tablePath:pagePath));
   const {status,cache,keys,periodStart,periodEnd,netHours,assignedHours,undercoverageHours,error,scope}=await page.evaluate(async path=>{
    const response=await fetch(path,{cache:"no-store",signal:AbortSignal.timeout(10000)});
    const body=await response.json();
@@ -346,7 +347,19 @@ async function observeStaffing(page,scenario){
     const body=await r.json();
     return Array.isArray(body.allowedModules)?body.allowedModules.includes("resources"):null;
    },slug),false,"The limited view cannot depend on the tenant HR module.");
-   captures.push({status,scope,assignedHours,undercoverageHours});
+   if(!reload){
+    await page.getByRole("button",{name:"Tableau",exact:true}).click();
+    await page.waitForURL(origin+tablePath,{timeout:10000});
+   }
+   const table=page.getByRole("table",{name:/^Staffing du projet$|^Project staffing$/});
+   await table.waitFor({timeout:15000});
+   const rows=table.getByRole("row");
+   assert.equal(await rows.count(),3);
+   for(const [measure,hours] of [["Charge affectée",8],["Besoin non couvert",8]]){
+    const row=rows.filter({has:page.getByRole("cell",{name:measure,exact:true})});
+    assert.equal(await row.getByRole("cell",{name:String(hours),exact:true}).count(),1);
+   }
+   captures.push({status,scope,assignedHours,undercoverageHours,representation:reload?"table-after-f5":"cards-to-table"});
   }else{
    assert.deepEqual([status,error,keys],[403,"RESOURCE_READ_DENIED",["error"]]);
    await page.getByText(/^(Accès restreint|Access restricted)$/).first().waitFor({timeout:15000});
