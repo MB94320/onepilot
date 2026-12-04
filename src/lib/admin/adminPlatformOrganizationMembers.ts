@@ -1,9 +1,18 @@
 import {invitationClaimRecord,normalizeInvitationClaimId} from "./adminInvitationClaim";
+import {exportDeniedMessage} from "../p6-ui/exportAuthorization";
 
 const states=["active","suspended","revoked","expired","pending"] as const;
 type MembershipState=(typeof states)[number];
 type PlatformOrganizationMember={user_id:string;role:string;state:MembershipState;ends_at:string|null;can_manage_administrator?:true};
 export type PlatformOrganizationMembersPage={organization_id:string;members:PlatformOrganizationMember[];next_after:string|null};
+export type PlatformOrganizationMembersQuery={after:string|null;member:null}|{after:null;member:string};
+
+export function platformOrganizationMembersPath(organization:string,selection:PlatformOrganizationMembersQuery){
+ const params=new URLSearchParams({organization,view:"members"});
+ if(selection.after)params.set("after",selection.after);
+ if(selection.member)params.set("member",selection.member);
+ return `/api/platform/admin/organization-administration?${params}`;
+}
 
 export function organizationMemberCursorBefore(userId:string):string|null{
  const id=normalizeInvitationClaimId(userId);
@@ -37,6 +46,26 @@ export function platformOrganizationMembersPage(value:unknown,organization:strin
  const next=row.next_after===null?null:normalizeInvitationClaimId(row.next_after);
  if(row.next_after!==null&&(!next||members.length!==50||next!==previous))return null;
  return {organization_id:organization,members,next_after:next};
+}
+
+export function platformOrganizationMembersRestitutionRows(page:PlatformOrganizationMembersPage){
+ return page.members.map(({user_id,role,state,ends_at})=>({user_id,role,state,ends_at}));
+}
+
+export async function authorizePlatformOrganizationMembersRestitution(
+ organization:string,selection:PlatformOrganizationMembersQuery,displayed:PlatformOrganizationMembersPage,
+ signal?:AbortSignal,request:typeof fetch=fetch,
+){
+ if(signal?.aborted||displayed.organization_id!==organization||displayed.members.length===0)throw Error(exportDeniedMessage);
+ const timeout=AbortSignal.timeout(12_000);
+ const result=await request(platformOrganizationMembersPath(organization,selection),{
+  cache:"no-store",credentials:"same-origin",signal:signal?AbortSignal.any([signal,timeout]):timeout,
+ }).catch(()=>null);
+ const fresh=result?.ok?platformOrganizationMembersPage(await result.json().catch(()=>null),organization,selection.after,selection.member):null;
+ const snapshot=(page:PlatformOrganizationMembersPage)=>JSON.stringify([
+  page.next_after,platformOrganizationMembersRestitutionRows(page),
+ ]);
+ if(signal?.aborted||!fresh||snapshot(displayed)!==snapshot(fresh))throw Error(exportDeniedMessage);
 }
 
 export function companyAdministratorActionInput(input:unknown){

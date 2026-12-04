@@ -1,9 +1,15 @@
 "use client";
 
-import {useState,type FormEvent} from "react";
+import {useRef,useState,type FormEvent} from "react";
 import {P6Button} from "@/components/p6/P6Primitives";
+import {P6ExportPolicyProvider} from "@/components/p6/P6ExportPolicy";
+import {P6FullscreenSurface} from "@/components/p6/P6FullscreenSurface";
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
-import {platformOrganizationMembersPage,type PlatformOrganizationMembersPage} from "@/lib/admin/adminPlatformOrganizationMembers";
+import ProjectVisualActions from "@/components/projects/ProjectVisualActions";
+import DataExportMenu,{type ExportColumn} from "@/components/ui/DataExportMenu";
+import {p6CopyDataText} from "@/lib/p6-ui/copyData";
+import {authorizePlatformOrganizationMembersRestitution,platformOrganizationMembersPage,platformOrganizationMembersPath,platformOrganizationMembersRestitutionRows,
+ type PlatformOrganizationMembersPage,type PlatformOrganizationMembersQuery} from "@/lib/admin/adminPlatformOrganizationMembers";
 import {normalizeInvitationClaimId} from "@/lib/admin/adminInvitationClaim";
 import {changeCompanyAdministrator} from "@/lib/server/admin/companyAdministratorActions";
 
@@ -11,6 +17,7 @@ const copy={
  FR:{open:"Consulter les adhésions de recette",title:"Adhésions administratives",reference:"Référence du compte",role:"Rôle principal",state:"État de l’adhésion",ends:"Échéance (UTC)",
   next:"Page suivante",first:"Première page",retry:"Réessayer",empty:"Aucune adhésion sur cette page.",
   search:"Rechercher un compte",exactReference:"UUID du compte",clear:"Revenir à la liste",
+  pageRestitution:"Copie et export limités à cette page.",exactRestitution:"Copie et export limités à ce résultat.",
   invalidReference:"Saisissez l’UUID complet du compte.",noMatch:"Ce compte n’a pas d’adhésion dans cette entreprise.",
   denied:"Cette consultation exige une session Super Admin AAL2 et une société de recette autorisée.",
   unavailable:"La consultation des adhésions est indisponible.",active:"Active",suspended:"Suspendue",revoked:"Révoquée",expired:"Expirée",pending:"En attente",none:"Aucune",
@@ -19,6 +26,7 @@ const copy={
  EN:{open:"View test memberships",title:"Administrative memberships",reference:"Account reference",role:"Primary role",state:"Membership status",ends:"Expiry (UTC)",
   next:"Next page",first:"First page",retry:"Retry",empty:"No memberships on this page.",
   search:"Find an account",exactReference:"Account UUID",clear:"Back to list",
+  pageRestitution:"Copy and export cover this page.",exactRestitution:"Copy and export cover this result.",
   invalidReference:"Enter the full account UUID.",noMatch:"This account has no membership in this organization.",
   denied:"This view requires an AAL2 Super Admin session and an authorized test company.",
   unavailable:"Memberships are unavailable right now.",active:"Active",suspended:"Suspended",revoked:"Revoked",expired:"Expired",pending:"Pending",none:"None",
@@ -28,14 +36,13 @@ const copy={
 
 const roles={owner:["Propriétaire","Owner"],admin:["Administrateur","Administrator"],member:["Membre","Member"],
  manager:["Responsable","Manager"],approver:["Approbateur","Approver"],external:["Externe","External"]} as const;
-type MemberQuery={after:string|null;member:null}|{after:null;member:string};
-const firstPage:MemberQuery={after:null,member:null};
+const firstPage:PlatformOrganizationMembersQuery={after:null,member:null};
 
 export function AdminPlatformOrganizationMembers({organization,language}:{organization:string;language:keyof typeof copy}){
  const labels=copy[language];
  const [page,setPage]=useState<PlatformOrganizationMembersPage|null>(null);
- const [query,setQuery]=useState<MemberQuery>(firstPage);
- const [failedQuery,setFailedQuery]=useState<MemberQuery>(firstPage);
+ const [query,setQuery]=useState<PlatformOrganizationMembersQuery>(firstPage);
+ const [failedQuery,setFailedQuery]=useState<PlatformOrganizationMembersQuery>(firstPage);
  const [reference,setReference]=useState("");
  const [invalidReference,setInvalidReference]=useState(false);
  const [issue,setIssue]=useState<"denied"|"unavailable"|null>(null);
@@ -43,17 +50,30 @@ export function AdminPlatformOrganizationMembers({organization,language}:{organi
  const [target,setTarget]=useState<{id:string;role:"member"|"admin"}|null>(null);
  const [commandBusy,setCommandBusy]=useState(false);
  const [commandStatus,setCommandStatus]=useState<"saved"|"conflict"|"commandError"|null>(null);
+ const surface=useRef<HTMLElement>(null);
  const hasActions=page?.members.some(member=>member.can_manage_administrator)??false;
  const dates=new Intl.DateTimeFormat(language==="EN"?"en-GB":"fr-FR",{dateStyle:"short",timeStyle:"short",timeZone:"UTC"});
+ const roleLabel=(role:string)=>Object.hasOwn(roles,role)?roles[role as keyof typeof roles][language==="EN"?1:0]:role;
+ const expiryLabel=(ends:string|null)=>ends?dates.format(new Date(ends)):labels.none;
+ const restitutionRows=page?platformOrganizationMembersRestitutionRows(page):[];
+ const columns:ExportColumn<(typeof restitutionRows)[number]>[]=[
+  {key:"user_id",label:labels.reference,value:member=>member.user_id},
+  {key:"role",label:labels.role,value:member=>roleLabel(member.role)},
+  {key:"state",label:labels.state,value:member=>labels[member.state]},
+  {key:"ends_at",label:labels.ends,value:member=>expiryLabel(member.ends_at)},
+ ];
+ const restitutionScope=platformOrganizationMembersPath(organization,query);
+ const allowRestitution=Boolean(page?.members.length&&!busy&&!issue&&!commandBusy);
+ const authorizeRestitution=(signal?:AbortSignal)=>{
+  if(!page||!allowRestitution)return Promise.reject(Error(labels.unavailable));
+  return authorizePlatformOrganizationMembersRestitution(organization,query,page,signal);
+ };
 
- async function read(selection:MemberQuery){
+ async function read(selection:PlatformOrganizationMembersQuery){
   if(busy)return;
-  const params=new URLSearchParams({organization,view:"members"});
-  if(selection.after)params.set("after",selection.after);
-  if(selection.member)params.set("member",selection.member);
   setBusy(true);setIssue(null);setFailedQuery(selection);
   try{
-   const response=await fetch(`/api/platform/admin/organization-administration?${params}`,{cache:"no-store"});
+   const response=await fetch(platformOrganizationMembersPath(organization,selection),{cache:"no-store"});
    if([401,403,404].includes(response.status)){setPage(null);setIssue("denied");return;}
    const next=response.ok?platformOrganizationMembersPage(await response.json(),organization,selection.after,selection.member):null;
    if(next){setPage(next);setQuery(selection);}
@@ -112,21 +132,33 @@ export function AdminPlatformOrganizationMembers({organization,language}:{organi
    </div>
   </form>}
   {page&&!issue&&(page.members.length===0?<p role="status" className="text-[13px]">{query.member?labels.noMatch:labels.empty}</p>:
-   <div className="overflow-x-auto">
+   <P6ExportPolicyProvider key={restitutionScope} value={{allowed:allowRestitution,authorize:authorizeRestitution,
+    copy:{allowed:allowRestitution,authorize:authorizeRestitution}}}>
+   <P6FullscreenSurface surfaceRef={surface} aria-label={labels.title} className="space-y-2 bg-white dark:bg-slate-950">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+     <p className="text-[13px]">{query.member?labels.exactRestitution:labels.pageRestitution}</p>
+     <ProjectVisualActions targetRef={surface} label={labels.title} fileName="p6one-company-members"
+      canCopy={allowRestitution} copyScope={restitutionScope} copyData={p6CopyDataText(restitutionRows,columns)}
+      authorizeExpand={authorizeRestitution} betweenActions={
+       <DataExportMenu data={restitutionRows} columns={columns} fileName="p6one-company-members" sheetName={labels.title}/>}/>
+    </div>
+    <div className="overflow-x-auto">
     <table className="w-full text-left text-[13px]">
      <caption className="text-left font-semibold">{labels.title}</caption>
      <thead><tr>{[labels.reference,labels.role,labels.state,labels.ends,...(hasActions?[labels.action]:[])].map(label=><th key={label} scope="col" className="py-2 pr-3">{label}</th>)}</tr></thead>
      <tbody>{page.members.map(member=><tr key={member.user_id} className="border-t border-slate-200 dark:border-slate-700">
       <td className="py-2 pr-3 font-mono">{member.user_id}</td>
-      <td className="pr-3">{Object.hasOwn(roles,member.role)?roles[member.role as keyof typeof roles][language==="EN"?1:0]:member.role}</td>
+      <td className="pr-3">{roleLabel(member.role)}</td>
       <td className="pr-3">{labels[member.state]}</td>
-      <td>{member.ends_at?<time dateTime={member.ends_at}>{dates.format(new Date(member.ends_at))}</time>:labels.none}</td>
+      <td>{member.ends_at?<time dateTime={member.ends_at}>{expiryLabel(member.ends_at)}</time>:labels.none}</td>
       {hasActions&&<td>{member.can_manage_administrator&&(member.role==="member"||member.role==="admin")&&<P6Button disabled={busy||commandBusy}
        onClick={()=>{setTarget({id:member.user_id,role:member.role==="admin"?"admin":"member"});setCommandStatus(null);}}>
        {member.role==="admin"?labels.remove:labels.grant}</P6Button>}</td>}
      </tr>)}</tbody>
     </table>
-   </div>)}
+    </div>
+   </P6FullscreenSurface>
+   </P6ExportPolicyProvider>)}
   {page&&!issue&&<div className="flex flex-wrap gap-2">
    {query.after&&<P6Button disabled={busy||commandBusy} onClick={()=>{setTarget(null);void read(firstPage);}}>{labels.first}</P6Button>}
    {page.next_after&&<P6Button disabled={busy||commandBusy} onClick={()=>{setTarget(null);void read({after:page.next_after,member:null});}}>{labels.next}</P6Button>}

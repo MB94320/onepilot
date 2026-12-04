@@ -6,7 +6,8 @@ import * as contextModule from "../../src/lib/admin/adminContext.ts";
 import {organizationAdministrationReceipt} from "../../src/lib/admin/adminOrganizationAdministration.ts";
 import {organizationContractId} from "../../src/lib/admin/adminOrganizationContract.ts";
 import * as invitationClaim from "../../src/lib/admin/adminInvitationClaim.ts";
-import type {PlatformOrganizationMembersPage} from "../../src/lib/admin/adminPlatformOrganizationMembers.ts";
+import * as exportAuthorization from "../../src/lib/p6-ui/exportAuthorization.ts";
+import type * as membersModule from "../../src/lib/admin/adminPlatformOrganizationMembers.ts";
 
 const organization="7c6d9571-76da-45e1-a5e4-0ec651404afd";
 const other="d3600000-0000-4000-8003-000000000000";
@@ -22,17 +23,16 @@ const handlerCode=ts.transpileModule(readFileSync("src/app/api/platform/admin/or
 const projectionCode=ts.transpileModule(readFileSync("src/lib/admin/adminPlatformOrganizationMembers.ts","utf8"),{
  compilerOptions:{module:ts.ModuleKind.CommonJS},
 }).outputText;
-const projection={} as {
- organizationMemberCursorBefore(userId:string):string|null;
- platformOrganizationMembersPage(value:unknown,organization:string,cursor:string|null,exactMember?:string|null):PlatformOrganizationMembersPage|null;
-};
-new Function("require","exports",projectionCode)((name:string)=>name==="./adminInvitationClaim"?invitationClaim:undefined,projection);
+const projection={} as typeof membersModule;
+const projectionDependencies=(name:string)=>name==="./adminInvitationClaim"?invitationClaim:
+ name==="../p6-ui/exportAuthorization"?exportAuthorization:undefined;
+new Function("require","exports",projectionCode)(projectionDependencies,projection);
 const {platformOrganizationMembersPage}=projection;
 const commandProjection={} as {
  companyAdministratorActionInput(input:unknown):Record<string,string>|null;
  companyAdministratorActionReceipt(input:unknown,cmd:Record<string,string>,actor:string):unknown;
 };
-new Function("require","exports",projectionCode)((name:string)=>name==="./adminInvitationClaim"?invitationClaim:undefined,commandProjection);
+new Function("require","exports",projectionCode)(projectionDependencies,commandProjection);
 
 function mount(options:{context?:contextModule.AdminContext|Error;platformDenied?:boolean;simulation?:boolean;aal?:string;
  rpcResult?:{data?:unknown;error?:{code:string}}}={}){
@@ -175,6 +175,47 @@ test("the Super Admin can find one exact member without entering tenant context 
   assert.equal((await run.read(request)).status,status);
   assert.deepEqual(run.rpcCalls,[]);
  }
+});
+
+test("members restitution revalidates the exact page or search and fails closed on changed READ or display data",async()=>{
+ const user="20000000-0000-4000-8000-000000000001";
+ const row={user_id:user,role:"member",state:"active" as const,ends_at:null};
+ const displayed={organization_id:organization,members:[row],next_after:null};
+ const search={after:null,member:user};
+ const exact={...displayed,lookup_user_id:user};
+ const calls:Array<{path:string;init?:RequestInit}>=[];
+ const authorize=projection.authorizePlatformOrganizationMembersRestitution;
+ const extended={...row,email:"never exported",can_manage_administrator:true as const,audit_note:"never exported"};
+ const response=(body:unknown,status=200)=>((path:string,init?:RequestInit)=>{
+  calls.push({path,init});
+  return Promise.resolve(Response.json(body,{status}));
+ }) as typeof fetch;
+ assert.deepEqual(projection.platformOrganizationMembersRestitutionRows({...displayed,members:[extended]}),[row]);
+ await authorize(organization,search,displayed,undefined,response({...exact,members:[extended]}));
+ assert.equal(calls[0].path,`/api/platform/admin/organization-administration?organization=${organization}&view=members&member=${user}`);
+ assert.equal(calls[0].init?.cache,"no-store");
+ assert.equal(calls[0].init?.credentials,"same-origin");
+ const after="20000000-0000-4000-8000-000000000000";
+ await authorize(organization,{after,member:null},displayed,undefined,response(displayed));
+ assert.equal(calls[1].path,`/api/platform/admin/organization-administration?organization=${organization}&view=members&after=${after}`);
+ const deny={message:exportAuthorization.exportDeniedMessage};
+ for(const [body,status] of [
+  [{error:"FORBIDDEN"},403],
+  [{error:"ORGANIZATION_MEMBERS_UNAVAILABLE"},503],
+  [{...exact,organization_id:other},200],
+  [{...exact,lookup_user_id:other},200],
+  [{...exact,members:[{...row,user_id:other}]},200],
+  [{...exact,members:[{...row,role:"admin"}]},200],
+  [{...exact,members:[{...row,state:"revoked"}]},200],
+  [{...exact,members:[{...row,ends_at:"2027-01-02T03:04:00Z"}]},200],
+  [{...exact,members:[]},200],
+  [{...exact,next_after:user},200],
+ ] as const)await assert.rejects(authorize(organization,search,displayed,undefined,response(body,status)),deny);
+ const abort=new AbortController();
+ await assert.rejects(authorize(organization,search,displayed,abort.signal,async()=>{
+  abort.abort();
+  return Response.json(exact);
+ }),deny);
 });
 
 test("the platform can only promote or demote an active, explicitly eligible numbered membership",async()=>{
