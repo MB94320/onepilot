@@ -408,6 +408,8 @@ La GitHub App donne à Coolify la lecture du seul dépôt sélectionné. Une foi
 
 #### Renouvellement des jetons DEMO
 
+Les deux promotions API et le retour arrière sont qualifiés. Le premier run 47300325377 a servi ec7c573. Le retour arrière qrxuwkrzclhg8vbddfcsp6ml a rétabli 0a7f3ee. Le run 47301834833 (job 144935892329), lancé automatiquement au push, a promu 990ac1dfb5727163aaa336ff6a85c106219da014 via Coolify (isdi658blnlt2mcnaityafge). HTTPS 200, SHA servi exact et port amont 3000. La promotion du SHA qualifié exige toujours l’avance Git de la branche protégée par un opérateur autorisé. Les deux variables ont été vérifiées à 0 pour P6ONE_DEMO_CHECK_ONLY et à 1 pour P6ONE_DEMO_CD_ENABLED.
+
 Coolify affiche une expiration le 2 janvier 2027 pour le jeton Read et le 3 janvier 2027 pour le jeton Deploy. Renouveler les deux d’ici le 28 décembre 2026 pour éviter une coupure pendant les fêtes. Recréer chaque jeton avec le même périmètre sur la seule application DEMO et les mêmes droits, puis remplacer directement les secrets de l’environnement GitHub p6one-demo. Lancer le contrôle de portée sur les deux nouvelles références avant de révoquer les jetons arrivant à échéance. Consigner les dates dans ce dossier. Le runner, le DNS et les clés SSH ne changent pas pendant la rotation.
 
 #### Installation initiale du runner Linux
