@@ -9,7 +9,8 @@ param(
  [guid]$OtherProject,
  [string]$PlanningTask,
  [ValidateSet('active','denied')][string]$PersonalRegistry,
- [guid]$PersonalRegistryGrant
+ [guid]$PersonalRegistryGrant,
+ [ValidateSet('active','denied')][string]$PublishedOrder
 )
 
 $ErrorActionPreference='Stop'
@@ -40,6 +41,10 @@ if($PersonalRegistry){
   throw 'La recette personnelle requiert le lecteur synthétique et la référence exacte seulement pendant la délégation.'
  }
 }elseif($PSBoundParameters.ContainsKey('PersonalRegistryGrant')){throw 'Préciser le mode du registre personnel.'}
+if($PublishedOrder -and ($Scenario.Count -ne 1 -or $Scenario[0] -ne 'external' -or
+ $PersonalRegistry -or $VerifyInvitationReference -or $VerifyPlanningRepresentations -or $Expected)){
+ throw 'La recette Commandes requiert le seul lecteur synthétique ORION et une phase explicite.'
+}
 $planningFlags=@()
 if($VerifyPlanningRepresentations){
  if(-not $Expected -or -not $PSBoundParameters.ContainsKey('PlanningProject') -or -not $PSBoundParameters.ContainsKey('OtherProject') -or
@@ -75,7 +80,9 @@ foreach($name in $Scenario){
   if($VerifyInvitationReference){$flags+=@('--invitation-reference')}
   if($Expected){$flags+=@("--expect-$Expected")}
   $flags+=$planningFlags
-  if($PersonalRegistry){
+  if($PublishedOrder){
+   $payload | ConvertTo-Json -Compress | node (Join-Path $PSScriptRoot 'verify-admin-published-order-qa-browser.mjs') $Build $PublishedOrder
+  }elseif($PersonalRegistry){
    $registryArguments=@($Build,$PersonalRegistry)
    if($PersonalRegistry -eq 'active'){$registryArguments+=$PersonalRegistryGrant.ToString()}
    $payload | ConvertTo-Json -Compress | node (Join-Path $PSScriptRoot 'verify-admin-adm16-qa-browser.mjs') @registryArguments
