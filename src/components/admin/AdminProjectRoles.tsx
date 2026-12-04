@@ -151,7 +151,7 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
   (!extending||!!end&&Date.parse(end)>Date.parse(dialog.row.ends_at??""));
  function open(value:RoleDialog,now=0){
   if(error||profiles===null)return;
-  setConfirmed(false);setOpenedAt(now);setGovernance(false);setDuration("");setDialog(value);setProject("");setRole(availableProfiles.length===1?availableProfiles[0]:"");setStarts("");setEnds("");setReason("");
+  setConfirmed(false);setOpenedAt(now);setGovernance(false);setGovernanceRead(null);setDuration("");setDialog(value);setProject("");setRole(availableProfiles.length===1?availableProfiles[0]:"");setStarts("");setEnds("");setReason("");
  }
  async function submit(){
   if(!valid||!dialog||submitting.current)return;
@@ -218,13 +218,13 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
    {dialog.action==="create"?<>
     <label className="grid gap-1">{copy.profile}
      <select className={goldenInputClassName} value={role} disabled={pending} onChange={event=>{
-      setGovernance(false);setRole(availableProfiles.find(profile=>profile===event.target.value)??"");
+      setGovernance(false);setGovernanceRead(null);setRole(availableProfiles.find(profile=>profile===event.target.value)??"");
      }}>
       <option value="">{copy.profile}</option>{availableProfiles.map(profile=><option key={profile} value={profile}>{copy[profile]} · {isProjectResponsibility(profile)?copy.responsibilityOnly:copy.profileCapabilities}</option>)}
      </select>
     </label>
     <label className="grid gap-1">{copy.project}
-     <select className={goldenInputClassName} value={project} disabled={pending} onChange={event=>{setGovernance(false);setProject(event.target.value);}}>
+     <select className={goldenInputClassName} value={project} disabled={pending} onChange={event=>{setGovernance(false);setGovernanceRead(null);setProject(event.target.value);}}>
       <option value="">{copy.select}</option>{eligible.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
      </select>
     </label>

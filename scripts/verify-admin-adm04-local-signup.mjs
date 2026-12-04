@@ -40,9 +40,9 @@ async function waitFor(test) {
 }
 
 async function verifySignup(path, callbackSources) {
-  const { strict: check } = require('node:assert');
-  const { createHmac, randomBytes } = require('node:crypto');
-  const { AuthClient } = require('@supabase/auth-js');
+  const { strict: check } = await import('node:assert');
+  const { createHmac, randomBytes } = await import('node:crypto');
+  const { AuthClient } = await import('@supabase/auth-js');
   const authOrigin = 'http://auth:8080';
   const appOrigin = callbackSources ? "http://127.0.0.1:53263" : "http://p6one-local.invalid";
   const callback = new URL("/auth/callback", appOrigin);
@@ -84,7 +84,7 @@ async function verifySignup(path, callbackSources) {
     check.equal(returned.searchParams.get('next'), path);
     if (callbackSources) {
       phase = "P6ONE callback integration";
-      const ts = require("typescript");
+      const { default: ts } = await import("typescript");
       function load(path, imports = {}) {
         const source = ts.transpileModule(callbackSources[path], { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
         const exports = {};
@@ -135,7 +135,7 @@ async function verifySignup(path, callbackSources) {
     const assurance = await client.mfa.getAuthenticatorAssuranceLevel();
     check.equal(assurance.data.currentLevel, 'aal2');
     console.log('ADM04_LOCAL_AUTH_SIGNUP_PASS');
-  } catch (error) {
+  } catch {
     // Never print assertion actual/expected values: email links, JWTs and passwords are private.
     console.error(`ADM04_LOCAL_AUTH_SIGNUP_FAILED phase=${phase}`);
     process.exitCode = 1;
@@ -183,7 +183,7 @@ try {
   if (mode === "--browser") {
     await verifySignupInBrowser(runner, destination);
   } else {
-    const result = docker(['exec', '-i', runner, 'node', '-'], `(${verifySignup})(${JSON.stringify(destination)},${JSON.stringify(callbackSources)});`);
+    const result = docker(['exec', '-i', runner, 'node', '--input-type=module', '-'], `(${verifySignup})(${JSON.stringify(destination)},${JSON.stringify(callbackSources)});`);
     assert.equal(result, 'ADM04_LOCAL_AUTH_SIGNUP_PASS');
     console.log(result, JSON.stringify({ networkInternal: true, publishedPorts: 0, mailCaptured: 1,
       confirmationRequired: true, pkce: true, appCallback: callbackSources !== null, referencesPreserved: true, invitationCodeInUrl: false, assurance: 'aal2' }));

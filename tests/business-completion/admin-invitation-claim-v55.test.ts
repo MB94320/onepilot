@@ -363,7 +363,7 @@ test("a normalized development callback can recover the exact loopback Host only
   assert.equal(signupContract.localInvitationSignupCallbackOrigin(normalized,"127.0.0.1:53264"),null);
   assert.equal(signupContract.localInvitationSignupCallbackOrigin(normalized,"demo.p6one.com"),null);
   assert.equal(signupContract.localInvitationSignupCallbackOrigin(new URL("https://demo.p6one.com/auth/callback"),"127.0.0.1:53263"),null);
-  process.env.NODE_ENV="production";
+  Object.assign(process.env,{NODE_ENV:"production"});
   assert.equal(signupContract.localInvitationSignupCallbackOrigin(normalized,"127.0.0.1:53263"),null);
  }finally{
   for(const key of Object.keys(values)){

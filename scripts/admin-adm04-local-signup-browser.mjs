@@ -21,11 +21,11 @@ function route(raw, method) {
 }
 
 function inside(runner, source, argument) {
-  return docker(['exec', '-i', runner, 'node', '-'], `(${source})(${JSON.stringify(argument)}).catch(() => {process.exitCode = 1;});`);
+  return docker(['exec', '-i', runner, 'node', '--input-type=module', '-'], `(${source})(${JSON.stringify(argument)}).catch(() => {process.exitCode = 1;});`);
 }
 
 async function confirmCapturedEmail(email) {
-  const assert = require('node:assert/strict');
+  const { default: assert } = await import('node:assert/strict');
   const inbox = await (await fetch('http://mail:8025/api/v1/messages')).json();
   assert.equal(inbox.total, 1);
   const mail = await (await fetch('http://mail:8025/api/v1/message/' + encodeURIComponent(inbox.messages[0].ID))).json();
