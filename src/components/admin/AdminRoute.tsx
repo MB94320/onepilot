@@ -11,6 +11,7 @@ import { AdminPlatformPlanDrafts } from "./AdminPlatformPlanDrafts";
 import { readPlatformPlanDrafts } from "@/lib/server/admin/platformPlanDraftActions";
 import { AdminPlatformRetentionDrafts } from "./AdminPlatformRetentionDrafts";
 import { readPlatformRetentionDrafts } from "@/lib/server/admin/platformRetentionDraftActions";
+import { AdminSupportMandate } from "./AdminSupportMandate";
 
 export async function AdminRoute({scope,reference,section="overview",page=0,organizationLookup,organizationReference}: {scope:AdminScope;reference?:string;section?:string;page?:number;organizationLookup?:PlatformOrganizationLookup;organizationReference?:string}) {
  let context:AdminContext|null=null;
@@ -50,5 +51,9 @@ export async function AdminRoute({scope,reference,section="overview",page=0,orga
   {retentionDrafts&&<AdminPlatformRetentionDrafts initial={retentionDrafts}/>}
  </div>;
  if(planDrafts)return <div className="space-y-4">{workspace}<AdminPlatformPlanDrafts initial={planDrafts}/></div>;
+ if(context.scope==="tenant"&&context.authoritySource==="tenant_owner"&&!context.actorPlatformRole&&
+    context.activeTenantId&&authorizedSection==="overview")return <div className="space-y-4">{workspace}
+  <AdminSupportMandate key={context.activeTenantId} organization={context.activeTenantId} party="owner"/>
+ </div>;
  return workspace;
 }

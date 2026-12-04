@@ -117,7 +117,8 @@ async function runDatedInvitation({ownerPage,recipientPage,recipient,getProfile,
  assert.equal(await term.evaluate(element=>new Date(element.value).toISOString()),endsAt,
   "L’échéance locale ne correspond pas à l’instant UTC sélectionné.");
  await create.locator('input[type="email"]').fill(datedRecipientEmail);
- await create.getByLabel(/^(Rôle prévu|Rôle|Intended role|Role)$/i).selectOption("member");
+ const intendedRole=create.locator('select:has(option[value="member"])');
+ assert.equal(await intendedRole.inputValue(),"member","Le formulaire doit conserver le rôle Membre par défaut.");
  for(const label of Object.values(fullModuleLabels))await create.getByRole("checkbox",{name:label}).check();
  await create.locator("textarea").fill(createReason);
  const writing=observePost(ownerPage,commands,"create_invitation");
