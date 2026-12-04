@@ -24,6 +24,12 @@ export type OrganizationContract=Readonly<{
  plan:{name:string;version:number}|null;
 }>;
 export type OrganizationContractProjection={state:"empty"}|{state:"available";contract:OrganizationContract};
+export type OrganizationContractRead=OrganizationContractProjection & {organization_id:string;can_manage_licence?:boolean};
+
+export function organizationContractLicenceHref(source:OrganizationContractRead|null,organization:string,registerHref:string){
+ if(source?.organization_id!==organization||source.can_manage_licence!==true)return null;
+ return `${registerHref}?${new URLSearchParams({[organizationLicenceContextKey]:organization})}`;
+}
 
 function record(raw:unknown){
  return raw&&typeof raw==="object"&&!Array.isArray(raw)?raw as Record<string,unknown>:null;

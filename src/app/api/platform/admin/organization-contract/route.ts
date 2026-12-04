@@ -5,6 +5,7 @@ import {organizationContractId,projectOrganizationContract} from "@/lib/admin/ad
 import {parsePlatformOrganizationRegistryPage} from "@/lib/admin/platformOrganizationLookup";
 import {getAdminContext} from "@/lib/server/admin/context";
 import {ROLE_SIMULATION_COOKIE} from "@/lib/server/authorization/requireOrganizationAccess";
+import {manualDemoLicenceEnvironment,manualLicenceActions,manualLicenceLifecycleIds,manualLicenceTargets} from "@/lib/subscription/manualDemoLicence";
 import {createClient} from "@/lib/supabase/server";
 
 const headers={"Cache-Control":"private, no-store"};
@@ -46,7 +47,19 @@ export async function GET(request:Request){
   if(result.error)throw new Error("ORGANIZATION_CONTRACT_UNAVAILABLE");
   const resultProjection=projectOrganizationContract(result.data,organization);
   if(!resultProjection)throw new Error("ORGANIZATION_CONTRACT_UNAVAILABLE");
-  return NextResponse.json({organization_id:organization,...resultProjection},{headers});
+  let canManageLicence=false;
+  if(manualDemoLicenceEnvironment(process.env.NEXT_PUBLIC_SUPABASE_URL)){
+   const current=resultProjection.state==="available"?result.data?.[0]:null;
+   const [assignment,lifecycle]=await Promise.allSettled([
+    db.rpc("p6_admin_manual_subscription_targets" as never),
+    current?db.rpc("p6_admin_manual_subscription_lifecycle_targets" as never):Promise.resolve(null),
+   ]);
+   const canAssign=assignment.status==="fulfilled"&&manualLicenceTargets(assignment.value).ids.includes(organization);
+   const canManageCurrent=current&&lifecycle.status==="fulfilled"&&lifecycle.value&&
+    manualLicenceActions(current,manualLicenceLifecycleIds(lifecycle.value)).length>0;
+   canManageLicence=Boolean(canAssign||canManageCurrent);
+  }
+  return NextResponse.json({organization_id:organization,...resultProjection,can_manage_licence:canManageLicence},{headers});
  }catch(cause){
   const status=cause instanceof AdminDenied?cause.status:503;
   return NextResponse.json({error:"ORGANIZATION_CONTRACT_UNAVAILABLE"},{status,headers});

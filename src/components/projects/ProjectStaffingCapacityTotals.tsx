@@ -9,6 +9,8 @@ import {P6ChartCard} from '@/components/p6/P6ChartCard';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {P6ExportPolicyProvider} from '@/components/p6/P6ExportPolicy';
 import {P6FullscreenSurface} from '@/components/p6/P6FullscreenSurface';
+import {P6DataTable} from '@/components/p6/P6DataTable';
+import {P6ViewSwitcher} from '@/components/p6/P6ViewSwitcher';
 import {P6Button,P6CoverageNotice,P6KpiGrid,P6SectionCard} from '@/components/p6/P6Primitives';
 import DataExportMenu from '@/components/ui/DataExportMenu';
 import ProjectVisualActions from './ProjectVisualActions';
@@ -16,10 +18,12 @@ import {p6CopyDataText} from '@/lib/p6-ui/copyData';
 import {exportDeniedMessage} from '@/lib/p6-ui/exportAuthorization';
 import {formatP6Date,formatP6Number} from '@/lib/p6-ui/formatters';
 import {readProjectStaffingWorkload,readStaffingCapacityTotals,staffingCapacityPeriod} from '@/lib/projects/staffingCapacityTotals';
+import {staffingWorkspaceViews,type StaffingWorkspaceView} from '@/lib/projects/staffingWorkspaceNavigation';
 
-export function ProjectStaffingCapacityTotals({organizationId,projectId,initialStart,initialEnd,english,showPeriodChart=false,absenceOnly=false,showStaffingKpis=false,projectWorkloadOnly=false,onPeriodChange}:{
+export function ProjectStaffingCapacityTotals({organizationId,projectId,initialStart,initialEnd,english,showPeriodChart=false,absenceOnly=false,showStaffingKpis=false,projectWorkloadOnly=false,onPeriodChange,scopedDisplay}:{
  organizationId:string;projectId:string;initialStart:string;initialEnd:string;english:boolean;showPeriodChart?:boolean;absenceOnly?:boolean;showStaffingKpis?:boolean ;onPeriodChange?:(start:string,end:string)=>void;
  projectWorkloadOnly?:boolean;
+ scopedDisplay?:{view:StaffingWorkspaceView;onChange:(view:StaffingWorkspaceView)=>void};
 }){
  const text=(fr:string,en:string)=>english?en:fr;
  const [draft,setDraft]=useState({start:initialStart,end:initialEnd});
@@ -59,13 +63,13 @@ export function ProjectStaffingCapacityTotals({organizationId,projectId,initialS
  };
  const data=query.isError||(projectWorkloadOnly&&query.isFetching)?undefined:query.data;
  const scoped=data?.kind==='scoped'?data.totals:null;
- const totals=data?.kind==='full'?data.totals:undefined;
+ const totals=!projectWorkloadOnly&&data?.kind==='full'?data.totals:undefined;
  const observed=totals?.status==='empty'?undefined:totals;
  const numericHours=(hours:number|null|undefined)=>typeof hours==='number'?formatP6Number(hours,{locale})+' h':null;
  const keys=absenceOnly?(['absenceHours'] as const):(Object.keys(labels) as (keyof typeof labels)[]);
  const measures=keys.map(key=>({name:labels[key],hours:totals?.[key]??null}));
  const scopedRows=scoped?(['assignedHours','undercoverageHours'] as const).map(key=>({
-  measure:labels[key],hours:scoped[key],from:scoped.periodStart,to:scoped.periodEnd,
+  id:key,measure:labels[key],hours:scoped[key],from:scoped.periodStart,to:scoped.periodEnd,
  })):[];
  type ScopedRow=(typeof scopedRows)[number];
  const scopedColumns=[
@@ -119,17 +123,19 @@ export function ProjectStaffingCapacityTotals({organizationId,projectId,initialS
    <P6FullscreenSurface surfaceRef={surfaceRef} aria-label={scopedLabel} className="space-y-3 rounded-xl bg-white dark:bg-slate-950">
     <header className="flex flex-wrap items-center justify-between gap-2">
      <span className="text-sm font-semibold">{formatP6Date(scoped.periodStart,{locale})} · {formatP6Date(scoped.periodEnd,{locale})}</span>
+     {scopedDisplay&&<P6ViewSwitcher items={staffingWorkspaceViews} value={scopedDisplay.view} onChange={scopedDisplay.onChange}/>}
      <ProjectVisualActions targetRef={surfaceRef} label={scopedLabel} fileName={scopedFile}
       copyScope={`${organizationId}/${projectId}/${period.start}/${period.end}`} copyData={p6CopyDataText(scopedRows,scopedColumns)}
       authorizeExpand={authorizeScopedRead} betweenActions={
        <DataExportMenu data={scopedRows} columns={scopedColumns} fileName={scopedFile} sheetName={scopedLabel}/>}/>
     </header>
-    <P6KpiGrid>
+    {scopedDisplay?.view==='table'?<P6DataTable label={scopedLabel} rows={scopedRows} columns={scopedColumns}
+     canCopy={false} canExport={false} heightMode="content"/>:<P6KpiGrid>
     <ResourceKpiCard icon={Users} label={labels.assignedHours} value={numericHours(scoped.assignedHours)}
       description={text('Affectations de ce projet sur la période.','Assignments to this project during the period.')}/>
     <ResourceKpiCard icon={AlertTriangle} label={labels.undercoverageHours} value={numericHours(scoped.undercoverageHours)}
       description={text('Besoins de ce projet restant sans couverture.','Unfilled demand on this project.')}/>
-    </P6KpiGrid>
+    </P6KpiGrid>}
    </P6FullscreenSurface>
   </P6ExportPolicyProvider>}
   {showStaffingKpis&&!scoped&&<P6KpiGrid>

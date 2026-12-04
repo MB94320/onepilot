@@ -139,6 +139,10 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
     const result=await response.json();
     if(controller.signal.aborted)return;
     const status=response.ok&&parseInvitationClaimStatus(result,organizationId,invitationId);
+    if(status&&status.state!=="awaiting_verification"){
+     setToken("");
+     setCopyStatus(null);
+    }
     setLoaded(status||{state:"unavailable",error:invitationClaimRecord(result)?.error});
    }catch{
     if(!controller.signal.aborted)setLoaded({state:"unavailable"});
@@ -148,6 +152,7 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
   return ()=>controller.abort();
  },[invitationId,organizationId,refresh,url]);
 
+ const visibleToken=loaded?.state==="awaiting_verification"?token:"";
  const profile=loaded&&"profile" in loaded?loaded.profile:null;
  const limitedProfile=profile?.compatibility==="partial_ceiling";
  const shareForSignup=loaded?.state==="unprepared"&&typeof window!=="undefined"&&localInvitationSignupEnabled(window.location.origin);
@@ -221,18 +226,18 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
     {outsideModules.length>0&&<div><dt className="font-semibold">{labels.outsideModules}</dt><dd>{displayModules(outsideModules)}</dd></div>}
    </>}
   </dl>}
-  {token&&<div className="space-y-1 text-[13px]">
+  {visibleToken&&<div className="space-y-1 text-[13px]">
    <p>{labels.instructions}</p>
    <dl className="space-y-2">
     <div><dt className="font-semibold">{labels.org}</dt><dd className="break-all font-mono">{organizationId}</dd></div>
     <div><dt className="font-semibold">{labels.invite}</dt><dd className="break-all font-mono">{invitationId}</dd></div>
-    <div><dt className="font-semibold">{labels.secret}</dt><dd><code className="break-all">{token}</code></dd></div>
+    <div><dt className="font-semibold">{labels.secret}</dt><dd><code className="break-all">{visibleToken}</code></dd></div>
     {loaded&&"expires_at" in loaded&&loaded.expires_at&&<div><dt className="font-semibold">{labels.expires}</dt>
      <dd><time dateTime={loaded.expires_at}>{new Date(loaded.expires_at).toLocaleString(language==="FR"?"fr-FR":"en-GB")}</time></dd></div>}
    </dl>
   </div>}
-  {referencePath&&(token||shareForSignup)&&<div className="space-y-1 text-[13px]">
-   {!token&&<p>{labels.accountSetup}</p>}
+  {referencePath&&(visibleToken||shareForSignup)&&<div className="space-y-1 text-[13px]">
+   {!visibleToken&&<p>{labels.accountSetup}</p>}
    <div className="flex flex-wrap items-center gap-2">
     <Link href={referencePath} className="font-semibold underline">{labels.recipient}</Link>
     <P6Button type="button" onClick={copyReferenceLink}>{labels.copyLink}</P6Button>
@@ -249,7 +254,7 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
    <P6Button type="submit" variant="primary" loading={busy} disabled={!valid}>{labels[action]}</P6Button>
   </form>}
   {(!action||loaded?.state==="verified")&&loaded?.state!=="activated"&&<P6Button disabled={busy||(!loaded&&!problem)} onClick={()=>{
-   setToken("");setProblem(null);setLoaded(null);setRefresh(value=>value+1);
+   setCopyStatus(null);setProblem(null);setLoaded(null);setRefresh(value=>value+1);
   }}>{labels.refresh}</P6Button>}
  </section>;
 }

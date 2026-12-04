@@ -3,7 +3,7 @@ import {readFileSync} from "node:fs";
 import {test} from "node:test";
 import {createRequire} from "node:module";
 import ts from "typescript";
-import {createElement,type ComponentType} from "react";
+import {createElement,type ComponentType,type ReactElement} from "react";
 import {renderToStaticMarkup} from "react-dom/server";
 import * as signupContract from "../../src/lib/auth/invitationSignup.ts";
 import * as claimContract from "../../src/lib/admin/adminInvitationClaim.ts";
@@ -129,7 +129,6 @@ test("the mounted recipient form prefills the references and requires the separa
   "@/components/admin/InvitationSelfAccountReference":{default:()=>null},
   "@/components/profile/MfaSecurityPanel":{default:()=>null},
   "@/lib/AuthContext":{useAuth:()=>({rawUser:null})},
-  "@/lib/auth/invitationSignup":{localInvitationSignupEnabled:()=>false,syntheticInvitationEmail:()=>false},
   "@/components/golden/GoldenPage":{goldenInputClassName:""},
   "@/components/p6/P6Primitives":{P6Button:({children,disabled}:{children:string;disabled:boolean})=>createElement("button",{disabled},children)},
   "@/components/p6/p6SelectorLanguage":{useP6SelectorLanguage:()=>"FR"},
@@ -370,4 +369,160 @@ test("a normalized development callback can recover the exact loopback Host only
    if(prior[key]===undefined)delete process.env[key];else process.env[key]=prior[key];
   }
  }
+});
+
+function mountInvitationWorkspace<T extends object>(path: string, imports: Record<string, unknown>, fetch: typeof globalThis.fetch) {
+ const load=createRequire(import.meta.url);
+ type JsxFactory=(type:unknown,props:Record<string,unknown>,key?:unknown)=>ReactElement;
+ const runtime=load("react/jsx-runtime") as {jsx:JsxFactory;jsxs:JsxFactory};
+ const slots: unknown[]=[];
+ const effects: Array<()=>void>=[];
+ const controls=new Map<string,Record<string,unknown>>();
+ let cursor=0;
+ function capture(create:JsxFactory) {
+  return (type: unknown, props: Record<string,unknown>, key?: unknown)=>{
+   if(type==="form")controls.set("form",props);
+   if(type==="input"&&props.type==="password")controls.set("code",props);
+   if(type==="input"&&props.type===undefined)controls.set("account",props);
+   if(type==="details")controls.set("details",props);
+   return create(type,props,key);
+  };
+ }
+ const {outputText}=ts.transpileModule(readFileSync(path,"utf8"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX},
+ });
+ const defaults: Record<string,unknown>={
+  react:{
+   Suspense:load("react").Suspense,
+   useState(initial:unknown){
+    const index=cursor++;
+    if(!(index in slots))slots[index]=initial;
+    return [slots[index],(value:unknown)=>{slots[index]=typeof value==="function"?value(slots[index]):value;}];
+   },
+   useRef(initial:unknown){const index=cursor++; if(!(index in slots))slots[index]={current:initial};return slots[index];},
+   useEffect(effect:()=>void,deps:unknown[]){
+    const index=cursor++;
+    const previous=slots[index] as unknown[]|undefined;
+    if(!previous||deps.some((value,part)=>value!==previous[part])){slots[index]=deps;effects.push(effect);}
+   },
+  },
+  "react/jsx-runtime":{...runtime,jsx:capture(runtime.jsx),jsxs:capture(runtime.jsxs)},
+  "next/link":{default:({children,href}:{children:string;href:string})=>createElement("a",{href},children)},
+  "@/components/p6/P6Primitives":{
+   P6Button({children,...props}:{children:string;disabled?:boolean}){
+    controls.set(children,props);
+    return createElement("button",{disabled:props.disabled},children);
+   },
+   P6CoverageNotice:({children}:{children:string})=>createElement("p",null,children),
+  },
+  "@/components/p6/P6ReasonField":{P6ReasonField(props:Record<string,unknown>){controls.set("reason",props);return null;}},
+  "@/components/golden/GoldenPage":{goldenInputClassName:""},
+  "@/lib/admin/adminInvitationClaim":claimContract,
+ };
+ const exports:Record<string,ComponentType<T>>={};
+ new Function("require","exports","fetch",outputText)(
+  (id:string)=>imports[id]??defaults[id]??load(id),exports,fetch,
+ );
+ return {
+  render(name:string,props:T){
+   cursor=0;controls.clear();
+   const markup=renderToStaticMarkup(createElement(exports[name],props));
+   for(const effect of effects.splice(0))effect();
+   return markup;
+  },
+  async event(name:string,key:string,...args:unknown[]){
+   const handler=controls.get(name)?.[key];
+   assert.equal(typeof handler,"function",`${name} ${key}`);
+   await (handler as (...args:unknown[])=>void)(...args);
+   await new Promise(resolve=>setImmediate(resolve));
+  },
+  async flush(){await new Promise(resolve=>setImmediate(resolve));},
+ };
+}
+
+test("refresh keeps the manual code only while the same invitation is awaiting verification and opens activation after verification",async()=>{
+ let readState:"unprepared"|"awaiting_verification"|"unavailable"|"verified"="unprepared";
+ const mutations:Record<string,unknown>[]=[];
+ const response=(state:string)=>({organization_id:tenant,invitation_id:invitation,state,expires_at:null});
+ const workspace=mountInvitationWorkspace<{organizationId:string;invitationId:string;tenantReference:string;language:"EN"}>(
+  "src/components/admin/AdminInvitationClaimPanel.tsx",{
+   "next/navigation":{useRouter:()=>({refresh(){}})},
+   "@/lib/auth/invitationSignup":{localInvitationSignupEnabled:()=>false},
+   "@/lib/p6-ui/reason":{validAuditReason:(reason:string)=>reason.length>=12},
+   "@/lib/p6-ui/domainLabels":{domainLabel:(name:string)=>name},
+  },async (url,init)=>{
+   assert.match(String(url),/^\/api\/organizations\/recipe\/admin\/invitation-claim/);
+   if(init?.method!=="POST")return readState==="unavailable"?Response.json({error:"CLAIM_UNAVAILABLE"},{status:503}):Response.json(response(readState));
+   const body=JSON.parse(String(init.body)) as Record<string,unknown>;
+   mutations.push(body);
+   return Response.json(body.action==="prepare"?{...response("awaiting_verification"),token}:response("activated"));
+  },
+ );
+ const render=()=>workspace.render("AdminInvitationClaimPanel",{organizationId:tenant,invitationId:invitation,tenantReference:"recipe",language:"EN"});
+ const submit=()=>workspace.event("form","onSubmit",{preventDefault(){}});
+ const refresh=async()=>{await workspace.event("Refresh status","onClick");render();await workspace.flush();return render();};
+ render();await workspace.flush();
+ assert.match(render(),/Prepare attachment/);
+ await workspace.event("account","onChange",{target:{value:tenant}});
+ await workspace.event("reason","onChange","Prepare test receipt");
+ render();await submit();
+ assert.match(render(),new RegExp(token));
+ readState="awaiting_verification";
+ assert.match(await refresh(),new RegExp(token));
+ readState="unavailable";
+ assert.doesNotMatch(await refresh(),new RegExp(token));
+ readState="awaiting_verification";
+ assert.match(await refresh(),new RegExp(token));
+ readState="verified";
+ const verified=await refresh();
+ assert.doesNotMatch(verified,new RegExp(token));
+ assert.match(verified,/Activate attachment/);
+ assert.equal(mutations.length,1);
+ await workspace.event("reason","onChange","Activate test receipt");
+ render();await submit();
+ assert.match(render(),/The account is attached/);
+ assert.deepEqual(mutations,[
+  {action:"prepare",invitationId:invitation,reason:"Prepare test receipt",userId:tenant},
+  {action:"activate",invitationId:invitation,reason:"Activate test receipt"},
+ ]);
+});
+
+test("an existing confirmed recipient can set up MFA in the attachment page and resume a cleared manual code",async()=>{
+ const destination=invitationReferencePath(tenant,invitation)!;
+ const requests:Record<string,unknown>[]=[];
+ let reply:{status:number;payload:Record<string,unknown>}={status:403,payload:{error:"MFA_REQUIRED"}};
+ const confirmed={id:tenant,email:"invited@example.test",email_confirmed_at:"2026-12-01T10:00:00Z"};
+ const workspace=mountInvitationWorkspace("src/app/invitation-rattachement/page.tsx",{
+  "next/navigation":{useSearchParams:()=>new URL(destination,"https://p6one.test").searchParams},
+  "@/components/auth/AuthBrandFrame":{default:({children}:{children:React.ReactNode})=>createElement("main",null,children)},
+  "@/components/admin/InvitationSelfAccountReference":{default:()=>null},
+  "@/components/profile/MfaSecurityPanel":{default:()=>createElement("span",null,"Existing MFA settings")},
+  "@/lib/AuthContext":{useAuth:()=>({rawUser:confirmed,refreshUser:async()=>{}})},
+  "@/components/p6/p6SelectorLanguage":{useP6SelectorLanguage:()=>"EN"},
+ },async (url,init)=>{
+  assert.equal(url,"/api/auth/invitation-claim");assert.equal(init?.method,"POST");
+  requests.push(JSON.parse(String(init?.body)));
+  return Response.json(reply.payload,{status:reply.status});
+ });
+ const render=()=>workspace.render("default",{});
+ const submit=async()=>{
+  await workspace.event("code","onChange",{target:{value:token}});
+  render();await workspace.event("form","onSubmit",{preventDefault(){}});
+  return render();
+ };
+ assert.match(render(),/Set up two-factor authentication/);
+ assert.doesNotMatch(render(),/Existing MFA settings/);
+ const opensMfa=await submit();
+ assert.match(opensMfa,/Existing MFA settings/);
+ assert.match(opensMfa,/Complete two-factor authentication/);
+ assert.doesNotMatch(opensMfa,new RegExp(token));
+ reply={status:401,payload:{error:"SESSION_REQUIRED"}};
+ const sessionExpired=await submit();
+ assert.match(sessionExpired,new RegExp(encodeURIComponent(destination)));
+ assert.doesNotMatch(sessionExpired,new RegExp(token));
+ reply={status:200,payload:{state:"verified"}};
+ const verified=await submit();
+ assert.match(verified,/Your administrator still needs to activate/);
+ assert.doesNotMatch(verified,/Existing MFA settings|One-time code/);
+ assert.deepEqual(requests,Array.from({length:3},()=>({organizationId:tenant,invitationId:invitation,token})));
 });

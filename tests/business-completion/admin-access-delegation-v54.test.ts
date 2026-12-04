@@ -117,6 +117,27 @@ test("published order delegation binds the offer and receipt to an exact Commerc
  }
 });
 
+test("the managed register reads a suspended published-order rule with its original expiry",async()=>{
+ const suspendedAt="2026-12-03T08:30:00.123456+00:00";
+ const paused={...record,module_key:"commerce",scope_key:"contract",ends_at:suspendedAt,
+  suspension:{suspended_at:suspendedAt,original_ends_at:"2026-12-03T09:00:00+00:00"}};
+ const client=fixture({canSuspend:true,rows:[{...paused,effect:"allow"}]});
+ const result=await port.readManagedAdminAccess(client.db,tenant,user);
+ assert.deepEqual(result,{ok:true,rules:[paused],canShorten:false,canSuspend:true});
+ assert.equal(contract.canReactivateDelegation(paused,Date.parse("2026-12-03T08:40:00Z")),true);
+ assert.equal(contract.canShortenDelegation(paused,Date.parse("2026-12-03T08:40:00Z")),false);
+ assert.deepEqual(client.calls,[{name:"p6_admin_access_delegation_managed",args:{p_tenant:tenant,p_recipient:user}}]);
+});
+
+test("the delegation dialog bounds the register read and exposes a read-only retry",()=>{
+ const dialog=readFileSync("src/components/admin/AdminAccessDelegationDialog.tsx","utf8");
+ assert.match(dialog,/const registerKey=JSON.stringify\(\[tenantId,tenantReference,recipientId,readAttempt\]\)/);
+ assert.match(dialog,/const currentRegister=register\?\.key===registerKey\?register:null/);
+ assert.match(dialog,/AbortSignal\.timeout\(delegationRegisterTimeoutMs\)[\s\S]*AbortSignal\.any\(\[controller\.signal,deadline\]\)/);
+ assert.match(dialog,/signal\.throwIfAborted\(\);[\s\S]*kind:"ready"[\s\S]*!controller\.signal\.aborted\)setRegister\(\{key:registerKey,kind:"unavailable"\}\)/);
+ assert.match(dialog,/type="button" onClick=\{\(\)=>retryRead\(attempt=>attempt\+1\)\}/);
+});
+
 test("project offers preserve actual Finance eligibility and expiry, binding all identity fields",async()=>{
  const eligible=fixture();
  assert.deepEqual(await port.readAdminProjectDelegationOffers(eligible.db,tenant,user,project),

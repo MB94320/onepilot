@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {existsSync,readFileSync} from "node:fs";
 import {businessNavigationRouteVisible,delegatedAuditDestination,navigationModules,readScopedProjectNavigation,recentBusinessRoute,scopedBusinessDestinations,scopedPlanningNavigation,
  visibleBusinessNavigation} from "../../src/lib/business/navigation.ts";
+import {staffingWorkspaceQuery} from "../../src/lib/projects/staffingWorkspaceNavigation.ts";
 
 const tenant="10000000-0000-4000-8000-000000000001";
 const project="20000000-0000-4000-8000-000000000001";
@@ -103,6 +104,27 @@ test("exact Staffing opens only the authorized project and never implies WBS or 
  assert.equal(recentBusinessRoute(href+"/other",new URLSearchParams(),[],false,read),null);
  assert.equal(readScopedProjectNavigation({...candidate,staffing_destinations:[item]},tenant),null);
  assert.equal(readScopedProjectNavigation({...candidate,staffing_destinations:[candidate.destinations[0]],staffing_complete:true},tenant),null);
+});
+
+test("Staffing views share the exact authorized object, with normalized period and no inherited parent permission",()=>{
+ const item={...candidate.destinations[0],scope:"resources.staffing"};
+ const read=readScopedProjectNavigation({...candidate,destinations:[],staffing_destinations:[item],staffing_complete:true},tenant);
+ assert.ok(read);
+ const href="/projects/staffing/"+project;
+ const period="from=2027-03-01&to=2027-03-05";
+ const table=new URLSearchParams("view=table&"+period+"&resource=ignored&scope=tenant&projectId=foreign");
+ assert.equal(recentBusinessRoute(href,table,[],false,read)?.href,href+"?view=table&"+period);
+ assert.equal(recentBusinessRoute(href,new URLSearchParams(period),[],false,read)?.href,href+"?"+period);
+ assert.equal(recentBusinessRoute(href,table,["projects","resources"],false,null),null);
+ assert.equal(recentBusinessRoute("/projects/staffing/30000000-0000-4000-8000-000000000001",table,[],false,read),null);
+ assert.equal(recentBusinessRoute(href,table,[],false,{...read,staffing_destinations:[]}),null);
+ for(const invalid of ["from=2027-03-01",period+"&from=2027-03-04","from=2027-02-29&to=2027-03-05","from=2027-03-06&to=2027-03-01"]){
+  const search=new URLSearchParams(invalid);
+  assert.equal(staffingWorkspaceQuery(search).period.kind,"invalid");
+  assert.equal(recentBusinessRoute(href,search,[],false,read),null);
+ }
+ assert.equal(staffingWorkspaceQuery(new URLSearchParams("view=admin&"+period)).view,"cards");
+ assert.equal(staffingWorkspaceQuery(new URLSearchParams("view=table&view=table&"+period)).view,"cards");
 });
 
 test("Home loads the parent business model only for whole-module access",()=>{

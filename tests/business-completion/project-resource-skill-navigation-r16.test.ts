@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
+import {staffingWorkspaceViews} from '../../src/lib/projects/staffingWorkspaceNavigation.ts';
 import ts from 'typescript';
 import {projectResourceSourceState} from '../../src/lib/projects/projectResourceSourceState.ts';
 import {projectResourceProjectionReturnHref} from '../../src/lib/projects/projectDetailNavigation.ts';
@@ -219,6 +220,15 @@ test('the scoped staffing component uses the exact aggregate endpoint and reject
    policies.push(value);return body({children});
   }},
   '@/components/p6/P6FullscreenSurface':{P6FullscreenSurface:body},
+  '@/components/p6/P6ViewSwitcher':{P6ViewSwitcher:empty},
+  '@/components/p6/P6DataTable':{P6DataTable:({rows,columns,canCopy,canExport}:{
+   rows:Row[];columns:(typeof exports)[number]['columns'];canCopy:boolean;canExport:boolean;
+  })=>{
+   assert.equal(canCopy,false);
+   assert.equal(canExport,false);
+   return React.createElement('table',null,React.createElement('tbody',null,rows.map(row=>
+    React.createElement('tr',{key:row.measure},columns.map(column=>React.createElement('td',{key:column.key},String(column.value(row))))))));
+  }},
   './ProjectVisualActions':{default:(props:Visual)=>{actions.push(props);return props.betweenActions;}},
   '@/components/ui/DataExportMenu':{default:(props:(typeof exports)[number])=>{exports.push(props);return null;}},
   '@/components/p6/P6Primitives':{P6Button:empty,P6CoverageNotice:empty,P6KpiGrid:body,P6SectionCard:body},
@@ -226,6 +236,7 @@ test('the scoped staffing component uses the exact aggregate endpoint and reject
   '@/lib/p6-ui/copyData':{p6CopyDataText},
   '@/lib/p6-ui/exportAuthorization':{exportDeniedMessage},
   '@/lib/projects/staffingCapacityTotals':capacity,
+  '@/lib/projects/staffingWorkspaceNavigation':{staffingWorkspaceViews},
  };
  const transpiled=ts.transpileModule(readFileSync('src/components/projects/ProjectStaffingCapacityTotals.tsx','utf8'),{
   compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022},
@@ -262,12 +273,21 @@ test('the scoped staffing component uses the exact aggregate endpoint and reject
   returned=stale;
   for(const authorize of authorizeAll)await assert.rejects(authorize(),{message:exportDeniedMessage});
  }
+ const table=()=>renderToStaticMarkup(React.createElement(component,{...props,projectWorkloadOnly:true,
+  scopedDisplay:{view:'table',onChange:()=>{}}}));
+ const tableHtml=table();
+ assert.match(tableHtml,/<td>Assigned workload<\/td><td>8<\/td>/);
+ assert.match(tableHtml,/<td>Unfilled demand<\/td><td>4<\/td>/);
+ assert.doesNotMatch(tableHtml,/absence|contractual capacity|remaining availability/i);
+ assert.deepEqual(queries.at(-1)?.queryKey,queries[1].queryKey);
+ assert.equal(policies.length,2);
  returned=full;
  await assert.rejects(queries[1].queryFn(request),/unavailable/);
  queryData=await queries[2].queryFn(request);
  assert.deepEqual(queryData,{kind:'full',totals:full});
+ assert.doesNotMatch(table(),/<table|Absence deduction|Contractual capacity/);
  renderToStaticMarkup(React.createElement(component,props));
- assert.equal(policies.length,1);
+ assert.equal(policies.length,2);
  status=403;
  for(const authorize of authorizeAll)await assert.rejects(authorize(),{message:exportDeniedMessage});
  await assert.rejects(queries[1].queryFn(request),/denied/);

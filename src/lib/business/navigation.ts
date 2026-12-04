@@ -1,5 +1,6 @@
 import {businessLabel} from './labels.ts';
 import {delegatedPlanningRequest,delegatedWbsRelativePath} from '../projects/planningWorkspaceNavigation.ts';
+import {staffingWorkspaceQuery} from '../projects/staffingWorkspaceNavigation.ts';
 import {scopedWorkspaceRoutes} from './scopedWorkspaceRoutes.ts';
 /** Compact shell destinations. This registry never grants an entitlement or permission. */
 export const BusinessNavigationRegistry=[
@@ -105,7 +106,7 @@ export function recentBusinessRoute(path:string,search:Pick<URLSearchParams,"get
  const entry=navigationEntryForPath(path);
  if(!entry||entry.key==="home")return null;
  const scoped=scopedProjectRouteNavigation(path,search,project);
- if(scoped.kind==="scoped")return {entry,href:scoped.href,scoped};
+ if(scoped.kind==="scoped")return scoped.href?{entry,href:scoped.href,scoped}:null;
  if(scoped.kind==="denied"||!businessNavigationRouteVisible(path,entry.module,navigationModules(allowedModules,project),canAccessPilotageRegistry))return null;
  return {entry,href:path,scoped:null};
 }
@@ -115,7 +116,10 @@ export function scopedProjectRouteNavigation(path:string,search:Pick<URLSearchPa
  if(path===staffingPath||path.startsWith(staffingPath+"/")){
   const item=project?.staffing_destinations?.find(destination=>delegatedStaffingRelativePath(destination.project_id)===path);
   if(!item)return {kind:"denied"} as const;
-  return {kind:"scoped",badgeHref:path,href:path,label:[item.code,item.name,"Staffing"].filter(Boolean).join(" · ")} as const;
+  const {view,period,query}=staffingWorkspaceQuery(search);
+  const suffix=query.toString();
+  return {kind:"scoped",badgeHref:path,staffingView:view,href:period.kind==='invalid'?null:(suffix?path+"?"+suffix:path),
+   label:[item.code,item.name,"Staffing"].filter(Boolean).join(" · ")} as const;
  }
  return scopedPlanningNavigation(path,search,project);
 }

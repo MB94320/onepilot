@@ -5,8 +5,7 @@ import {useEffect,useState} from "react";
 import {P6Button,P6PropertyGrid,P6SemanticBadge} from "@/components/p6/P6Primitives";
 import {formatP6Date} from "@/lib/p6-ui/formatters";
 import {subscriptionStatePresentation} from "@/lib/subscription/presentation";
-import {organizationContractStates,organizationLicenceContextKey,type OrganizationContractProjection} from "@/lib/admin/adminOrganizationContract";
-import {manualDemoLicenceEnvironment} from "@/lib/subscription/manualDemoLicence";
+import {organizationContractLicenceHref,organizationContractStates,type OrganizationContractRead} from "@/lib/admin/adminOrganizationContract";
 
 const copy={
  FR:{
@@ -38,7 +37,7 @@ export function AdminOrganizationContract({organization,language,registerHref}:{
 }){
  const labels=copy[language];
  const [refresh,setRefresh]=useState(0);
- const [projection,setProjection]=useState<OrganizationContractProjection|"unavailable"|"mfa"|null>(null);
+ const [projection,setProjection]=useState<OrganizationContractRead|"unavailable"|"mfa"|null>(null);
  useEffect(()=>{
   const controller=new AbortController();
   const query=new URLSearchParams({organization});
@@ -63,8 +62,9 @@ export function AdminOrganizationContract({organization,language,registerHref}:{
  },[organization,refresh]);
 
  const date=(value:string|null)=>formatP6Date(value,{locale:language==="FR"?"fr":"en",timeZone:"UTC",fallback:labels.unknown});
- const contract=projection&&typeof projection==="object"&&projection.state==="available"?projection.contract:null;
- const mayOpenLicence=projection&&typeof projection==="object"&&manualDemoLicenceEnvironment(process.env.NEXT_PUBLIC_SUPABASE_URL);
+ const source=projection&&typeof projection==="object"&&projection.organization_id===organization?projection:null;
+ const contract=source?.state==="available"?source.contract:null;
+ const licenceHref=organizationContractLicenceHref(source,organization,registerHref);
  return <section aria-label={labels.title} className="mt-4 space-y-3 border-t border-slate-200 pt-3 dark:border-slate-700">
   <h3 className="text-sm font-semibold">{labels.title}</h3>
   <div role="status" className="space-y-2 text-[13px]">
@@ -82,7 +82,7 @@ export function AdminOrganizationContract({organization,language,registerHref}:{
   {projection!==null&&<div className="flex flex-wrap items-center gap-3">
    <P6Button onClick={()=>{setProjection(null);setRefresh(value=>value+1);}}>{labels.retry}</P6Button>
    {projection!=="mfa"&&<Link href={registerHref} className="text-[13px] font-semibold underline">{labels.register}</Link>}
-   {mayOpenLicence&&<Link href={`${registerHref}?${new URLSearchParams({[organizationLicenceContextKey]:organization})}`} className="text-[13px] font-semibold underline">{labels.manage}</Link>}
+   {licenceHref&&<Link href={licenceHref} className="text-[13px] font-semibold underline">{labels.manage}</Link>}
   </div>}
  </section>;
 }

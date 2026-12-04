@@ -2,7 +2,7 @@
 
 import {useEffect,useRef,useState} from "react";
 import Link from "next/link";
-import {P6CoverageNotice,P6Modal} from "@/components/p6/P6Primitives";
+import {P6Button,P6CoverageNotice,P6Modal} from "@/components/p6/P6Primitives";
 import {P6ReasonField} from "@/components/p6/P6ReasonField";
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import {domainLabel} from "@/lib/p6-ui/domainLabels";
@@ -24,7 +24,7 @@ const fr={
  module:"Module",permission:"Permission",scope:"Périmètre",project:"Projet",planning:"Planification WBS du projet",planningRead:"Lecture des tâches et dépendances du WBS pour ce projet.",rule:"Délégation",start:"Début (facultatif)",end:"Échéance",
  duration:"Durée",temporary:"Temporaire",permanent:"Permanente",recordedEnd:"Échéance sélectionnée",
  noEnd:"Sans échéance",select:"Sélectionner",current:"Échéance actuelle",unavailable:"Les délégations autorisées ne sont pas disponibles.",
- retry:"Fermez la fenêtre puis réessayez depuis la fiche utilisateur.",localDates:"Les dates saisies utilisent le fuseau horaire de votre navigateur.",
+ retry:"Relire les délégations",retryHint:"La relecture ne relance aucune opération.",localDates:"Les dates saisies utilisent le fuseau horaire de votre navigateur.",
  loading:"Lecture des délégations…",noOptions:"Aucune attribution disponible pour ce compte.",
  empty:"Aucune délégation gérée pour ce compte.",delegations:"Délégations gérées",wbsLink:"Lien WBS du bénéficiaire",
  introduction:"Les choix proviennent du catalogue délégable. Les droits effectifs sont vérifiés par le serveur pour chaque action.",
@@ -49,7 +49,7 @@ const en:typeof fr={
  module:"Module",permission:"Permission",scope:"Scope",project:"Project",planning:"Project WBS planning",planningRead:"Read WBS tasks and dependencies for this project.",rule:"Delegation",start:"Start (optional)",end:"Expiry",
  duration:"Duration",temporary:"Temporary",permanent:"Permanent",recordedEnd:"Selected expiry",
  noEnd:"No expiry",select:"Select",current:"Current expiry",unavailable:"Authorized delegations are unavailable.",
- retry:"Close this window and retry from the user record.",localDates:"Entered dates use your browser time zone.",
+ retry:"Reload delegations",retryHint:"Reloading does not retry any operation.",localDates:"Entered dates use your browser time zone.",
  loading:"Loading delegations…",noOptions:"No assignment is available for this account.",
  empty:"No managed delegations for this account.",delegations:"Managed delegations",wbsLink:"Recipient WBS link",
  introduction:"Choices come from the delegable catalogue. The server verifies effective permissions on every action.",
@@ -69,6 +69,8 @@ const en:typeof fr={
  validation:"Check the selected validity window and scope.",denied:"Your session or scope does not allow this action.",
 };
 export const adminAccessDelegationCopy={FR:fr,EN:en};
+const delegationRegisterTimeoutMs=12_000;
+type RegisterRead={key:string;kind:"unavailable"}|{key:string;kind:"ready";rows:AdminAccessDelegationRule[];shorten:boolean;suspend:boolean};
 const optionKey=(item:AdminAccessDelegationOption)=>[item.module_key,item.permission_key,item.scope_key].join("|");
 function instant(value:string){
  if(!value)return null;
@@ -82,11 +84,13 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
 }){
  const copy=adminAccessDelegationCopy[language];
  const locale=language==="EN"?"en":"fr";
- const [rows,setRows]=useState<AdminAccessDelegationRule[]|null>(null);
  const [openedAt]=useState(()=>Date.now());
- const [readFailed,setReadFailed]=useState(false);
+ const [readAttempt,retryRead]=useState(0);
+ const [register,setRegister]=useState<RegisterRead|null>(null);
+ const registerKey=JSON.stringify([tenantId,tenantReference,recipientId,readAttempt]);
+ const currentRegister=register?.key===registerKey?register:null;
+ const rows=currentRegister?.kind==="ready"?currentRegister.rows:null;
  const [operation,setOperation]=useState<"create"|"extend"|"shorten"|"suspend"|"reactivate"|"revoke">("create");
- const [capabilities,setCapabilities]=useState({shorten:false,suspend:false});
  const [moduleKey,setModuleKey]=useState("");
  const [optionSelection,setOptionSelection]=useState("");
  const [projectId,setProjectId]=useState("");
@@ -105,21 +109,24 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
   const url="/api/organizations/"+encodeURIComponent(tenantReference)+"/admin/delegations?recipient="+encodeURIComponent(recipientId);
   async function load(){
    try{
-    const response=await fetch(url,{signal:controller.signal,cache:"no-store"});
+    const deadline=AbortSignal.timeout(delegationRegisterTimeoutMs);
+    const signal=AbortSignal.any([controller.signal,deadline]);
+    const response=await fetch(url,{signal,cache:"no-store"});
+    if(!response.ok)throw Error();
     const payload=await response.json() as {organization_id?:string;user_id?:string;rules?:unknown[];can_shorten?:unknown;can_suspend?:unknown};
-    if(!response.ok||payload.organization_id!==tenantId||payload.user_id!==recipientId||!Array.isArray(payload.rules))throw Error();
+    if(payload.organization_id!==tenantId||payload.user_id!==recipientId||!Array.isArray(payload.rules))throw Error();
     const loaded=payload.rules.map(value=>adminAccessDelegationRule(value,tenantId));
     if(loaded.some(rule=>rule===null||rule.user_id!==recipientId||rule.revoked_at!==null))throw Error();
-    if(!controller.signal.aborted){
-     setRows(loaded.filter(rule=>rule!==null));setCapabilities({shorten:payload.can_shorten===true,suspend:payload.can_suspend===true});
-    }
+    signal.throwIfAborted();
+    setRegister({key:registerKey,kind:"ready",rows:loaded.filter(rule=>rule!==null),
+     shorten:payload.can_shorten===true,suspend:payload.can_suspend===true});
    }catch{
-    if(!controller.signal.aborted)setReadFailed(true);
+    if(!controller.signal.aborted)setRegister({key:registerKey,kind:"unavailable"});
    }
   }
   void load();
   return ()=>controller.abort();
- },[recipientId,tenantId,tenantReference]);
+ },[recipientId,tenantId,tenantReference,registerKey]);
 
  const eligibleProjects=projects.filter(project=>project.organization_id===tenantId);
  const selectableOptions=canCreate?options.filter(option=>isAdminPilotageDelegationOption(option)||isAdminPublishedOrderDelegationOption(option)||
@@ -162,9 +169,10 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  },[projectKey,scopeId,offerScope,recipientId,tenantId,tenantReference]);
  const extendable=rows?.filter(rule=>!rule.suspension&&(isAdminProjectDelegationOption(rule)||isAdminPublishedOrderDelegationOption(rule))&&rule.ends_at!==null&&Date.parse(rule.ends_at)>openedAt&&options.some(option=>sameDelegationOption(option,rule)))??[];
  const activeRules=rows?.filter(rule=>canShortenDelegation(rule,openedAt))??[];
- const shortenable=capabilities.shorten?activeRules:[];
- const suspendable=capabilities.suspend?activeRules:[];
- const reactivatable=capabilities.suspend?rows?.filter(rule=>canReactivateDelegation(rule,openedAt))??[]:[];
+ const shortenable=currentRegister?.kind==="ready"&&currentRegister.shorten?activeRules:[];
+ const canSuspend=currentRegister?.kind==="ready"&&currentRegister.suspend;
+ const suspendable=canSuspend?activeRules:[];
+ const reactivatable=canSuspend?rows?.filter(rule=>canReactivateDelegation(rule,openedAt))??[]:[];
  const rulesByOperation={create:[],extend:extendable,shorten:shortenable,suspend:suspendable,reactivate:reactivatable,revoke:rows??[]};
  const availableRules=rulesByOperation[operation];
  const selectedRule=availableRules.find(rule=>rule.id===grantId);
@@ -207,7 +215,8 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  return <P6Modal title={copy.title} open onClose={onClose} loading={saving} destructive={operation==="revoke"} onConfirm={valid?submit:undefined}>
   <p className="text-sm font-semibold">{copy.recipient} · {recipient}</p>
   <p className="text-sm">{copy.introduction}</p>
-  {readFailed?<P6CoverageNotice title={copy.unavailable} tone="warning">{copy.retry}</P6CoverageNotice>:rows===null
+  {currentRegister?.kind==="unavailable"?<P6CoverageNotice title={copy.unavailable} tone="warning"
+   action={<P6Button type="button" onClick={()=>retryRead(attempt=>attempt+1)}>{copy.retry}</P6Button>}>{copy.retryHint}</P6CoverageNotice>:rows===null
    ?<p role="status" className="text-sm">{copy.loading}</p>:<>
    <section aria-label={copy.delegations} className="space-y-1">
     <h3 className="text-sm font-semibold">{copy.delegations}</h3>

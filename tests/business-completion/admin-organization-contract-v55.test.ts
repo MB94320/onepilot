@@ -3,6 +3,7 @@ import {readFileSync} from "node:fs";
 import {test} from "node:test";
 import * as contract from "../../src/lib/admin/adminOrganizationContract.ts";
 import * as registry from "../../src/lib/admin/platformOrganizationLookup.ts";
+import * as licence from "../../src/lib/subscription/manualDemoLicence.ts";
 import {createRequire} from "node:module";
 import ts from "typescript";
 const {projectOrganizationContract}=contract;
@@ -28,7 +29,12 @@ test("licence navigation preserves only the exact authorized company through rel
  const company=readFileSync("src/components/admin/AdminOrganizationContract.tsx","utf8");
  const operations=readFileSync("src/components/admin/AdminSaasControlPlane.tsx","utf8");
  const workspace=readFileSync("src/components/admin/AdminWorkspace.tsx","utf8");
- assert.match(company,/\[organizationLicenceContextKey\]:organization/);
+ assert.match(company,/organizationContractLicenceHref\(source,organization,registerHref\)/);
+ const register="/platform/admin/subscriptions";
+ assert.equal(contract.organizationContractLicenceHref({state:"empty",organization_id:org,can_manage_licence:true},org,register),
+  register+"?"+new URLSearchParams({[contract.organizationLicenceContextKey]:org}));
+ assert.equal(contract.organizationContractLicenceHref({state:"empty",organization_id:org},org,register),null);
+ assert.equal(contract.organizationContractLicenceHref({state:"empty",organization_id:subscription,can_manage_licence:true},org,register),null);
  assert.match(workspace,/licenceContext=\{organizationLicenceContext\(search.getAll\(organizationLicenceContextKey\)\)\}/);
  assert.match(operations,/disabled=\{licenceContext.state!=="all"\}/);
  assert.match(operations,/row.organization_id===licenceContext.id/);
@@ -69,8 +75,10 @@ class AdminDenied extends Error {readonly status=403;}
 const routeSource=ts.transpileModule(readFileSync("src/app/api/platform/admin/organization-contract/route.ts","utf8"),{
  compilerOptions:{module:ts.ModuleKind.CommonJS},
 }).outputText;
-function mountContract({identity=null,registryData=registryReceipt,subscriptions=[row],aal2=true,simulated=false}:{
+function mountContract({identity=null,registryData=registryReceipt,subscriptions=[row],aal2=true,simulated=false,demo=false,
+ assignment=[],lifecycle=[],capabilityError=false}:{
  identity?:{id:string}|null;registryData?:unknown;subscriptions?:unknown;aal2?:boolean;simulated?:boolean;
+ demo?:boolean;assignment?:unknown;lifecycle?:unknown;capabilityError?:boolean;
  }={}){
  const calls:unknown[]=[];
  const db={
@@ -90,6 +98,10 @@ function mountContract({identity=null,registryData=registryReceipt,subscriptions
   },
   rpc:async(name:string,args:unknown)=>{
    calls.push([name,args]);
+   if(name==="p6_admin_manual_subscription_targets"||name==="p6_admin_manual_subscription_lifecycle_targets"){
+    if(capabilityError)throw new Error("unavailable commercial source");
+    return {error:null,data:name==="p6_admin_manual_subscription_targets"?assignment:lifecycle};
+   }
    assert.equal(name,"p6_admin_platform_organization_registry");
    return {error:null,data:registryData};
   },
@@ -102,6 +114,7 @@ function mountContract({identity=null,registryData=registryReceipt,subscriptions
   "@/lib/admin/platformOrganizationLookup":registry,
   "@/lib/server/admin/context":{getAdminContext:async()=>({scope:"platform",activeTenantId:null,authoritySource:"platform_superadmin"})},
   "@/lib/server/authorization/requireOrganizationAccess":{ROLE_SIMULATION_COOKIE:"fixture-simulation"},
+  "@/lib/subscription/manualDemoLicence":{...licence,manualDemoLicenceEnvironment:()=>demo},
   "@/lib/supabase/server":{createClient:async()=>db},
  };
  const port=createRequire(import.meta.url);
@@ -115,7 +128,7 @@ test("actual contract route recovers the non-member registry identity and reads 
  const response=await mounted.get();
  assert.equal(response.status,200);
  assert.equal(response.headers.get("cache-control"),"private, no-store");
- assert.deepEqual(await response.json(),{organization_id:org,...projectOrganizationContract([row],org)});
+ assert.deepEqual(await response.json(),{organization_id:org,...projectOrganizationContract([row],org),can_manage_licence:false});
  assert.deepEqual(mounted.calls.slice(0,3),["organizations",["p6_admin_platform_organization_registry",{
   p_offset:0,p_field:"reference",p_query:org,
  }],"platform_subscriptions"]);
@@ -125,9 +138,33 @@ test("actual contract route recovers the non-member registry identity and reads 
  assert.equal((await legacy.get()).status,200);
  assert.deepEqual(legacy.calls.slice(0,2),["organizations","platform_subscriptions"]);
  const empty=mountContract({subscriptions:[]});
- assert.deepEqual(await (await empty.get()).json(),{organization_id:org,state:"empty"});
+ assert.deepEqual(await (await empty.get()).json(),{organization_id:org,state:"empty",can_manage_licence:false});
  const contaminated=mountContract({subscriptions:[{...row,organization_id:foreignOrg}]});
  assert.equal((await contaminated.get()).status,503);
+});
+
+test("the company sheet exposes the pinned licence command only when an existing canonical target matches",async()=>{
+ const offered=mountContract({demo:true,subscriptions:[],assignment:[org]});
+ assert.deepEqual(await (await offered.get()).json(),{organization_id:org,state:"empty",can_manage_licence:true});
+ assert.deepEqual(offered.calls.at(-1),["p6_admin_manual_subscription_targets",undefined]);
+ assert.ok(!offered.calls.some(call=>Array.isArray(call)&&call[0]==="p6_admin_manual_subscription_lifecycle_targets"));
+ const active=mountContract({demo:true,assignment:[foreignOrg],lifecycle:[subscription]});
+ assert.deepEqual(await (await active.get()).json(),{organization_id:org,...projectOrganizationContract([row],org),can_manage_licence:true});
+ assert.deepEqual(active.calls.slice(-2),[["p6_admin_manual_subscription_targets",undefined],["p6_admin_manual_subscription_lifecycle_targets",undefined]]);
+ for(const noAuthority of [
+  mountContract({demo:true,assignment:[foreignOrg],lifecycle:[org]}),
+  mountContract({demo:true,assignment:[org,10],lifecycle:[subscription,10]}),
+  mountContract({demo:true,assignment:[org],capabilityError:true}),
+  mountContract({demo:true,lifecycle:[subscription],subscriptions:[{...row,status:"cancelled"}]}),
+  mountContract({assignment:[org],lifecycle:[subscription]}),
+ ]){
+  const response=await noAuthority.get();
+  assert.equal(response.status,200);
+  const result=await response.json();
+  assert.equal(result.organization_id,org);
+  assert.equal(result.state,"available");
+  assert.equal(result.can_manage_licence,false);
+ }
 });
 
 test("actual contract route denies AAL1, simulation and identities absent from the authorized registry before contract access",async()=>{

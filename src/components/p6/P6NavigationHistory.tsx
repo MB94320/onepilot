@@ -55,7 +55,12 @@ export function useP6RecentVisits() {
     if(!route)return [];
     const {entry,scoped}=route;
     const moduleLabel = getShellModuleLabel(copy, entry.module, entry.label);
-    return [{href:base.slice(0,-1)+route.href,visitedAt:item.visitedAt,moduleLabel,
-      label:scoped?("view" in scoped?`${planningViewLabels[scoped.view]} · ${scoped.label}`:scoped.label):getShellRecentRouteLabel(copy,path,moduleLabel)}];
+    let label=getShellRecentRouteLabel(copy,path,moduleLabel);
+    if(scoped&&"view" in scoped)label=`${planningViewLabels[scoped.view]} · ${scoped.label}`;
+    if(scoped&&"staffingView" in scoped){
+      const representation=scoped.staffingView==="table"?(language==="EN"?"Table":"Tableau"):(language==="EN"?"Cards":"Cartes");
+      label=`${representation} · ${scoped.label}`;
+    }
+    return [{href:base.slice(0,-1)+route.href,visitedAt:item.visitedAt,moduleLabel,label}];
   });
 }
