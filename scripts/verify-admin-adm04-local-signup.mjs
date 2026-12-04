@@ -1,8 +1,10 @@
 import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { docker } from './mfa-production-like-runtime.mjs';
+import { installAttachmentFixture, verifyAttachment } from './admin-adm04-local-attachment.mjs';
 import { signupFrontend, verifySignupInBrowser } from './admin-adm04-local-signup-browser.mjs';
 import { invitationReferencePath } from '../src/lib/admin/adminInvitationClaim.ts';
 
@@ -14,7 +16,7 @@ const target = 'adm04_signup';
 const password = () => randomBytes(32).toString('hex');
 const containers = [];
 const [mode, ...rest] = process.argv.slice(2);
-assert.ok(!rest.length && (mode === undefined || mode === "--app-callback" || mode === "--browser"), "Unknown recipe mode");
+assert.ok(!rest.length && (mode === undefined || mode === "--app-callback" || mode === "--browser" || mode === "--attachment"), "Unknown recipe mode");
 const recipeOrigin = mode ? signupFrontend : "http://p6one-local.invalid";
 const callbackSources = mode === "--app-callback" ? Object.fromEntries(
   ["app/auth/callback/route", "lib/auth/invitationSignup", "lib/auth/loginDestination", "lib/admin/adminInvitationClaim"]
@@ -149,6 +151,17 @@ try {
   stage = 'database readiness';
   await waitFor(() => docker(['exec', database, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', target]));
   const authPassword = password();
+  const jwtSecret = password();
+  const sql = query => {
+    const result = spawnSync('docker', ['exec', '-i', database, 'psql', '-X', '-w', '-q', '-At', '-U', 'postgres', '-d', target,
+      '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose'], { input: query, encoding: 'utf8', windowsHide: true });
+    if (result.status !== 0) {
+      const state = result.stderr?.match(/ERROR: +([0-9A-Z]{5}):/)?.[1] ?? 'UNKNOWN';
+      const guard = result.stderr?.match(/ERROR: +[0-9A-Z]{5}: ([A-Z_]{8,90})\r?\n/)?.[1];
+      throw new Error(guard ? state + '/' + guard : state);
+    }
+    return result.stdout.trim();
+  };
   stage = 'database bootstrap';
   docker(['exec', '-i', database, 'psql', '-X', '-w', '-U', 'postgres', '-d', target, '-v', 'ON_ERROR_STOP=1'],
     `CREATE ROLE supabase_auth_admin LOGIN PASSWORD '${authPassword}';
@@ -159,7 +172,7 @@ try {
     GOTRUE_DB_DRIVER: 'postgres', GOTRUE_DB_DATABASE_URL: `postgres://supabase_auth_admin:${authPassword}@db:5432/${target}?search_path=auth`,
     GOTRUE_SITE_URL: recipeOrigin, GOTRUE_URI_ALLOW_LIST: recipeOrigin + "/auth/callback",
     GOTRUE_DISABLE_SIGNUP: 'false', GOTRUE_EXTERNAL_EMAIL_ENABLED: 'true', GOTRUE_MAILER_AUTOCONFIRM: 'false',
-    GOTRUE_JWT_SECRET: password(), GOTRUE_JWT_AUD: 'authenticated', GOTRUE_JWT_DEFAULT_GROUP_NAME: 'authenticated',
+    GOTRUE_JWT_SECRET: jwtSecret, GOTRUE_JWT_AUD: 'authenticated', GOTRUE_JWT_DEFAULT_GROUP_NAME: 'authenticated',
     GOTRUE_MFA_TOTP_ENROLL_ENABLED: 'true', GOTRUE_MFA_TOTP_VERIFY_ENABLED: 'true',
     GOTRUE_SMTP_HOST: 'mail', GOTRUE_SMTP_PORT: '1025', GOTRUE_SMTP_ADMIN_EMAIL: 'notifications@p6one.invalid',
     GOTRUE_LOG_LEVEL: 'error',
@@ -168,19 +181,38 @@ try {
   const runner = run('probe', 'node:24.12.0-bookworm', {}, [
     '--mount', `type=bind,source=${modules},target=/node_modules,readonly`,
   ], ['node', '-e', 'setInterval(() => {}, 60000)']);
+  stage = 'Auth readiness';
+  await waitFor(() => docker(['exec', runner, 'node', '-e',
+    'fetch("http://auth:8080/health", {signal: AbortSignal.timeout(2000)}).then(r => {if (!r.ok) process.exit(1); console.log("ready");}).catch(() => process.exit(1))']));
+  if (mode === "--attachment") {
+    stage = 'attachment schema and canonical migration installation';
+    const restPassword = password();
+    installAttachmentFixture((query, label) => {
+      try { return sql(query); } catch (error) { stage = 'schema ' + label + ' ' + error.message; throw error; }
+    }, restPassword);
+    run('rest', 'public.ecr.aws/supabase/postgrest:v14.12', {
+      PGRST_DB_URI: `postgres://authenticator:${restPassword}@db:5432/${target}`, PGRST_DB_SCHEMAS: 'public',
+      PGRST_DB_ANON_ROLE: 'anon', PGRST_JWT_SECRET: jwtSecret, PGRST_JWT_AUD: 'authenticated',
+      PGRST_SERVER_PORT: '3000', PGRST_LOG_LEVEL: 'error',
+    });
+    stage = 'PostgREST readiness';
+    await waitFor(() => docker(['exec', runner, 'node', '-e',
+      'fetch("http://rest:3000/", {signal: AbortSignal.timeout(2000)}).then(r => {if (!r.ok) process.exit(1); console.log("ready");}).catch(() => process.exit(1))']));
+  }
   stage = 'network confinement';
   for (const id of containers) {
     const networks = JSON.parse(docker(['inspect', '--format', '{{json .NetworkSettings.Networks}}', id]));
     assert.deepEqual(Object.keys(networks), [network]);
     assert.equal(docker(['port', id]), '');
   }
-  stage = 'Auth readiness';
-  await waitFor(() => docker(['exec', runner, 'node', '-e',
-    'fetch("http://auth:8080/health", {signal: AbortSignal.timeout(2000)}).then(r => {if (!r.ok) process.exit(1); console.log("ready");}).catch(() => process.exit(1))']));
+
   stage = 'account and confirmation proof';
   const destination = invitationReferencePath('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002');
   assert.ok(destination);
-  if (mode === "--browser") {
+  if (mode === "--attachment") {
+    stage = "confirmed account attachment through canonical PostgREST commands";
+    verifyAttachment(runner, sql, recipeOrigin);
+  } else if (mode === "--browser") {
     await verifySignupInBrowser(runner, destination);
   } else {
     const result = docker(['exec', '-i', runner, 'node', '--input-type=module', '-'], `(${verifySignup})(${JSON.stringify(destination)},${JSON.stringify(callbackSources)});`);
@@ -189,7 +221,7 @@ try {
       confirmationRequired: true, pkce: true, appCallback: callbackSources !== null, referencesPreserved: true, invitationCodeInUrl: false, assurance: 'aal2' }));
   }
 } catch (error) {
-  console.error(error instanceof Error && error.message.startsWith('ADM04_LOCAL_AUTH_BROWSER_FAILED phase=')
+  console.error(error instanceof Error && (error.message.startsWith('ADM04_LOCAL_AUTH_BROWSER_FAILED phase=') || /^ADM04_ATTACHMENT_ASSERT_RPC_[A-Z0-9_]{1,170}$/.test(error.message))
     ? error.message : `ADM04_LOCAL_AUTH_RUNTIME_FAILED stage=${stage}`);
   process.exitCode = 1;
 } finally {

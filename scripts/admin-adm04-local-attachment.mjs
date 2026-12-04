@@ -1,0 +1,176 @@
+import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { docker } from './mfa-production-like-runtime.mjs';
+
+const tenant = '00000000-0000-4000-8000-000000000001';
+const invitation = '00000000-0000-4000-8000-000000000002';
+const outside = '00000000-0000-4000-8000-000000000003';
+const issuerEmail = 'adm04-issuer@p6one.invalid';
+const recipientEmail = 'adm04-recipient@p6one.invalid';
+const modules = ['profile', 'projects'];
+const command = 'p6_admin_invitation_command';
+const publicClaim = 'p6_admin_invitation_claim_';
+const reason = 'Recette synthétique locale ADM-04';
+
+export function installAttachmentFixture(sql, dbPassword) {
+  assert.match(dbPassword, /^[a-f0-9]{64}$/);
+  sql(readFileSync(new URL('./sql/admin-adm04-local-attachment-fixture.sql', import.meta.url), 'utf8'), 'fixture');
+  for (const name of ['admin-tenant-membership-lifecycle', 'admin-tenant-invitation-commands', 'admin-tenant-invitation-claim']) {
+    sql(readFileSync(new URL(`../docs/p6one-v18/candidates/${name}.sql`, import.meta.url), 'utf8'), name);
+  }
+  sql(`CREATE ROLE authenticator LOGIN NOINHERIT PASSWORD '${dbPassword}'; GRANT anon,authenticated TO authenticator;`, 'PostgREST roles');
+}
+
+// Runs inside the internal network; nothing about the identity or captured mail
+// is emitted by the host script. Only its eventual assertion results are printed.
+async function createActor(email, origin) {
+  const { strict: check } = await import('node:assert');
+  const { createHmac, randomBytes } = await import('node:crypto');
+  const { AuthClient } = await import('@supabase/auth-js');
+  const authOrigin = 'http://auth:8080';
+  const auth = new AuthClient({ url: authOrigin, flowType: 'pkce', autoRefreshToken: false,
+    detectSessionInUrl: false, persistSession: true });
+  const password = randomBytes(24).toString('base64url');
+  const callback = origin + '/auth/callback';
+  const created = await auth.signUp({ email, password, options: { emailRedirectTo: callback } });
+  check.equal(created.error, null);
+  check.equal(created.data.session, null);
+  const mail = 'http://mail:8025/api/v1';
+  const inbox = await (await fetch(mail + '/messages')).json();
+  const matching = inbox.messages.filter(entry => entry.To.some(to => to.Address === email));
+  check.equal(matching.length, 1);
+  const message = await (await fetch(mail + '/message/' + encodeURIComponent(matching[0].ID))).json();
+  const link = new URL(message.HTML.match(/href="([^"]+)"/)[1].replaceAll('&amp;', '&'));
+  check.equal(link.origin, authOrigin);
+  check.equal(link.pathname, '/verify');
+  check.equal(link.searchParams.get('type'), 'signup');
+  const response = await fetch(link, { redirect: 'manual' });
+  check.ok([302, 303, 307].includes(response.status));
+  const returned = new URL(response.headers.get('location'));
+  check.equal(returned.origin + returned.pathname, callback);
+  const confirming = await auth.exchangeCodeForSession(returned.searchParams.get('code'));
+  check.equal(confirming.error, null);
+  check.equal(confirming.data.user.id, created.data.user.id);
+  check.ok(confirming.data.user.email_confirmed_at);
+  const aal1 = confirming.data.session.access_token;
+  const factor = await auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Recette locale ADM-04' });
+  check.equal(factor.error, null);
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const bits = [...factor.data.totp.secret.replace(/=+$/, '')].map(character => alphabet.indexOf(character).toString(2).padStart(5, '0')).join('');
+  const secret = Buffer.from(bits.match(/.{8}/g).map(byte => parseInt(byte, 2)));
+  const left = 30000 - Date.now() % 30000;
+  if (left < 12000) await new Promise(resolve => setTimeout(resolve, left + 300));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const hash = createHmac('sha1', secret).update(counter).digest();
+  const code = String((hash.readUInt32BE(hash.at(-1) & 15) & 0x7fffffff) % 1000000).padStart(6, '0');
+  const verified = await auth.mfa.challengeAndVerify({ factorId: factor.data.id, code });
+  check.equal(verified.error, null);
+  check.equal((await auth.mfa.getAuthenticatorAssuranceLevel()).data.currentLevel, 'aal2');
+  return { id: created.data.user.id, aal1, aal2: verified.data.access_token };
+}
+
+async function runRpcProof(recipe) {
+  const { strict: check } = await import('node:assert');
+  const { owner, member, email, tenant, invitation, outside, modules, command, publicClaim, reason } = recipe;
+  const api = 'http://rest:3000';
+  async function request(path, token, body) {
+    const response = await fetch(api + path, { method: body ? 'POST' : 'GET',
+      headers: { ...(token ? { authorization: 'Bearer ' + token } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(10000),
+    });
+    return { status: response.status, data: await response.json() };
+  }
+  async function rpc(actor, name, args) {
+    const result = await request('/rpc/' + name, actor, args);
+    if (result.status !== 200) {
+      const code = /^[A-Z0-9_]{3,88}$/.test(result.data.message ?? "") ? result.data.message : result.data.code;
+      throw Error(`RPC_${name.toUpperCase()}_HTTP_${result.status}_${code}`);
+    }
+    return result.data;
+  }
+  async function denied(actor, name, args, expected) {
+    const result = await request('/rpc/' + name, actor, args);
+    if (result.status !== 403 || result.data.message !== expected) {
+      const code = /^[A-Z0-9_]{3,88}$/.test(result.data.message ?? "") ? result.data.message : result.data.code;
+      throw Error(`RPC_${name.toUpperCase()}_EXPECTED_${expected}_HTTP_${result.status}_${code}`);
+    }
+  }
+  async function memberships() {
+    const result = await request('/organization_members?select=organization_id,user_id,role,status', member.aal2);
+    check.equal(result.status, 200);
+    return result.data;
+  }
+  const base = { p_tenant: tenant, p_invitation: invitation };
+  const init = { p_tenant: tenant, p_action: 'create_invitation', p_target: invitation, p_reason: reason,
+    p_payload: { email, role: 'member', module_keys: modules } };
+  check.deepEqual(await memberships(), []);
+  await denied(owner.aal1, command, init, 'MFA_REQUIRED');
+  const created = await rpc(owner.aal2, command, init);
+  check.equal(created.status, 'pending');
+  check.equal(created.email_sent, false);
+  check.equal(created.sent_at, null);
+  const prepared = await rpc(owner.aal2, publicClaim + 'prepare', { ...base, p_user: member.id, p_reason: reason });
+  check.equal(prepared.state, 'awaiting_verification');
+  check.match(prepared.token, /^[a-f0-9]{64}$/);
+  await denied(owner.aal2, publicClaim + 'activate', { ...base, p_reason: reason }, 'INVITATION_PROOF_DENIED');
+  const verification = { ...base, p_token: prepared.token };
+  await denied(member.aal1, publicClaim + 'verify', verification, 'MFA_REQUIRED');
+  await denied(owner.aal2, publicClaim + 'verify', verification, 'INVITATION_PROOF_DENIED');
+  await denied(member.aal2, publicClaim + 'verify', { ...verification, p_tenant: outside }, 'INVITATION_PROOF_DENIED');
+  check.equal((await rpc(member.aal2, publicClaim + 'verify', verification)).state, 'verified');
+  await denied(member.aal2, publicClaim + 'verify', verification, 'INVITATION_PROOF_DENIED');
+  check.deepEqual(await memberships(), []);
+  await denied(member.aal2, publicClaim + 'activate', { ...base, p_reason: reason }, 'ENTITLEMENT_DENIED');
+  const activated = await rpc(owner.aal2, publicClaim + 'activate', { ...base, p_reason: reason });
+  check.equal(activated.state, 'activated');
+  check.equal(activated.user_id, member.id);
+  check.equal((await rpc(owner.aal2, publicClaim + 'status', base)).state, 'activated');
+  check.deepEqual(await memberships(), [{ organization_id: tenant, user_id: member.id, role: 'member', status: 'active' }]);
+  const inbox = await (await fetch('http://mail:8025/api/v1/messages')).json();
+  check.equal(inbox.total, 2);
+  console.log('ADM04_LOCAL_AUTH_ATTACHMENT_RPC_PASS');
+}
+
+function runInside(runner, fn, ...args) {
+  const source = `try { const result = await (${fn})(${args.map(arg => JSON.stringify(arg)).join(',')});
+    if (result !== undefined) console.log(JSON.stringify(result)); } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (/^RPC_[A-Z0-9_]{1,170}$/.test(message)) console.log("ADM04_ATTACHMENT_ASSERT_" + message);
+      else process.exitCode = 1;
+    }`;
+  return docker(['exec', '-i', runner, 'node', '--input-type=module', '-'], source);
+}
+
+export function verifyAttachment(runner, sql, origin) {
+  const userId = /^[a-f0-9-]{36}$/;
+  const owner = JSON.parse(runInside(runner, createActor, issuerEmail, origin));
+  assert.match(owner.id, userId);
+  // Seed the already confirmed owner's organization and licence. The recipient
+  // never receives a seeded membership, grant, invitation, or proof row.
+  sql(`INSERT INTO public.organizations VALUES('${tenant}','${owner.id}');
+    INSERT INTO public.organization_members(organization_id,user_id,role,status) VALUES('${tenant}','${owner.id}','owner','active');
+    INSERT INTO public.platform_subscriptions(organization_id,plan_version_id,is_current,status)
+      VALUES('${tenant}','50000000-0000-4000-8000-000000000001',true,'active');`);
+  const member = JSON.parse(runInside(runner, createActor, recipientEmail, origin));
+  assert.match(member.id, userId);
+  assert.notEqual(member.id, owner.id);
+  const result = runInside(runner, runRpcProof, { owner, member, email: recipientEmail, tenant, invitation, outside, modules, command,
+    publicClaim, reason });
+  if (/^ADM04_ATTACHMENT_ASSERT_RPC_[A-Z0-9_]{1,170}$/.test(result)) throw new Error(result);
+  assert.equal(result, 'ADM04_LOCAL_AUTH_ATTACHMENT_RPC_PASS');
+
+  const proof = JSON.parse(sql(`SELECT jsonb_build_object(
+    'audit',(SELECT jsonb_agg(action_key ORDER BY CASE action_key WHEN 'admin.create_invitation' THEN 1 WHEN 'admin.invitation_claim.prepare' THEN 2
+      WHEN 'admin.invitation_claim.verify' THEN 3 ELSE 4 END) FROM public.canonical_audit_events WHERE organization_id='${tenant}' AND target_id='${invitation}' AND result='success'),
+    'mailNotSent',(SELECT sent_at IS NULL FROM public.admin_user_invitations WHERE id='${invitation}' AND status='accepted' AND invited_user_id='${member.id}'),
+    'seats',(SELECT jsonb_build_array(seats_used,seats_reserved,seats_available) FROM public.canonical_tenant_seats WHERE organization_id='${tenant}'),
+    'noUnexpectedGrants',NOT EXISTS(SELECT FROM public.canonical_access_grants WHERE user_id='${member.id}'))`));
+  assert.deepEqual(proof.audit, ['admin.create_invitation', 'admin.invitation_claim.prepare', 'admin.invitation_claim.verify', 'admin.invitation_claim.activate']);
+  assert.equal(proof.mailNotSent, true);
+  assert.deepEqual(proof.seats, [2, 0, 0]);
+  assert.equal(proof.noUnexpectedGrants, true);
+  console.log('ADM04_LOCAL_AUTH_ATTACHMENT_PASS', JSON.stringify({ mailCaptured: 2, invitationEmailSent: false,
+    aal2: true, activated: true, wrongActorDenied: true, crossTenantDenied: true, replayDenied: true, audits: proof.audit, seats: proof.seats,
+    scope: 'canonical invitation RPCs and RLS membership read on synthetic schema' }));
+}
