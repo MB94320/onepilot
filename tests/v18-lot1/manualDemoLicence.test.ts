@@ -12,11 +12,13 @@ import {
   manualLicenceTargets,
   manualLicenceOrganizations,
   manualLicenceActions,
+  manualLicenceCapabilityCoverage,
   manualLicenceExtension,
   manualLicenceFailure,
   manualLicenceHistoryPage,
   manualLicenceLifecycleIds,
   manualLicenceModulePreview,
+  manualLicencePlanAllocations,
   missingSubscriptionCapacity,
   readCurrentManualLicencePages,
   readManualLicenceOrganization,
@@ -63,6 +65,34 @@ test("the licence selector keeps authoritative targets outside the membership re
     { id: "synthetic", name: "Référence synthetic" },
   ]);
   assert.deepEqual(manualLicenceOrganizations(listed, [], "Référence"), []);
+});
+
+test("the licence catalogue keeps parent module and feature allocation separate", () => {
+  const moduleFeature = { id: "quality.actions", feature_key: "quality.actions", category: "Qualité", fr_label: "Actions",
+    description: "", entitlement_key: "module.quality", availability: "AVAILABLE" as const, display_order: 1,
+    scope_note: "", module_key: "quality", module_label: "Qualité", module_active: true };
+  const separateFeature = { ...moduleFeature, id: "quality.capa", feature_key: "quality.capa", entitlement_key: "feature.quality_advanced" };
+  const sibling = { ...separateFeature, id: "quality.audit", feature_key: "quality.audit", availability: "PLANNED" as const };
+  const unrelated = { ...moduleFeature, id: "finance.billing", feature_key: "finance.billing", module_key: "finance", entitlement_key: "module.finance" };
+  const catalogue = [moduleFeature, separateFeature, sibling, unrelated];
+  const report = (rows: ReturnType<typeof manualLicenceCapabilityCoverage>) =>
+    rows.map(({ feature, basis, state }) => [feature.feature_key, basis, state]);
+  assert.deepEqual(report(manualLicenceCapabilityCoverage(catalogue, { modules: ["quality"] })), [
+    ["quality.actions", "module", "included"], ["quality.capa", "feature", "excluded"], ["quality.audit", "feature", "excluded"],
+  ]);
+  const allocation = { plan_version_id: "target", entitlement_key: "module.quality", enabled: true, quota: {} };
+  const allocations = [allocation, { ...allocation, entitlement_key: "feature.quality_advanced" }];
+  const response = { data: allocations, count: allocations.length, error: null };
+  const plan = manualLicencePlanAllocations(response, "target");
+  assert.ok(plan);
+  assert.deepEqual(report(manualLicenceCapabilityCoverage(catalogue, plan)), [
+    ["quality.actions", "module", "included"], ["quality.capa", "feature", "included"], ["quality.audit", "feature", "planned"],
+  ]);
+  assert.equal(manualLicencePlanAllocations(response, "other"), null);
+  assert.equal(manualLicencePlanAllocations({ ...response, count: 3 }, "target"), null);
+  assert.equal(manualLicencePlanAllocations({ ...response, data: [allocation, allocation] }, "target"), null);
+  assert.equal(manualLicencePlanAllocations({ ...response, data: [allocation, { ...allocation, entitlement_key: "feature.quality_advanced",
+    quota: { execution_enabled: "true" } }] }, "target"), null);
 });
 
 test("an exact platform registry result labels an eligible licence target without replacing its UUID", async () => {

@@ -1,4 +1,7 @@
 import { parsePlatformOrganizationLookup, parsePlatformOrganizationRegistryPage } from "../admin/platformOrganizationLookup.ts";
+import type { AdminPlatformFeature } from "../admin/adminPlatformFeatureCatalogue.ts";
+import { publicCapabilityCell } from "./capabilityComparison.ts";
+import type { CommercialEntitlement } from "./commercial.ts";
 
 export const manualDemoLicenceEnvironment = (url: string | undefined) => url === "https://rstazhtzkfftspusooqc.supabase.co";
 
@@ -196,6 +199,46 @@ export function manualLicenceModulePreview(
     added: current ? target.filter((key) => !current.includes(key)) : [],
     removed: current?.filter((key) => !target.includes(key)) ?? [],
   };
+}
+
+export function manualLicencePlanAllocations(response: LicenceEntitlementResponse, versionId: string) {
+  if (response.error || !Array.isArray(response.data) || !response.data.length || response.count !== response.data.length) return null;
+  const allocations = new Map<string, CommercialEntitlement>();
+  for (const raw of response.data) {
+    const row = raw as (LicenceModule & { quota?: unknown }) | null;
+    if (!row || row.plan_version_id !== versionId || typeof row.entitlement_key !== "string" ||
+        !row.entitlement_key.trim() || allocations.has(row.entitlement_key) || typeof row.enabled !== "boolean" ||
+        !row.quota || typeof row.quota !== "object" || Array.isArray(row.quota)) return null;
+    const { commercial_included, execution_enabled, availability } = row.quota as Record<string, unknown>;
+    if ((commercial_included !== undefined && typeof commercial_included !== "boolean") ||
+        (execution_enabled !== undefined && typeof execution_enabled !== "boolean") ||
+        (availability !== undefined && typeof availability !== "string")) return null;
+    allocations.set(row.entitlement_key, { key: row.entitlement_key, enabled: row.enabled,
+      quota: { commercial_included, execution_enabled, availability } });
+  }
+  return allocations;
+}
+
+export function manualLicenceCapabilityCoverage(
+  catalogue: readonly AdminPlatformFeature[],
+  source: { modules: readonly string[] } | ReadonlyMap<string, CommercialEntitlement>,
+) {
+  const readAllocation: (key: string) => CommercialEntitlement | undefined = "modules" in source
+    ? (key: string) => key.startsWith("module.") && source.modules.includes(key.slice("module.".length))
+      ? { key, enabled: true, quota: {} } : undefined
+    : (key: string) => source.get(key);
+  return catalogue.flatMap((feature) => {
+    if (!feature.module_key || feature.module_active !== true) return [];
+    const parentKey = `module.${feature.module_key}`;
+    const moduleAllocation = readAllocation(parentKey);
+    if (moduleAllocation?.enabled !== true && moduleAllocation?.quota.commercial_included !== true) return [];
+    const allocation = readAllocation(feature.entitlement_key);
+    const cell = publicCapabilityCell({ ...feature, allocation_recorded: allocation !== undefined,
+      enabled: allocation?.enabled === true, commercial_included: allocation?.quota.commercial_included === true,
+      allocation_availability: allocation?.quota.availability ?? null,
+      execution_enabled: allocation?.quota.execution_enabled ?? null });
+    return [{ feature, basis: feature.entitlement_key === parentKey ? "module" as const : "feature" as const, state: cell.state }];
+  });
 }
 
 const currentLicencePageSize = 500;

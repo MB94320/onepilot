@@ -30,6 +30,7 @@ import ActionMenu from "@/components/ui/ActionMenu";
 import { AdminManualLicenceHistory } from "./AdminManualLicenceHistory";
 import { ProjectChartPanel } from "@/components/projects/ProjectChartPanel";
 import { createClient } from "@/lib/supabase/client";
+import { parseAdminPlatformFeatureCatalogue } from "@/lib/admin/adminPlatformFeatureCatalogue";
 import {p6ChartMetric} from '@/lib/p6-ui/chartPresentation';
 import { domainLabel } from '@/lib/p6-ui/domainLabels';
 import {subscriptionStatePresentation,subscriptionCycleLabel} from '@/lib/subscription/presentation';
@@ -37,8 +38,8 @@ import {P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {
   assignableManualLicencePlans, customManualLicenceKinds, customManualLicenceOptions, customManualLicencePlanKind, customManualLicenceReceipt,
-  manualDemoLicenceEnvironment, manualLicenceActions, manualLicenceExtension, validCustomManualLicence,
-  manualLicenceFailure, manualLicenceLifecycleIds, manualLicenceModulePreview, manualLicenceOrganizations, manualLicenceTargets, missingSubscriptionCapacity, readCurrentManualLicencePages, readManualLicenceOrganization, validManualLicence,
+  manualDemoLicenceEnvironment, manualLicenceActions, manualLicenceCapabilityCoverage, manualLicenceExtension, validCustomManualLicence,
+  manualLicenceFailure, manualLicenceLifecycleIds, manualLicenceModulePreview, manualLicenceOrganizations, manualLicencePlanAllocations, manualLicenceTargets, missingSubscriptionCapacity, readCurrentManualLicencePages, readManualLicenceOrganization, validManualLicence,
   type CustomManualLicenceKind, type ManualLicenceAction,
 } from "@/lib/subscription/manualDemoLicence";
 
@@ -278,6 +279,32 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
       return manualLicenceModulePreview(result, targetVersionId, currentVersionId);
     },
   });
+  const verifyAssignmentCoverage = demoLicence && view === "subscriptions" && query.data?.founder === true &&
+    assignmentOrganizations.some(({ id }) => id === assignment?.organizationId);
+  const coverageCatalogue = useQuery({
+    queryKey: ["admin-manual-licence-feature-catalogue", actorId], enabled: verifyAssignmentCoverage,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("p6_admin_feature_catalog" as never);
+      return error ? null : parseAdminPlatformFeatureCatalogue(data);
+    },
+  });
+  const planAllocations = useQuery({
+    queryKey: ["admin-manual-licence-feature-allocations", actorId, targetVersionId],
+    enabled: verifyAssignmentCoverage && Boolean(targetVersionId),
+    queryFn: async () => {
+      if (!targetVersionId) return null;
+      const result = await supabase.from("canonical_plan_entitlements" as never)
+        .select("plan_version_id,entitlement_key,enabled,quota", { count: "exact" }).eq("plan_version_id", targetVersionId);
+      return manualLicencePlanAllocations(result, targetVersionId);
+    },
+  });
+  const shownCoverage = coverageCatalogue.isFetching || !coverageCatalogue.data || !assignment ? null
+    : assignment.kind !== "plan" ? manualLicenceCapabilityCoverage(coverageCatalogue.data, { modules: assignment.modules })
+    : planAllocations.isFetching || !planAllocations.data ? null
+    : manualLicenceCapabilityCoverage(coverageCatalogue.data, planAllocations.data);
+  const coverageCopy = english
+    ? { included: "Included", excluded: "Not included", planned: "Planned", contract: "Separate contract", unknown: "Activation pending" }
+    : { included: "Inclus", excluded: "Non inclus", planned: "Prévu", contract: "Contrat distinct", unknown: "Activation à confirmer" };
   const locale = english ? "en" : "fr";
   const moduleNames = (keys: readonly string[]) => keys.map((key) => {
     const label = domainLabel(key, locale);
@@ -618,6 +645,25 @@ export default function AdminSaasControlPlane({ view, operationsOnly = false, ac
           </>}
         </dl>}
       </GoldenFormSection>}
+      {assignment.kind === "plan" || assignment.modules.length > 0 ? <details className="space-y-2 text-sm">
+        <summary className="cursor-pointer font-semibold">{english ? "Commercial features by module" : "Fonctionnalités commerciales par module"}</summary>
+        <p>{english
+          ? "Catalogue coverage of this offer. Features can share a module entitlement or require a separate entitlement. Custom offers select modules only. User permissions are evaluated separately."
+          : "Périmètre commercial de cette offre. Une fonctionnalité peut partager le droit du module ou nécessiter un droit dédié. Les offres sur mesure sélectionnent des modules uniquement. Les droits utilisateur sont évalués séparément."}</p>
+        {coverageCatalogue.isFetching || (assignment.kind === "plan" && planAllocations.isFetching)
+          ? <p role="status">{english ? "Checking the catalogue…" : "Vérification du catalogue…"}</p>
+          : shownCoverage === null
+            ? <p role="status">{english ? "The feature coverage is unavailable." : "Le périmètre des fonctionnalités est indisponible."}</p>
+            : shownCoverage.length === 0
+              ? <p>{english ? "No feature is listed for the modules covered by this offer." : "Le catalogue ne répertorie aucune fonctionnalité pour les modules couverts par cette offre."}</p>
+              : <ul className="space-y-2">
+                {shownCoverage.map(({ feature, basis, state }) => <li key={feature.feature_key} className="rounded border p-2">
+                  <p className="font-medium">{feature.fr_label} <span className="font-normal text-muted-foreground">· {feature.module_label}</span></p>
+                  <p>{coverageCopy[state]} · {basis === "module" ? (english ? "Module entitlement" : "Droit du module")
+                    : (english ? "Separate entitlement" : "Droit dédié")} <code>{feature.entitlement_key}</code></p>
+                </li>)}
+              </ul>}
+      </details> : null}
       <GoldenFormSection title={english ? "Audit" : "Traçabilité"} description={english ? "Every assignment is recorded in history and audit." : "Toute affectation est historisée et auditée."}><label className="md:col-span-2"><span className="text-xs font-bold">{english ? "Reason (12 characters minimum)" : "Motif (12 caractères minimum)"}</span><textarea className={`${goldenInputClassName} mt-1 min-h-20 py-3`} value={assignment.reason} maxLength={500} onChange={(event) => setAssignment({ ...assignment, reason: event.target.value })} /></label></GoldenFormSection>
     </GoldenDrawer>}
 

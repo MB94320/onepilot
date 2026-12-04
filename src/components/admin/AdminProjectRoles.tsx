@@ -5,6 +5,7 @@ import {P6Button,P6CoverageNotice,P6Modal} from "@/components/p6/P6Primitives";
 import {P6ReasonField} from "@/components/p6/P6ReasonField";
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import {formatP6DateTime} from "@/lib/p6-ui/formatters";
+import {adminDelegationExpiry} from "@/lib/admin/adminAccessDelegation";
 import {domainLabel} from "@/lib/p6-ui/domainLabels";
 import {createClient} from "@/lib/supabase/client";
 import {projectRoleMutationMatches,readAdminProjectRoleAssignment,readAdminProjectRoleAssignments,readAdminProjectRoleCatalog,sameProjectRoleAssignment,type AdminProjectRole,type AdminProjectRoleAssignment,type AdminProjectRoleMutation} from "@/lib/admin/adminProjectRoleAssignment";
@@ -13,7 +14,8 @@ const labels={
  FR:{title:"Rôles additionnels par projet",assign:"Affecter un profil projet",revoke:"Révoquer",extend:"Prolonger",suspend:"Suspendre",reactivate:"Réactiver",profile:"Profil",member:"Profil Membre",manager:"Profil Manager",
   source:"Source",assignmentRegister:"Registre des affectations projet",declared:"Actions du profil sur ce projet",read:"Lecture",profileCapabilities:"Lecture Projets et Finance",suspendedAt:"Suspension",revokedAt:"Révocation",
   loading:"Lecture des affectations…",unavailable:"Registre des affectations indisponible.",catalogUnavailable:"Catalogue des profils indisponible",commandsUnavailable:"Réessayez avant de modifier une affectation.",
-  project:"Projet",select:"Sélectionner un projet",starts:"Début facultatif",ends:"Fin facultative",unlimited:"Sans échéance",
+  project:"Projet",select:"Sélectionner un projet",starts:"Début facultatif",ends:"Échéance",unlimited:"Sans échéance",
+  duration:"Durée",temporary:"Temporaire",permanent:"Permanente",recordedEnd:"Échéance sélectionnée",
   empty:"Aucun profil projet enregistré.",confirmed:"Affectation relue et confirmée par le serveur.",error:"La confirmation serveur n’a pas abouti. Relisez la fiche avant de réessayer.",
   window:"Les dates saisies utilisent le fuseau horaire de votre navigateur.",
   scope:"La licence, l’adhésion, la session et les restrictions explicites déterminent l’accès effectif à chaque demande.",
@@ -21,7 +23,8 @@ const labels={
  EN:{title:"Additional roles by project",assign:"Assign a project profile",revoke:"Revoke",extend:"Extend",suspend:"Suspend",reactivate:"Reactivate",profile:"Profile",member:"Member profile",manager:"Manager profile",
   source:"Source",assignmentRegister:"Project assignment register",declared:"Profile actions for this project",read:"Read",profileCapabilities:"Projects and Finance read access",suspendedAt:"Suspension",revokedAt:"Revocation",
   loading:"Loading assignments…",unavailable:"The assignment register is unavailable.",catalogUnavailable:"Profile catalogue unavailable",commandsUnavailable:"Retry before changing an assignment.",
-  project:"Project",select:"Select a project",starts:"Optional start",ends:"Optional expiry",unlimited:"No expiry",
+  project:"Project",select:"Select a project",starts:"Optional start",ends:"Expiry",unlimited:"No expiry",
+  duration:"Duration",temporary:"Temporary",permanent:"Permanent",recordedEnd:"Selected expiry",
   empty:"No project profile recorded.",confirmed:"The server confirmed the assignment on readback.",error:"Server confirmation failed. Check the user record before retrying.",
   window:"Entered dates use your browser time zone.",
   scope:"The licence, membership, session and explicit restrictions determine effective access on each request.",
@@ -48,6 +51,8 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
  const [project,setProject]=useState("");
  const [starts,setStarts]=useState("");
  const [ends,setEnds]=useState("");
+ const [duration,setDuration]=useState<""|"temporary"|"permanent">("");
+ const [openedAt,setOpenedAt]=useState(0);
  const [reason,setReason]=useState("");
  const [error,setError]=useState(false);
  const [pending,setPending]=useState(false);
@@ -90,19 +95,19 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
  const creating=dialog?.action==="create";
  const extending=dialog?.action==="extend";
  const start=timestamp(starts);
- const end=timestamp(ends);
+ const end=creating?adminDelegationExpiry(duration,ends,null,openedAt):timestamp(ends);
  const valid=!!dialog&&!pending&&!error&&reason.trim().length>=8&&reason.trim().length<=2000&&profiles!==null&&(!creating||(
-  availableProfiles.some(item=>item===role)&&eligible.some(item=>item.id===project)&&(!starts||!!start)&&(!ends||!!end)&&(!start||!end||start<end)))&&
+  availableProfiles.some(item=>item===role)&&eligible.some(item=>item.id===project)&&(!starts||!!start)&&end!==undefined&&(!start||!end||start<end)))&&
   (!extending||!!end&&Date.parse(end)>Date.parse(dialog.row.ends_at??""));
- function open(value:RoleDialog){
+ function open(value:RoleDialog,now=0){
   if(error||profiles===null)return;
-  setConfirmed(false);setDialog(value);setProject("");setRole(availableProfiles.length===1?availableProfiles[0]:"");setStarts("");setEnds("");setReason("");
+  setConfirmed(false);setOpenedAt(now);setDuration("");setDialog(value);setProject("");setRole(availableProfiles.length===1?availableProfiles[0]:"");setStarts("");setEnds("");setReason("");
  }
  async function submit(){
   if(!valid||!dialog||submitting.current)return;
   let mutation:AdminProjectRoleMutation;
   if(dialog.action==="create"){
-   if(!role)return;
+   if(!role||end===undefined)return;
    mutation={action:"create",project,role,start,end};
   }else if(dialog.action==="extend"){
    if(!end)return;
@@ -152,7 +157,7 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
    </div>}
   </li>)}</ul>}
   {error&&<P6CoverageNotice title={copy.error} tone="warning">{copy.scope}</P6CoverageNotice>}
-  {eligible.length>0&&availableProfiles.length>0&&<P6Button type="button" disabled={error} onClick={()=>open({action:"create"})}>{copy.assign}</P6Button>}
+  {eligible.length>0&&availableProfiles.length>0&&<P6Button type="button" disabled={error} onClick={()=>open({action:"create"},Date.now())}>{copy.assign}</P6Button>}
   {dialog&&<P6Modal title={dialog.action==="create"?copy.assign:copy[dialog.action]} open loading={pending} destructive={dialog.action==="revoke"||dialog.action==="suspend"}
     onClose={()=>{if(!pending)setDialog(null);}} onConfirm={valid?submit:undefined}>
    {dialog.action==="create"?<>
@@ -171,14 +176,26 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
     <p className="text-xs">{copy.window}</p>
     <label className="grid gap-1">{copy.starts}<input type="datetime-local" value={starts} disabled={pending}
       className={goldenInputClassName} onChange={event=>setStarts(event.target.value)}/></label>
-    <label className="grid gap-1">{copy.ends}<input type="datetime-local" value={ends} disabled={pending}
-      className={goldenInputClassName} onChange={event=>setEnds(event.target.value)}/></label>
+    <label className="grid gap-1">{copy.duration}
+     <select required className={goldenInputClassName} value={duration} disabled={pending} onChange={event=>{
+      const value=event.currentTarget.value;
+      setDuration(value==="temporary"||value==="permanent"?value:"");
+      if(value!=="temporary")setEnds("");
+     }}>
+      <option value="">{copy.select}</option>
+      <option value="temporary">{copy.temporary}</option>
+      <option value="permanent">{copy.permanent}</option>
+     </select>
+    </label>
+    {duration==="temporary"&&<label className="grid gap-1">{copy.ends}<input type="datetime-local" value={ends} disabled={pending}
+      required className={goldenInputClassName} onChange={event=>setEnds(event.currentTarget.value)}/></label>}
    </>:<>
     <p>{projectName(dialog.row.project_id)} · {copy[dialog.row.role_key]}</p>
     {extending&&<label className="grid gap-1">{copy.ends}
      <input type="datetime-local" value={ends} disabled={pending} required className={goldenInputClassName} onChange={event=>setEnds(event.target.value)}/>
     </label>}
    </>}
+   {end&&<p role="status" className="text-xs">{copy.recordedEnd} · {date(end)} UTC</p>}
    <P6ReasonField value={reason} onChange={setReason} disabled={pending}/>
 
   </P6Modal>}

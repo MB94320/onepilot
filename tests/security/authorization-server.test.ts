@@ -11,6 +11,7 @@ import * as authorization from "../../src/lib/server/authorization/requireOrgani
 type Row = Record<string, unknown>;
 const directory = "src/lib/server/authorization/";
 const registryPath = "src/app/api/organizations/[orgId]/pilotage/access-registry/route.ts";
+const projectReferencePath = "src/app/api/organizations/[orgId]/projects/[id]/staffing/route.ts";
 const tenants = [
   { id: "00000000-0000-4000-8000-000000000001", slug: "fixture-orion" },
   { id: "00000000-0000-4000-8000-000000000002", slug: "fixture-nexa" },
@@ -19,6 +20,11 @@ const actors = [
   { id: "fixture-reader-orion", tenant: tenants[0] },
   { id: "fixture-reader-nexa", tenant: tenants[1] },
 ];
+const projects = [
+  { id: "00000000-0000-4000-8000-000000000011", organization_id: tenants[0].id },
+  { id: "00000000-0000-4000-8000-000000000012", organization_id: tenants[1].id },
+];
+const unassignedProject = { id: "00000000-0000-4000-8000-000000000013", organization_id: tenants[0].id };
 const registryScope = pilotRoutes.PILOT_ROUTE_POLICIES.accessRegistry.submodule;
 const grant = (index: number, id: string, submoduleKeys: string[], effect = "allow") => ({
   id, organization_id: tenants[index].id, user_id: actors[index].id, module_key: "pilotage",
@@ -48,22 +54,29 @@ const mountAuthorization = compile(directory + "requireOrganizationAccess.ts");
 const mountGate = compile(directory + "pilotageRegistryAccess.ts");
 const mountRegistry = compile(directory + "readPilotageAccessRegistry.ts");
 const mountRoute = compile(registryPath);
+const mountProjectRoute = compile(projectReferencePath);
 const noCall = () => { throw new Error("Unexpected backend call"); };
 
-function mountSession(actor: (typeof actors)[number], aal: "aal1" | "aal2" = "aal2") {
+function mountSession(actor: (typeof actors)[number], {
+  aal = "aal2", role = "reader",
+}: { aal?: "aal1" | "aal2"; role?: "reader" | "manager" } = {}) {
   const audits: authorization.AuthorizationAuditEvent[] = [];
-  const reads: { table: string; filters: Record<string, string>; kind: string }[] = [];
+  const reads: { table: string; filters: Record<string, string | null>; kind: string }[] = [];
+  const rpcChecks: unknown[] = [];
   const console = { info: (entry: string) => audits.push(JSON.parse(entry)), warn: (entry: string) => audits.push(JSON.parse(entry)) };
   function from(table: string) {
-    assert.ok(Object.hasOwn(tables, table), table);
-    const filters: Record<string, string> = {};
+    const data: Row[] = table === "project_projects" ? [...projects, unassignedProject] : tables[table];
+    assert.ok(data, table);
+    const filters: Record<string, string | null> = {};
     function read(kind: string) {
       reads.push({ table, filters: { ...filters }, kind });
-      return tables[table].filter(row => Object.entries(filters).every(([key, value]) => row[key] === value));
+      const rows = data.filter(row => Object.entries(filters).every(([key, value]) => (row[key] ?? null) === value));
+      return table === "organization_members" ? rows.map(row => ({ ...row, role })) : rows;
     }
     const builder = {
       select: () => builder, order: () => builder, limit: () => builder,
       eq: (field: string, value: string) => { filters[field] = value; return builder; },
+      is: (field: string, value: null) => { filters[field] = value; return builder; },
       maybeSingle: async () => ({ data: read("single")[0] ?? null, error: null }),
       or: async (filter: string) => {
         assert.equal(filter, "user_id.eq." + actor.id);
@@ -82,7 +95,18 @@ function mountSession(actor: (typeof actors)[number], aal: "aal1" | "aal2" = "aa
       getUser: async () => ({ data: { user: { id: actor.id } }, error: null }),
       mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: aal }, error: null }) },
     },
-    rpc: async (name: string) => {
+    rpc: async (name: string, args?: unknown) => {
+      if (role === "manager" && name === "p6one_authorize") {
+        rpcChecks.push(args);
+        const project = projects.find(candidate => candidate.organization_id === actor.tenant.id);
+        const requestedProject = (args as { p_scope_id?: string })?.p_scope_id;
+        const owned = requestedProject === project?.id;
+        assert.deepEqual(args, {
+          p_organization_id: actor.tenant.id, p_module_key: "projects", p_permission_key: "READ",
+          p_scope_key: "project", p_scope_id: owned ? project?.id : unassignedProject.id,
+        });
+        return { data: owned, error: null };
+      }
       assert.equal(name, "is_platform_superadmin");
       return { data: false, error: null };
     },
@@ -98,6 +122,14 @@ function mountSession(actor: (typeof actors)[number], aal: "aal1" | "aal2" = "aa
     "@/lib/server/auth/founderDemoReference": { isBoundDemoTenant: () => false },
     "@/lib/server/auth/effectiveTenantEntitlements": { isCanonicalFounderDemoTenant: noCall },
     "@/lib/server/authorization/pilotRoutes": pilotRoutes,
+    "@/lib/server/authorization/projectEditAccess": {},
+    "@/lib/business/requestSecurity": {},
+    "@/lib/projects/staffingContract": {},
+    "@/lib/server/projects/resourceProjection": {},
+    "@/lib/projects/projectResourceScope": {},
+    "@/lib/server/projects/resourceSkillsProjection": {},
+    "@/lib/projects/staffingCapacityTotals": {},
+    "@/lib/hr/resourcePagedCollection": {},
     "./canonicalTenantTarget": canonicalTarget,
     "./commerceDetailResource": commerceResource,
     "./requireOrganizationAccessCore": authorization,
@@ -110,16 +142,21 @@ function mountSession(actor: (typeof actors)[number], aal: "aal1" | "aal2" = "aa
     }, exported, console);
     return exported as T;
   }
-  const guard = load<{ requireOrganizationAccess: (request: authorization.OrganizationAccessRequest) => Promise<authorization.AuthorizationDecision> }>(mountAuthorization);
+  const guard = load<Pick<typeof import("../../src/lib/server/authorization/requireOrganizationAccess"), "requireOrganizationAccess" | "OrganizationAuthorizationError"> & { ROLE_SIMULATION_COOKIE: string }>(mountAuthorization);
   bindings["@/lib/server/authorization/requireOrganizationAccess"] = guard;
   bindings["./pilotageRegistryAccess"] = load(mountGate);
   bindings["@/lib/server/authorization/readPilotageAccessRegistry"] = load(mountRegistry);
   const route = load<{ GET: (request: Request, context: { params: Promise<{orgId: string}> }) => Promise<Response> }>(mountRoute);
+  const staffingRoute = load<typeof import("../../src/app/api/organizations/[orgId]/projects/[id]/staffing/route")>(mountProjectRoute);
   return {
-    ...guard, audits, reads,
+    ...guard, audits, reads, rpcChecks,
     read: (orgId = actor.tenant.slug) => route.GET(
       new Request(`https://fixture.invalid/api/organizations/${orgId}/pilotage/access-registry`),
       { params: Promise.resolve({ orgId }) },
+    ),
+    readProjectReference: (id: string, orgId = actor.tenant.slug) => staffingRoute.GET(
+      new Request(`https://fixture.invalid/api/organizations/${orgId}/projects/${id}/staffing?view=project-reference`),
+      { params: Promise.resolve({ orgId, id }) },
     ),
   };
 }
@@ -143,7 +180,7 @@ test("the Pilotage GET applies fresh AAL2 and exact registry READ to each tenant
     assert.equal((await session.read(tenants[1 - index].slug)).status, 403);
     assert.equal(session.reads.length, readCount);
   }
-  const weakSession = mountSession(actors[0], "aal1");
+  const weakSession = mountSession(actors[0], { aal: "aal1" });
   assert.equal((await weakSession.read()).status, 403);
   assert.deepEqual(weakSession.reads, []);
 });
@@ -162,4 +199,35 @@ test("the server adapter retains exact tenant and explicit deny for module-wide 
   assert.equal((await moduleReader.requireOrganizationAccess({ ...scope, orgId: tenants[1].slug, action: "share" })).decisionSource, "grant");
   await assert.rejects(moduleReader.requireOrganizationAccess({ ...scope, orgId: tenants[1].slug }), rejects("EXPLICIT_DENY"));
   assert.equal(moduleReader.audits.at(-1)?.submodule, null);
+});
+
+test("the project reference GET returns only the object authorized in the actor's current tenant", async () => {
+  for (const [index, actor] of actors.entries()) {
+    const session = mountSession(actor, { role: "manager" });
+    const ownProject = projects[index];
+    const crossProject = projects[1 - index];
+    const result = await session.readProjectReference(ownProject.id);
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), { project: ownProject });
+    assert.equal(result.headers.get("cache-control"), "private, no-store");
+    assert.equal(session.audits.at(-1)?.submodule, pilotRoutes.PILOT_ROUTE_POLICIES.projectDetail.submodule);
+    assert.equal(session.audits.at(-1)?.resourceId, ownProject.id);
+    assert.equal(session.rpcChecks.length, 1);
+    assert.deepEqual(session.reads.at(-1)?.filters, { organization_id: actor.tenant.id, id: ownProject.id, archived_at: null });
+
+    const otherObject = await session.readProjectReference(crossProject.id);
+    assert.equal(otherObject.status, 404);
+    const otherTenant = await session.readProjectReference(crossProject.id, tenants[1 - index].slug);
+    assert.equal(otherTenant.status, 403);
+    for (const response of [otherObject, otherTenant]) assert.equal("project" in await response.json(), false);
+    assert.equal(session.rpcChecks.length, 1);
+  }
+  const session = mountSession(actors[0], { role: "manager" });
+  const refused = await session.readProjectReference(unassignedProject.id);
+  assert.equal(refused.status, 403);
+  assert.deepEqual((await refused.json()).error, "GRANT_DENIED");
+  assert.equal(session.rpcChecks.length, 1);
+  assert.deepEqual(session.reads.filter(read => read.table === "project_projects").map(read => read.filters), [
+    { organization_id: actors[0].tenant.id, id: unassignedProject.id },
+  ]);
 });

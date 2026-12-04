@@ -95,3 +95,11 @@ test("lifecycle changes and readback validate the same persisted project and acc
  assert.ok(!sameProjectRoleAssignment({...revoked,user_id:tenant},revoked));
  assert.ok(!sameProjectRoleAssignment(prior,revoked));
 });
+
+test("a project role requires a deliberate permanent or dated duration before submission",()=>{
+  const file=readFileSync("src/components/admin/AdminProjectRoles.tsx","utf8");
+  assert.match(file,/adminDelegationExpiry\(duration,ends,null,openedAt\)/);
+  assert.match(file,/end!==undefined/);
+  assert.match(file,/duration==="temporary"&&<label[\s\S]*?required className/);
+  assert.match(file,/if\(!role\|\|end===undefined\)return/);
+});
