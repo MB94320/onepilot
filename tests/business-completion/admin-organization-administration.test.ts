@@ -5,6 +5,8 @@ import ts from "typescript";
 import * as contextModule from "../../src/lib/admin/adminContext.ts";
 import {organizationAdministrationReceipt} from "../../src/lib/admin/adminOrganizationAdministration.ts";
 import {organizationContractId} from "../../src/lib/admin/adminOrganizationContract.ts";
+import * as invitationClaim from "../../src/lib/admin/adminInvitationClaim.ts";
+import type {PlatformOrganizationMembersPage} from "../../src/lib/admin/adminPlatformOrganizationMembers.ts";
 
 const organization="7c6d9571-76da-45e1-a5e4-0ec651404afd";
 const other="d3600000-0000-4000-8003-000000000000";
@@ -17,14 +19,23 @@ const tenant:contextModule.AdminContext={...platform,scope:"tenant",activeTenant
 const handlerCode=ts.transpileModule(readFileSync("src/app/api/platform/admin/organization-administration/route.ts","utf8"),{
  compilerOptions:{module:ts.ModuleKind.CommonJS},
 }).outputText;
+const projectionCode=ts.transpileModule(readFileSync("src/lib/admin/adminPlatformOrganizationMembers.ts","utf8"),{
+ compilerOptions:{module:ts.ModuleKind.CommonJS},
+}).outputText;
+const projection={} as {platformOrganizationMembersPage(value:unknown,organization:string,cursor:string|null):PlatformOrganizationMembersPage|null};
+new Function("require","exports",projectionCode)((name:string)=>name==="./adminInvitationClaim"?invitationClaim:undefined,projection);
+const {platformOrganizationMembersPage}=projection;
 
-function mount(options:{context?:contextModule.AdminContext|Error;platformDenied?:boolean;simulation?:boolean;aal?:string}={}){
+function mount(options:{context?:contextModule.AdminContext|Error;platformDenied?:boolean;simulation?:boolean;aal?:string;
+ rpcResult?:{data?:unknown;error?:{code:string}}}={}){
  const calls:Array<[string,string|undefined]>=[];
+ const rpcCalls:Array<[string,unknown]>=[];
  const modules:Record<string,unknown>={
   "next/headers":{cookies:async()=>({has:()=>Boolean(options.simulation)})},
   "next/server":{NextResponse:Response},
   "@/lib/admin/adminContext":contextModule,
   "@/lib/admin/adminOrganizationContract":{organizationContractId},
+  "@/lib/admin/adminPlatformOrganizationMembers":{platformOrganizationMembersPage},
   "@/lib/server/authorization/requireOrganizationAccess":{ROLE_SIMULATION_COOKIE:"p6-role-simulation"},
   "@/lib/server/admin/context":{getAdminContext:async(scope:string,reference?:string)=>{
    calls.push([scope,reference]);
@@ -35,11 +46,12 @@ function mount(options:{context?:contextModule.AdminContext|Error;platformDenied
    if(options.context instanceof Error)throw options.context;
    return options.context??tenant;
   }},
-  "@/lib/supabase/server":{createClient:async()=>({auth:{mfa:{getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:options.aal??"aal2"}})}}})},
+  "@/lib/supabase/server":{createClient:async()=>({auth:{mfa:{getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:options.aal??"aal2"}})}},
+   rpc:async(name:string,args:unknown)=>{rpcCalls.push([name,args]);return options.rpcResult??{};}})},
  };
  const handler={} as {GET(request:Request):Promise<Response>};
  new Function("require","exports",handlerCode)((name:string)=>modules[name],handler);
- return {calls,read:(query=`organization=${organization}`,headers?:HeadersInit)=>handler.GET(new Request(`https://p6one.test/api/platform/admin/organization-administration?${query}`,{headers}))};
+ return {calls,rpcCalls,read:(query=`organization=${organization}`,headers?:HeadersInit)=>handler.GET(new Request(`https://p6one.test/api/platform/admin/organization-administration?${query}`,{headers}))};
 }
 
 test("the route checks the platform then the exact tenant and returns only the verified role",async()=>{
@@ -91,4 +103,29 @@ test("a delayed receipt for another organization or an unsupported role cannot e
  assert.equal(organizationAdministrationReceipt({organization_id:organization,state:"available",role:"platform_superadmin"},organization),null);
  assert.deepEqual(organizationAdministrationReceipt({organization_id:organization,state:"membership_required",role:"tenant_admin"},organization),
   {organization_id:organization,state:"membership_required"});
+});
+
+test("the administrative members branch uses only the bounded projection and strips unrelated data",async()=>{
+ const query=`organization=${organization}&view=members`;
+ const member={user_id:other,role:"owner",state:"active",ends_at:null};
+ const mountView=mount({context:new Error("No tenant membership"),rpcResult:{data:{organization_id:organization,
+  members:[{...member,email:"omitted@example.test",mfa:true}],next_after:null}}});
+ const response=await mountView.read(query);
+ assert.deepEqual(mountView.calls,[["platform",undefined]]);
+ assert.deepEqual(mountView.rpcCalls,[["p6_admin_platform_organization_members",{p_organization:organization,p_after:null}]]);
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{organization_id:organization,members:[member],next_after:null});
+ for(const [code,status] of [["42501",403],["P0002",404],["PGRST202",503]] as const)
+  assert.equal((await mount({rpcResult:{error:{code}}}).read(query)).status,status);
+ for(const options of [{aal:"aal1"},{platformDenied:true},{simulation:true}]){
+  const denied=mount(options);
+  assert.equal((await denied.read(query)).status,403);
+  assert.deepEqual(denied.rpcCalls,[]);
+ }
+ assert.equal((await mount().read(query,{"sec-fetch-site":"same-site"})).status,403);
+ assert.equal((await mount().read(`${query}&after=wrong`)).status,400);
+ assert.equal((await mount().read(`${query}&view=members`)).status,400);
+ assert.equal((await mount({rpcResult:{data:{organization_id:other,members:[],next_after:null}}}).read(query)).status,503);
+ assert.equal(platformOrganizationMembersPage({organization_id:organization,members:[member],next_after:other},organization,null),null);
+ assert.equal(platformOrganizationMembersPage({organization_id:organization,members:[member],next_after:null},organization,other),null);
 });

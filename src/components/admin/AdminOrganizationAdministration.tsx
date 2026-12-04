@@ -5,6 +5,7 @@ import {useEffect,useState} from "react";
 import {P6Button} from "@/components/p6/P6Primitives";
 import {goldenSecondaryButtonClassName} from "@/components/golden/GoldenPage";
 import {organizationAdministrationReceipt,type OrganizationAdministrationReceipt} from "@/lib/admin/adminOrganizationAdministration";
+import {AdminPlatformOrganizationMembers} from "./AdminPlatformOrganizationMembers";
 
 const copy={
  FR:{title:"Administration de cette organisation",loading:"Vérification de l’accès administrateur…",
@@ -52,6 +53,7 @@ export function AdminOrganizationAdministration({organization,language}:{organiz
    <Link href={`${root}/users`} className={goldenSecondaryButtonClassName}>{labels.users}</Link>
    <Link href={`${root}/invitations`} className={goldenSecondaryButtonClassName}>{labels.invitations}</Link>
   </div>}
+  {resolved?.state==="membership_required"&&<AdminPlatformOrganizationMembers organization={organization} language={language}/>}
   {state==="unavailable"&&<P6Button onClick={()=>{setState(null);setRefresh(value=>value+1);}}>{labels.retry}</P6Button>}
  </section>;
 }
