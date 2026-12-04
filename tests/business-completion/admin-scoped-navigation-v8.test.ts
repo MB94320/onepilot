@@ -90,6 +90,21 @@ test("Audit and Access & sharing have exact links and never imply parent navigat
  assert.deepEqual(navigationModules([],null),[]);
 });
 
+test("exact Staffing opens only the authorized project and never implies WBS or RH",()=>{
+ const item={...candidate.destinations[0],scope:"resources.staffing"};
+ const read=readScopedProjectNavigation({...candidate,destinations:[],staffing_destinations:[item],staffing_complete:false},tenant);
+ assert.ok(read);
+ const href="/projects/staffing/"+project;
+ assert.equal(read.staffing_complete,false);
+ assert.deepEqual(scopedBusinessDestinations(false,read).map(link=>link.href),[href]);
+ assert.deepEqual(visibleBusinessNavigation([],false,read).map(({key,href})=>({key,href})),[{key:"projects",href}]);
+ assert.ok(recentBusinessRoute(href,new URLSearchParams(),[],false,read));
+ assert.equal(recentBusinessRoute(href,new URLSearchParams(),["projects"],false,null),null);
+ assert.equal(recentBusinessRoute(href+"/other",new URLSearchParams(),[],false,read),null);
+ assert.equal(readScopedProjectNavigation({...candidate,staffing_destinations:[item]},tenant),null);
+ assert.equal(readScopedProjectNavigation({...candidate,staffing_destinations:[candidate.destinations[0]],staffing_complete:true},tenant),null);
+});
+
 test("Home loads the parent business model only for whole-module access",()=>{
  const home=readFileSync("src/components/p6/P6HomeWorkspace.tsx","utf8");
  const topbar=readFileSync("src/components/layout/Topbar.tsx","utf8");

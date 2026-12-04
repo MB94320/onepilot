@@ -1,8 +1,9 @@
 import {NextResponse} from 'next/server';
+import {cookies} from 'next/headers';
 import {getUiContext} from '@/lib/server/auth/uiContext';
 import {createClient} from '@/lib/supabase/server';
 import {requireProjectEditAccess} from '@/lib/server/authorization/projectEditAccess';
-import {OrganizationAuthorizationError,requireOrganizationAccess} from '@/lib/server/authorization/requireOrganizationAccess';
+import {OrganizationAuthorizationError,requireOrganizationAccess,ROLE_SIMULATION_COOKIE} from '@/lib/server/authorization/requireOrganizationAccess';
 import {PILOT_ROUTE_POLICIES} from '@/lib/server/authorization/pilotRoutes';
 import {sameOriginBusinessRequest} from '@/lib/business/requestSecurity';
 import {validStaffingInput,staffingSafeColumns} from '@/lib/projects/staffingContract';
@@ -23,11 +24,13 @@ class StaffingSourceError extends Error {
  readonly source:keyof typeof sourceErrors;
  constructor(source:keyof typeof sourceErrors){super(source);this.source=source;}
 }
-async function staffingContext(context:Context){
+async function staffingContext(context:Context,allowExactCapacity=false){
  const {orgId,id}=await context.params;let ctx:Awaited<ReturnType<typeof getUiContext>>;try{ctx=await getUiContext(orgId);}catch(error){throw new OrganizationAuthorizationError(error instanceof Error&&error.message==='TENANT_DENIED'?'GRANT_DENIED':'AUTHORIZATION_BACKEND_ERROR',error instanceof Error&&error.message==='TENANT_DENIED'?403:503);}const tenant=ctx?.tenants.find(t=>t.id===orgId||t.slug===orgId);
- if(!ctx||!tenant||!ctx.allowedModules.includes('projects'))throw new OrganizationAuthorizationError('GRANT_DENIED',403);
+ if(!ctx||!tenant)throw new OrganizationAuthorizationError('GRANT_DENIED',403);
+ const projectModule=ctx.allowedModules.includes('projects');
+ if(!projectModule&&(!allowExactCapacity||(await cookies()).has(ROLE_SIMULATION_COOKIE)))throw new OrganizationAuthorizationError('GRANT_DENIED',403);
  const db=await createClient();
- return {db,orgId,id,tenant,founder:ctx.isFounder};
+ return {db,orgId,id,tenant,founder:ctx.isFounder,projectModule};
 }
 async function scoped(context:Context){
  const contextData=await staffingContext(context),{db,tenant,id}=contextData;
@@ -72,11 +75,11 @@ export async function GET(request:Request,context:Context){try{
   const from=search.get('from')??'',to=search.get('to')??'';
   if(search.getAll('from').length!==1||search.getAll('to').length!==1||!staffingCapacityPeriod(from,to))
    return NextResponse.json({error:'RESOURCE_HORIZON_UNAVAILABLE'},{status:400,headers});
-  const {db,tenant,id}=await staffingContext(context);
+  const {db,tenant,id,projectModule}=await staffingContext(context,true);
   if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))return NextResponse.json({error:'INVALID_PROJECT_REFERENCE'},{status:400,headers});
   const result=await db.rpc('p6one_project_staffing_capacity' as never,{p_organization_id:tenant.id,p_project_id:id.toLowerCase(),p_from:from,p_to:to} as never);
   if(result.error?.code==='42501')return NextResponse.json({error:'RESOURCE_READ_DENIED'},{status:403,headers});
-  const metrics=result.error?null:readStaffingCapacityTotals(result.data,from,to)??readProjectStaffingWorkload(result.data,from,to);
+  const metrics=result.error?null:(projectModule?readStaffingCapacityTotals(result.data,from,to):null)??readProjectStaffingWorkload(result.data,from,to);
   return metrics?NextResponse.json(metrics,{headers}):NextResponse.json({error:'RESOURCE_SOURCE_UNAVAILABLE'},{status:503,headers});
  }
  const s=await scoped(context);

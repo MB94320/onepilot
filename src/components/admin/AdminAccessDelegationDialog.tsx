@@ -9,7 +9,7 @@ import {domainLabel} from "@/lib/p6-ui/domainLabels";
 import {validAuditReason} from "@/lib/p6-ui/reason";
 import {formatP6DateTime} from "@/lib/p6-ui/formatters";
 import {delegatedWbsPath} from "@/lib/projects/planningWorkspaceNavigation";
-import {nexaStaffingWeek} from "@/lib/hr/nexaFounderRecords";
+import {delegatedStaffingRelativePath} from "@/lib/business/navigation";
 import {
  adminAccessDelegationRule,adminDelegationExpiry,adminPilotageDelegationOffers,adminProjectDelegationOffers,adminPublishedOrderDelegationOffers,canReactivateDelegation,canShortenDelegation,isShorterDelegationExpiry,isAdminPilotageDelegationOption,isAdminProjectDelegationOption,isAdminProjectDelegationScope,isAdminPublishedOrderDelegationOption,PILOTAGE_ACCESS_SHARING_SCOPE,PUBLISHED_ORDER_DELEGATION_SCOPE,publishedOrderDelegationObject,sameDelegationOption,validAdminAccessDelegationPayload,
  type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminAccessDelegationRule,type AdminProjectDelegationOffer,
@@ -217,14 +217,14 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
       const href=active&&isAdminProjectDelegationOption(rule)&&rule.scope_key==="projects.planning"
        ?delegatedWbsPath(tenantReference,rule.scope_id):null;
       const staffing=active&&tenantReference&&rule.scope_key==="resources.staffing"&&isAdminProjectDelegationOption(rule)&&rule.revoked_at===null
-       ?`/${encodeURIComponent(tenantReference)}/projects/${encodeURIComponent(rule.scope_id)}/ressources?resource_summary=staffing&capacity_from=${nexaStaffingWeek.from}&capacity_to=${nexaStaffingWeek.to}`:null;
+       ?delegatedStaffingRelativePath(rule.scope_id):null;
       const order=active&&isAdminPublishedOrderDelegationOption(rule)
        ?`/${encodeURIComponent(tenantReference)}/commandes-consultation/${encodeURIComponent(rule.scope_id)}`:null;
       return <li key={rule.id}>{ruleTitle(rule)} · {rule.suspension
        ?<>{copy.suspendedAt} {date(rule.suspension.suspended_at)} · {copy.originalEnd} {rule.suspension.original_ends_at?date(rule.suspension.original_ends_at):copy.noEnd}</>
        :<>{date(rule.starts_at)} — {rule.ends_at?date(rule.ends_at):copy.noEnd}</>}
        {href&&<> · <Link href={href} prefetch={false} className="font-semibold underline">{copy.wbsLink}</Link></>}
-       {staffing&&<> · <Link href={staffing} prefetch={false} className="font-semibold underline">{copy.staffingLink}</Link></>}
+       {staffing&&<> · <Link href={`/${encodeURIComponent(tenantReference)}${staffing}`} prefetch={false} className="font-semibold underline">{copy.staffingLink}</Link></>}
        {order&&<> · <Link href={order} prefetch={false} className="font-semibold underline">{copy.orderLink}</Link></>}
       </li>;
      })}

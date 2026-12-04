@@ -61,7 +61,7 @@ export function adminDelegationOptionsForRecipient(
  options:readonly AdminAccessDelegationOption[],role:string,
 ):readonly AdminAccessDelegationOption[] {
  if(role==="external")return options.filter(option=>isAdminPilotageDelegationOption(option)||isAdminPublishedOrderDelegationOption(option)||
-   (option.scope_key==="projects.planning"&&isAdminProjectDelegationOption(option)));
+   ((option.scope_key==="projects.planning"||option.scope_key==="resources.staffing")&&isAdminProjectDelegationOption(option)));
  return ["manager","member","user"].includes(role)?options:[];
 }
 export function isAdminAccessDelegationAction(action:string):action is AdminAccessDelegationAction {

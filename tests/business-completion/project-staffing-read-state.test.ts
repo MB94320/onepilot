@@ -114,6 +114,9 @@ test('Staffing GET recalculates comparison only from a complete project and tena
  const reads:{table:string;from:number;to:number}[]=[];
  const capacityCalls:Record<string,unknown>[]=[];
  const workload={scope:'project_staffing',periodStart:'2027-03-01',periodEnd:'2027-03-05',status:'complete',assignedHours:7,undercoverageHours:5};
+ const fullCapacity={periodStart:workload.periodStart,periodEnd:workload.periodEnd,status:workload.status,
+  contractualHours:28,absenceHours:4,netHours:24,assignedHours:7,availableHours:17,undercoverageHours:5};
+ let allowedModules=['projects'],simulated=false,capacity:unknown=workload;
  let scenario:'full'|'empty'|'partial'|'duplicate'|'foreign'|'scope-other'|'denied'|'skills-limit'='full';
  let compared=0;
  class AuthorizationError extends Error{
@@ -123,9 +126,10 @@ test('Staffing GET recalculates comparison only from a complete project and tena
  }
  const deps:Record<string,unknown>={
   'next/server':{NextResponse:Response},
-  '@/lib/server/auth/uiContext':{getUiContext:async()=>({tenants:[{id:tenant,slug:orgId}],allowedModules:['projects']})},
+  'next/headers':{cookies:async()=>({has:(name:string)=>name==='role-simulation'&&simulated})},
+  '@/lib/server/auth/uiContext':{getUiContext:async()=>({tenants:[{id:tenant,slug:orgId}],allowedModules})},
   '@/lib/server/authorization/projectEditAccess':{requireProjectEditAccess:async()=>{throw new AuthorizationError('GRANT_DENIED',403);}},
-  '@/lib/server/authorization/requireOrganizationAccess':{OrganizationAuthorizationError:AuthorizationError},
+  '@/lib/server/authorization/requireOrganizationAccess':{OrganizationAuthorizationError:AuthorizationError,ROLE_SIMULATION_COOKIE:'role-simulation'},
   '@/lib/projects/projectResourceScope':projectScope,
   '@/lib/projects/staffingCapacityTotals':staffingTotals,
   '@/lib/projects/staffingContract':{staffingSafeColumns:'id'},
@@ -145,7 +149,7 @@ test('Staffing GET recalculates comparison only from a complete project and tena
    async rpc(name:string,args:Record<string,unknown>){
     if(name==='p6one_project_staffing_capacity'){
      capacityCalls.push(args);
-     return args.p_project_id===projectId&&scenario!=='denied'?{data:workload,error:null}
+     return args.p_project_id===projectId&&scenario!=='denied'?{data:capacity,error:null}
       :{data:null,error:{code:'42501',message:'permission denied'}};
     }
     assert.equal(name,'p6_project_resource_scope');
@@ -227,6 +231,21 @@ test('Staffing GET recalculates comparison only from a complete project and tena
  assert.equal((await readTotals('nexa')).status,403);
  assert.equal((await readTotals(orgId,otherProject)).status,403);
  assert.equal(capacityCalls.length,2);
+ allowedModules=[];
+ const exact=await readTotals();
+ assert.equal(exact.status,200);
+ assert.deepEqual(await exact.json(),workload);
+ assert.equal((await request()).status,403);
+ assert.equal((await readTotals('nexa')).status,403);
+ assert.equal((await readTotals(orgId,otherProject)).status,403);
+ capacity=fullCapacity;
+ assert.equal((await readTotals()).status,503);
+ simulated=true;
+ assert.equal((await readTotals()).status,403);
+ assert.equal(capacityCalls.length,5);
+ allowedModules=['projects'];
+ simulated=false;
+ assert.deepEqual(await (await readTotals()).json(),fullCapacity);
  assert.equal(reads.length,earlier);
  assert.equal(compared,3);
 });

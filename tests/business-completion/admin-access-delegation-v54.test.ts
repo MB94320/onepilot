@@ -183,7 +183,7 @@ test("the project staffing offer always binds READ, the project and a finite exp
  assert.equal(contract.adminProjectDelegationOffers({...mock,options:[{...staffing,max_ends_at:null}]},
   tenant,user,project,"resources.staffing"),null);
  assert.equal(contract.adminProjectDelegationOffers(mock,tenant,user,project,"project"),null);
- assert.deepEqual(contract.adminDelegationOptionsForRecipient([staffing],"external"),[]);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([staffing],"external"),[staffing]);
  assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...staffing,scope_id:project,ends_at:expiry}),true);
  assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...staffing,scope_id:project}),false);
  assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...staffing,permission_key:"WRITE",scope_id:project,ends_at:expiry}),false);

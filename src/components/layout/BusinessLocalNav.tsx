@@ -3,7 +3,7 @@ import Link from 'next/link';
 import {useEffect,useRef} from 'react';
 import {useParams,usePathname,useRouter,useSearchParams} from 'next/navigation';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
-import {BusinessLocalNavigation,localNavigationForPath,businessNavigationRouteVisible,navigationEntryForPath,navigationModuleAliases,navigationModules,scopedBusinessDestinations,scopedPlanningNavigation} from '@/lib/business/navigation';
+import {BusinessLocalNavigation,localNavigationForPath,businessNavigationRouteVisible,navigationEntryForPath,navigationModuleAliases,navigationModules,scopedBusinessDestinations,scopedProjectRouteNavigation} from '@/lib/business/navigation';
 import {navigationSections} from '@/config/navigation';
 import {resourceWorkspaceNavigation} from '@/lib/hr/resourceNavigation';
 import {P6WorkflowSelector} from '@/components/p6/P6LocalSectionSelect';
@@ -38,7 +38,7 @@ export function BusinessLocalNav({inRoleSimulation=false}:{inRoleSimulation?:boo
  const links=resource
   ? resource.primary.map(link=>({...link,label:getResourcePrimaryLabel(copy,link.href,link.label)}))
   : allowedLinks?.map(link=>({...link,label:getShellRouteLabel(copy,link.href,link.label)}));
- const exactScoped=scopedPlanningNavigation(relative,search,scope);
+ const exactScoped=scopedProjectRouteNavigation(relative,search,scope);
  const selected=exactScoped.kind==='scoped'?exactScoped.badgeHref:exactScoped.kind==='denied'?undefined:((active?.key==='commerce'||active?.key==='projects')&&wholeModule
   ? localNavigationForPath(relative,active.key,search.get('type'))?.href
   : resource?resource.selected:links?.find(link=>relative===link.href)?.href);
@@ -79,6 +79,9 @@ export function BusinessLocalNav({inRoleSimulation=false}:{inRoleSimulation?:boo
   </div>
   {active.key==='projects'&&scope?.complete===false&&<p role="status" className="mt-1 text-xs text-slate-600 dark:text-slate-300">
    {language==='EN'?'The navigation shows the first 50 authorized WBS projects.':'La navigation affiche les 50 premiers projets WBS autorisés.'}
+  </p>}
+  {active.key==='projects'&&scope?.staffing_complete===false&&<p role="status" className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+   {language==='EN'?'The navigation shows the first 50 authorized Staffing projects.':'La navigation affiche les 50 premiers projets Staffing autorisés.'}
   </p>}
  </nav>;
 }

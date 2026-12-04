@@ -16,24 +16,41 @@ export const BusinessNavigationRegistry=[
 export const navigationModuleAliases={pilotage:'pilotage',commerce:'commerce',projects:'projects',hr:'resources',quality:'quality',finance:'finance',workspace:'documents'} as const;
 export const PILOTAGE_ACCESS_REGISTRY_PATH = scopedWorkspaceRoutes.accessSharing.path;
 
+type ScopedProjectDestination<S extends string>={scope:S;project_id:string;code:string;name:string};
 export type ScopedProjectNavigation={organization_id:string;project_scope_only:boolean;complete:boolean;
- destinations: {scope:typeof scopedWorkspaceRoutes.planning.scope;project_id:string;code:string;name:string}[]};
+ destinations: ScopedProjectDestination<typeof scopedWorkspaceRoutes.planning.scope>[];
+ staffing_destinations?:ScopedProjectDestination<typeof scopedWorkspaceRoutes.staffing.scope>[];
+ staffing_complete?:boolean};
+
+export function delegatedStaffingRelativePath(projectId:string){
+ return delegatedWbsRelativePath(projectId)?`${scopedWorkspaceRoutes.staffing.path}/${projectId.toLowerCase()}`:null;
+}
+
+function readProjectDestinations<S extends string>(value:unknown,expectedScope:S):ScopedProjectDestination<S>[]|null{
+ if(!Array.isArray(value)||value.length>50)return null;
+ const seen=new Set<string>();
+ const destinations:ScopedProjectDestination<S>[]=[];
+ for(const item of value){
+  if(!item||item.scope!==expectedScope||typeof item.code!=="string"||typeof item.name!=="string"||
+    typeof item.project_id!=="string"||!delegatedWbsRelativePath(item.project_id))return null;
+  const project_id=item.project_id.toLowerCase();
+  if(seen.has(project_id))return null;
+  seen.add(project_id);
+  destinations.push({scope:expectedScope,project_id,code:item.code,name:item.name});
+ }
+ return destinations;
+}
 
 export function readScopedProjectNavigation(value:unknown,tenantId:string):ScopedProjectNavigation|null {
  const data=value as Partial<ScopedProjectNavigation>|null;
- if(!data||data.organization_id!==tenantId||typeof data.project_scope_only!=="boolean"||
-   typeof data.complete!=="boolean"||!Array.isArray(data.destinations)||data.destinations.length>50)return null;
- const seen=new Set<string>();
- const valid=data.destinations.every(item=>{
-  if(!item||item.scope!==scopedWorkspaceRoutes.planning.scope||typeof item.code!=="string"||typeof item.name!=="string"||
-    typeof item.project_id!=="string"||!delegatedWbsRelativePath(item.project_id))return false;
-  const id=item.project_id.toLowerCase();
-  if(seen.has(id))return false;
-  seen.add(id);
-  return true;
- });
- return valid?{organization_id:tenantId,project_scope_only:data.project_scope_only,complete:data.complete,
-  destinations:data.destinations.map(({scope,project_id,code,name})=>({scope,project_id,code,name}))}:null;
+ if(!data||data.organization_id!==tenantId||typeof data.project_scope_only!=="boolean"||typeof data.complete!=="boolean")return null;
+ const destinations=readProjectDestinations(data.destinations,scopedWorkspaceRoutes.planning.scope);
+ if(!destinations)return null;
+ const result:ScopedProjectNavigation={organization_id:tenantId,project_scope_only:data.project_scope_only,complete:data.complete,destinations};
+ if(data.staffing_destinations===undefined&&data.staffing_complete===undefined)return result;
+ const staffing_destinations=readProjectDestinations(data.staffing_destinations,scopedWorkspaceRoutes.staffing.scope);
+ if(!staffing_destinations||typeof data.staffing_complete!=="boolean")return null;
+ return {...result,staffing_destinations,staffing_complete:data.staffing_complete};
 }
 
 export type ScopedBusinessDestination={module:"projects"|"pilotage"|"admin";href:string;label:string};
@@ -43,6 +60,10 @@ export function scopedBusinessDestinations(canAccessPilotageRegistry:boolean,pro
  for(const item of project?.destinations??[]){
   const href=delegatedWbsRelativePath(item.project_id);
   if(href)links.push({module:scopedWorkspaceRoutes.planning.module,href,label:[item.code,item.name].filter(Boolean).join(" · ")});
+ }
+ for(const item of project?.staffing_destinations??[]){
+  const href=delegatedStaffingRelativePath(item.project_id);
+  if(href)links.push({module:scopedWorkspaceRoutes.staffing.module,href,label:[item.code,item.name,"Staffing"].filter(Boolean).join(" · ")});
  }
  const auditLink=audit&&delegatedAuditDestination(audit.canRead,audit.english);
  if(auditLink)links.push(auditLink);
@@ -83,10 +104,20 @@ export function scopedPlanningNavigation(path:string,search:Pick<URLSearchParams
 export function recentBusinessRoute(path:string,search:Pick<URLSearchParams,"getAll">,allowedModules:readonly string[],canAccessPilotageRegistry:boolean,project:ScopedProjectNavigation|null){
  const entry=navigationEntryForPath(path);
  if(!entry||entry.key==="home")return null;
- const scoped=scopedPlanningNavigation(path,search,project);
+ const scoped=scopedProjectRouteNavigation(path,search,project);
  if(scoped.kind==="scoped")return {entry,href:scoped.href,scoped};
  if(scoped.kind==="denied"||!businessNavigationRouteVisible(path,entry.module,navigationModules(allowedModules,project),canAccessPilotageRegistry))return null;
  return {entry,href:path,scoped:null};
+}
+
+export function scopedProjectRouteNavigation(path:string,search:Pick<URLSearchParams,"getAll">,project:ScopedProjectNavigation|null){
+ const staffingPath=scopedWorkspaceRoutes.staffing.path;
+ if(path===staffingPath||path.startsWith(staffingPath+"/")){
+  const item=project?.staffing_destinations?.find(destination=>delegatedStaffingRelativePath(destination.project_id)===path);
+  if(!item)return {kind:"denied"} as const;
+  return {kind:"scoped",badgeHref:path,href:path,label:[item.code,item.name,"Staffing"].filter(Boolean).join(" · ")} as const;
+ }
+ return scopedPlanningNavigation(path,search,project);
 }
 
 export function visibleBusinessNavigation(allowedModules:readonly string[],canAccessPilotageRegistry=false,project:ScopedProjectNavigation|null=null) {

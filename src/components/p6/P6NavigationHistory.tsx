@@ -56,6 +56,6 @@ export function useP6RecentVisits() {
     const {entry,scoped}=route;
     const moduleLabel = getShellModuleLabel(copy, entry.module, entry.label);
     return [{href:base.slice(0,-1)+route.href,visitedAt:item.visitedAt,moduleLabel,
-      label:scoped?`${planningViewLabels[scoped.view]} · ${scoped.label}`:getShellRecentRouteLabel(copy,path,moduleLabel)}];
+      label:scoped?("view" in scoped?`${planningViewLabels[scoped.view]} · ${scoped.label}`:scoped.label):getShellRecentRouteLabel(copy,path,moduleLabel)}];
   });
 }
