@@ -107,9 +107,12 @@ export function FinanceWorkingCapitalCurrency({language, actorId, scope, onChang
   const busy = mutation.isPending || lookup.isFetching;
   const error = mutation.error ?? lookup.error;
 
-  return <details className="space-y-2 border-t border-slate-200 pt-2 dark:border-slate-700"
-    onToggle={event => setOpened(event.currentTarget.open)}>
-    <summary className="cursor-pointer rounded font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">{labels.title}</summary>
+  return <details className="space-y-2 border-t border-slate-200 pt-2 dark:border-slate-700" open={opened}>
+    <summary className="cursor-pointer rounded font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600"
+      onClick={event => {
+        event.preventDefault();
+        setOpened(current => !current);
+      }}>{labels.title}</summary>
     {opened && <>
       {lookup.isFetching && <p role="status">{labels.loading}</p>}
       {error && <P6CoverageNotice title={error.message === "42501" ? labels.denied : error.message === "40001" ? labels.conflict : labels.error} tone="warning">
