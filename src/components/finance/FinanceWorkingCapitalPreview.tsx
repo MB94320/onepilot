@@ -118,6 +118,7 @@ export function FinanceWorkingCapitalPreview({language, scope}: {language: "FR" 
   const [paste, setPaste] = useState("");
   const [preview, setPreview] = useState<{snapshot: WorkingCapitalSnapshot; revision?: number; actorId?: string; comparison?: WorkingCapitalStatementRevision} | null>(null);
   const selection: WorkingCapitalScope = {organizationId: scope.organizationId, legalEntityId: null, asOf: date, currency};
+  const selectionKey = JSON.stringify([rawUser?.id, scope.organizationId, date, currency]);
   const canPreview = Boolean(date && scope.currencies.includes(currency));
   const activePreview = preview && preview.snapshot.scope.asOf === date && preview.snapshot.scope.currency === currency
     && (preview.revision === undefined || preview.actorId === rawUser?.id) ? preview : null;
@@ -302,10 +303,10 @@ export function FinanceWorkingCapitalPreview({language, scope}: {language: "FR" 
         </details>
         <P6Button onClick={clear}>{labels.clear}</P6Button>
       </section>}
-      {(canPreview || scope.currencies.length === 0) && rawUser?.id && <FinanceWorkingCapitalCurrency key={JSON.stringify([rawUser.id, scope.organizationId, date, currency])}
+      {(canPreview || scope.currencies.length === 0) && rawUser?.id && <FinanceWorkingCapitalCurrency key={`currency:${selectionKey}`}
         language={language} actorId={rawUser.id} scope={selection}
         onChanged={() => {void queryClient.invalidateQueries({queryKey: workingCapitalHistoryQueryKey(rawUser.id, selection), exact: true});}} />}
-      {canPreview && rawUser?.id && <FinanceWorkingCapitalHistory key={JSON.stringify([rawUser.id, scope.organizationId, date, currency])}
+      {canPreview && rawUser?.id && <FinanceWorkingCapitalHistory key={`history:${selectionKey}`}
         language={language} actorId={rawUser.id} scope={selection}
         formatMinor={amount => minorMoney(amount, currency, locale, labels.unavailable)}
         candidate={activePreview && !activePreview.revision && activePreview.snapshot.balances.length ? activePreview.snapshot : null}
