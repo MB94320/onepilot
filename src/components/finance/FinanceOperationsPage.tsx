@@ -75,6 +75,7 @@ import { FinanceBillingDraftForm } from "@/components/finance/FinanceBillingDraf
 import { FinanceBillingDeliveryReview } from "@/components/finance/FinanceBillingDeliveryReview";
 import { FinanceBillingDocumentRegister } from "@/components/finance/FinanceBillingDocumentRegister";
 import { FinancePerformanceCoverage } from "@/components/finance/FinancePerformanceCoverage";
+import {FinanceBudgetHistory} from "@/components/finance/FinanceBudgetHistory";
 import { financeProductionReferenceMonth, financeProductionWindows } from "@/lib/finance/financeProductionWindows";
 import {financeOverviewCopy} from '@/components/finance/financeOverviewCopy';
 import {financeCashReceiptBillingHref,financeCashReceiptCheck,financeCashReceiptReturnHref,readFinanceCashReceiptOrigin} from '@/lib/finance/cashReceiptNavigation';
@@ -1912,6 +1913,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       canCopy={activeFinanceScope && exportAuthority.data?.canRead === true}
       canExport={activeFinanceScope && exportAuthority.data?.canRead === true && exportAuthority.data?.canExport === true}
     />}
+    {inForecast&&activeFinanceScope&&expenseActorId&&<FinanceBudgetHistory key={organizationId+":"+expenseActorId+":"+(focusedProject?.id??"")} organizationId={organizationId} projectId={focusedProject?.id} actorId={expenseActorId} language={english?"EN":"FR"}/>}
     {forecastPeriods&&forecastPeriods.excludedPeriodCount>0&&<P6CoverageNotice title={valuationCopy.charts.coverage} tone="warning">
       {workflowCopy.forecastExcluded(forecastPeriods.excludedPeriodCount)}
     </P6CoverageNotice>}
