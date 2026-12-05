@@ -41,9 +41,12 @@ $$;
 CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$
  SELECT jsonb_build_object('aal',nullif(current_setting('fixture.aal',true),''))
 $$;
+GRANT USAGE ON SCHEMA auth TO authenticated;
+GRANT SELECT ON public.organization_members TO authenticated;
 CREATE FUNCTION p6one_session_read.require_active(p_aal2 boolean) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
- IF p_aal2 AND current_setting('fixture.aal',true) IS DISTINCT FROM 'aal2' THEN
+ IF (p_aal2 AND current_setting('fixture.aal',true) IS DISTINCT FROM 'aal2')
+  OR current_setting('fixture.session_revoked',true)='yes' THEN
    RAISE EXCEPTION 'AAL2_REQUIRED' USING ERRCODE='42501';
  END IF;
 END $$;
@@ -114,9 +117,9 @@ RESET ROLE;
 ALTER ROLE service_role BYPASSRLS;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon,authenticated,service_role;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon,authenticated,service_role;
-SELECT set_config('p6one.rh_apply_target',current_database(),false);
-\ir ../../supabase/migrations/20261029192008_p6one_resources_hr_shared_money_configuration.sql
-\ir ../../docs/p6one-v18/candidates/finance-money-configuration-privileges.sql
+-- Render finance-money-configuration-bundle.ps1 -Database postgres and pass
+-- its absolute path through psql -v money_bundle_path=...
+\i :money_bundle_path
 DO $money_acl$
 BEGIN
  IF has_function_privilege('anon','public.p6_money_reporting_context(uuid,text,text,uuid,date)','EXECUTE')
@@ -126,6 +129,8 @@ BEGIN
   OR has_table_privilege('authenticated','public.p6_money_configuration_versions','INSERT,UPDATE,DELETE,TRUNCATE')
   OR NOT has_table_privilege('authenticated','public.p6_money_configuration_versions','SELECT')
   OR NOT has_function_privilege('authenticated','public.p6_money_reporting_context(uuid,text,text,uuid,date)','EXECUTE')
+  OR has_function_privilege('anon','p6one_session_read.money_configuration_aal2()','EXECUTE')
+  OR has_function_privilege('service_role','p6one_session_read.money_configuration_aal2()','EXECUTE')
   OR (SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid='public.p6_money_configuration_versions'::regclass) IS NOT TRUE
  THEN RAISE EXCEPTION 'BFR_MONEY_CONFIGURATION_ACL_DRIFT'; END IF;
 END
@@ -143,6 +148,56 @@ SELECT public.p6_money_configuration_command(
  '00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000041','POLICY','DRAFT',0,
  '{"reporting_currency":"EUR","effective_from":"2026-03-01","effective_to":"2026-03-31","decimal_places":2,"rounding":"HALF_UP","allow_negative":false,"rate_type_by_nature":{}}',
  '00000000-0000-0000-0000-000000000042','Propose dated test currency');
+DO $money_boundary$
+DECLARE tenant uuid := '00000000-0000-0000-0000-000000000001';
+ foreign_tenant uuid := '00000000-0000-0000-0000-000000000002';
+ record uuid := '00000000-0000-0000-0000-000000000041';
+ request uuid := '00000000-0000-0000-0000-000000000044';
+ mode text;
+BEGIN
+ IF (SELECT count(*) FROM public.p6_money_configuration_versions WHERE organization_id=tenant)<>1 THEN
+  RAISE EXCEPTION 'AAL2 currency history unavailable';
+ END IF;
+ BEGIN
+  PERFORM public.p6_money_configuration_command(tenant,record,'POLICY','APPROVE',1,'{}',request,'Self approval');
+  RAISE EXCEPTION 'Self approval accepted';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM <> 'MONEY_INDEPENDENT_DECISION_REQUIRED' THEN RAISE; END IF;
+ END;
+ BEGIN
+  PERFORM public.p6_money_configuration_command(foreign_tenant,record,'POLICY','APPROVE',1,'{}',request,'Cross-tenant approval');
+  RAISE EXCEPTION 'Cross-tenant approval accepted';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM <> 'MONEY_CONFIGURATION_DENIED' THEN RAISE; END IF;
+ END;
+ BEGIN
+  PERFORM public.p6_money_reporting_context(foreign_tenant,'finance','tenant',null,'2026-03-31');
+  RAISE EXCEPTION 'Cross-tenant currency read accepted';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM <> 'MONEY_CONTEXT_DENIED' THEN RAISE; END IF;
+ END;
+ FOREACH mode IN ARRAY ARRAY['aal1','revoked'] LOOP
+  PERFORM set_config('fixture.aal',CASE WHEN mode='aal1' THEN 'aal1' ELSE 'aal2' END,true);
+  PERFORM set_config('fixture.session_revoked',CASE WHEN mode='revoked' THEN 'yes' ELSE 'no' END,true);
+  IF EXISTS(SELECT 1 FROM public.p6_money_configuration_versions WHERE organization_id=tenant) THEN
+   RAISE EXCEPTION 'Session % read currency history',mode;
+  END IF;
+  BEGIN
+   PERFORM public.p6_money_configuration_command(tenant,record,'POLICY','APPROVE',1,'{}',request,'Unavailable session');
+   RAISE EXCEPTION 'Session % reached currency command',mode;
+  EXCEPTION WHEN insufficient_privilege THEN
+   IF SQLERRM <> 'MONEY_CONFIGURATION_DENIED' THEN RAISE; END IF;
+  END;
+  BEGIN
+   PERFORM public.p6_money_reporting_context(tenant,'finance','tenant',null,'2026-03-31');
+   RAISE EXCEPTION 'Session % reached currency context',mode;
+  EXCEPTION WHEN insufficient_privilege THEN
+   IF SQLERRM <> 'MONEY_CONTEXT_DENIED' THEN RAISE; END IF;
+  END;
+ END LOOP;
+ RAISE NOTICE 'PASS currency history, independent approval, cross-tenant refusal, and AAL1/revoked-session refusal';
+END
+$money_boundary$;
 SET fixture.actor='00000000-0000-0000-0000-000000000012';
 SELECT public.p6_money_configuration_command(
  '00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000041','POLICY','APPROVE',1,

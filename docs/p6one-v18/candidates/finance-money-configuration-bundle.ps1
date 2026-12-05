@@ -11,9 +11,12 @@ if($canonicalHash -cne '1d40b68c6973c1f84c2ae268535c613629d07800b72d3b2102f0dd99
  throw 'Reviewed canonical money configuration bytes have drifted'
 }
 $acl=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'finance-money-configuration-privileges.sql')).Replace("`r`n","`n").TrimEnd()
-if(([regex]::Matches($canonical,'(?m)^BEGIN;$')).Count -ne 1 -or ([regex]::Matches($canonical,'(?m)^COMMIT;$')).Count -ne 1){
- throw 'Canonical transaction boundary drifted'
+$identityCheck=' IF auth.uid() IS NULL OR p_tenant IS NULL'
+if(([regex]::Matches($canonical,'(?m)^BEGIN;$')).Count -ne 1 -or ([regex]::Matches($canonical,'(?m)^COMMIT;$')).Count -ne 1 -or
+ ([regex]::Matches($canonical,[regex]::Escape($identityCheck))).Count -ne 2){
+ throw 'Canonical transaction boundary or authorization entry point drifted'
 }
 # The deployment tool must additionally bind the Supabase project to DEMO.
 $canonical.Replace('BEGIN;',('BEGIN;'+[char]10+"SET LOCAL p6one.rh_apply_target = '$Database';")).
+ Replace($identityCheck,' IF NOT p6one_session_read.money_configuration_aal2() OR auth.uid() IS NULL OR p_tenant IS NULL').
  Replace('COMMIT;',($acl+[char]10+'COMMIT;')).TrimEnd()+[char]10
