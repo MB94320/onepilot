@@ -58,6 +58,7 @@ import {financeMeasuredDraftPatch,financeMeasuredDraftValue} from '@/lib/finance
 import {requestFinanceArtifactAuthority,requestFinanceCollectionPaymentAuthority,type FinanceAuthorityScope} from '@/lib/finance/authorization';
 import {financeCollectionFollowUpCoverage,financeCollectionFollowUpReason,financeCollectionFollowUpSummary} from '@/lib/finance/collectionFollowUp';
 import {financeCollectionPromiseReason,financeCollectionPromiseSummary} from '@/lib/finance/collectionPromise';
+import {FinanceCollectionReminderPreview} from '@/components/finance/FinanceCollectionReminderPreview';
 import {financeReceivableNeedsReconciliation,financeReceivableReconciliation,financeReceivableReconciliationSummary,financeReceivableRegisterAlertMatches,readFinanceReceivableAlert,type FinanceReceivableAlert} from '@/lib/finance/receivableReconciliation';
 import {getFinanceExpenseCopy} from '@/components/finance/financeExpenseCopy';
 import {FinanceExpenseWorkflowDetail,FinanceExpenseWorkflowRegister} from '@/components/finance/FinanceExpenseWorkflow';
@@ -2168,6 +2169,12 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     {selectedPromiseReason&&<P6CoverageNotice title={collectionsCopy.alerts.promiseDecision} tone="warning">
       {collectionsCopy.alerts.promiseReasons[selectedPromiseReason]}
     </P6CoverageNotice>}
+    {collectionMode&&selectedReceivable&&active?.id===organizationId&&allowedModules.includes('finance')&&
+      <FinanceCollectionReminderPreview key={selected.id} language={language==='EN'?'EN':'FR'} source={{
+        invoiceReference:selectedReceivable.invoiceReference,dueDate:selectedReceivable.dueDate,
+        outstanding:selectedReceivable.outstanding,currency:selected.currency,collectionStatus:selectedReceivable.status,
+        forecastCollectionDate:selectedReceivable.forecastCollectionDate,needsReconciliation:selectedReceiptNeedsReconciliation,
+      }}/>}
     {canPrepareCollectionPayment&&selected?.kind==='period'&&selected.currency&&selectedPaymentCapacity?.state==='available'&&<section className="mx-5 mt-5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 dark:border-emerald-900 dark:bg-emerald-950/20">
       <h3 className="text-sm font-semibold text-emerald-950 dark:text-emerald-100">{collectionsCopy.paymentEntry.title}</h3>
       <p className="mt-1 text-xs leading-5 text-emerald-800 dark:text-emerald-200">{collectionsCopy.paymentEntry.description}</p>
