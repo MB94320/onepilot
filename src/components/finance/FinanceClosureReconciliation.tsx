@@ -2,6 +2,7 @@
 
 import {useRef, useState, type ReactElement} from "react";
 import {P6DataTable} from "@/components/p6/P6DataTable";
+import {P6MonthInput} from "@/components/p6/P6MonthInput";
 import {P6Button, P6CoverageNotice} from "@/components/p6/P6Primitives";
 import {P6ExportPolicyProvider, useP6ExportPolicy} from "@/components/p6/P6ExportPolicy";
 import {useAuth} from "@/lib/AuthContext";
@@ -190,9 +191,8 @@ export function FinanceClosureReconciliation({language, organizationId, defaultM
         }
       }}>
         <label className="grid w-fit gap-1">{labels.month}
-          <input type="month" value={month} min="1900-01" max="2199-12" required
-            className="rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-900"
-            onChange={event => {setMonth(event.currentTarget.value); clear();}} />
+          <P6MonthInput label={labels.month} value={month} min="1900-01-01" max="2199-12-31" required
+            onValueChange={next => {if (next !== month) {setMonth(next); clear();}}} />
         </label>
         <details>
           <summary className="cursor-pointer font-medium">{labels.template}</summary>
@@ -209,7 +209,7 @@ export function FinanceClosureReconciliation({language, organizationId, defaultM
             onChange={event => {setSource(event.currentTarget.value); setError(null); setImported(null);}} />
         </label>
         <div className="flex flex-wrap gap-2">
-          <P6Button type="button" disabled={!month || !actor || loading} onClick={() => void loadJournal()}>{labels.load}</P6Button>
+          <P6Button type="button" disabled={!month || !actor || loading} onClick={event => {if (event.currentTarget.form?.reportValidity()) void loadJournal();}}>{labels.load}</P6Button>
           <P6Button type="submit" disabled={!month || !source.trim()}>{labels.compare}</P6Button>
           {(source || result || loading || journalErrorMessage) && <P6Button type="button" onClick={clear}>{labels.clear}</P6Button>}
         </div>
