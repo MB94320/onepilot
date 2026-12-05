@@ -278,6 +278,8 @@ export function AdminWorkspace({context,section,model,organizationLookup,organiz
   }};
  });
  const productOptions="productOptions" in model ? model.productOptions : null;
+ const canPrepareInvitation=canOfferAdminInvitationAction(context,"create_invitation")
+  && (context.scope==="platform"||Boolean(productOptions?.modules.length));
  const linkedIdentityAccount=selectedIdentity?adminIdentityAccountHref(selectedIdentity,productOptions?.accounts??[],context):null;
  const isEnglish=language==="EN";
  const help={
@@ -364,8 +366,8 @@ export function AdminWorkspace({context,section,model,organizationLookup,organiz
     ]}/>}
    </>}
    {section === "plans" && <p className="text-sm">Prix annuels : 12 mois pour le prix de 10. Les anciennes versions restent conservées.</p>}
-   {isInvitation && productOptions && canOfferAdminInvitationAction(context,"create_invitation") && <AdminInvitationCreateAction context={context} options={productOptions}/>}
-   {isInvitation&&context.scope==="tenant"&&!canOfferAdminInvitationAction(context,"create_invitation")&&<p className="text-sm text-slate-600 dark:text-slate-300">{invitationCopy.commandUnavailable}</p>}
+   {isInvitation && productOptions && canPrepareInvitation && <AdminInvitationCreateAction context={context} options={productOptions}/>}
+   {isInvitation&&context.scope==="tenant"&&!canPrepareInvitation&&<p className="text-sm text-slate-600 dark:text-slate-300">{invitationCopy.commandUnavailable}</p>}
    {demoLicenceOperations&&<AdminSaasControlPlane key={JSON.stringify(search.getAll(organizationLicenceContextKey))} view="subscriptions" operationsOnly
     actorId={context.actorId} licenceContext={organizationLicenceContext(search.getAll(organizationLicenceContextKey))}/>}
    <P6DataTable<AdminRow> contextKey={`admin-${section}`} label={tableLabel} rows={model.rows} columns={columns} selectedId={(selectedInvitation??selectedAudit??selectedUser??selectedSession??selectedPrivacy??selectedOrganization??selectedSecurity??selectedIdentity??selectedAlert??selectedSubscription)?.id} emptyTitle={isSubscription?copy.empty:isInvitation?invitationCopy.noRows:isAudit?auditCopy.empty:isUsers?userCopy.noUsers:isSessions?sessionCopy.empty:isPrivacy?privacyCopy.empty:isOrganizations?organizationCopy.empty:isSecurity?securityCopy.empty:isIdentity?identityCopy.empty:isAlert?alertsCopy.empty:undefined} emptyDescription={isInvitation?invitationCopy.noRowsDescription:isAlert?alertsCopy.emptyDetail:undefined}

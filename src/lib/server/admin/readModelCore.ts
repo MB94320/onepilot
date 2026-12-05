@@ -7,6 +7,7 @@ import { parseAdminPlatformAuditPage } from "../../admin/adminPlatformAudit.ts";
 import { adminInvitationOpenWindow } from "../../admin/adminInvitationGovernance.ts";
 import type { AdminUserAccessSources, AdminUserExplicitRule, AdminUserRolePermission } from "../../admin/adminUserAccessScope";
 import type { CommercialCatalogue } from "../../subscription/commercial";
+import { fetchCanonicalSubscription } from "../../subscription/canonicalSubscription.ts";
 import preparedCatalogue from "../../subscription/prepared-catalogue.json" with {type:"json"};
 import { ModuleRegistry } from "../../v18-core/index.ts";
 import { domainLabel } from "../../p6-ui/domainLabels.ts";
@@ -190,11 +191,23 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
   const catalogue=modulesResult.data ?? [];
   let modules: {module_key:string;fr_label:string}[]=catalogue.filter(module=>!enabledModules || enabledModules.has(module.module_key));
   if(section==="invitations" && context.scope==="tenant" && context.activeTenantId &&
-     context.actorPlatformRole===null && context.invitationActions?.includes("create_invitation")){
+     context.invitationActions?.includes("create_invitation")){
    const tenant=context.activeTenantId;
    // The canonical tenant registry may be hidden by RLS. Registry keys only
    // nominate choices; a live tenant SHARE decision must approve every option.
-   const candidates=catalogue.length?catalogue:ModuleRegistry.map(module_key=>({module_key,fr_label:domainLabel(module_key)}));
+   let candidates=catalogue.length?catalogue:ModuleRegistry.map(module_key=>({module_key,fr_label:domainLabel(module_key)}));
+   if(context.actorPlatformRole==="platform_superadmin"){
+    // Founder's internal SHARE authority does not establish a right to offer a module from the subscription.
+    const subscription=await fetchCanonicalSubscription(db,tenant);
+    const now=Date.now();
+    const effective=subscription.subscriptionId&&subscription.planVersionId
+     && ["active","trialing"].includes(subscription.status)
+     && subscription.activatedAt!==null&&Date.parse(subscription.activatedAt)<=now
+     && (subscription.expiresAt===null||Date.parse(subscription.expiresAt)>now);
+    if(effective&&!Array.isArray(subscription.entitlementSet))throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
+    const entitledKeys=new Set(effective?subscription.entitlementSet as string[]:[]);
+    candidates=candidates.filter(module=>entitledKeys.has("module."+module.module_key));
+   }
    const decisions=await Promise.all(candidates.map(module=>db.rpc("p6one_authorize" as never,{
     p_organization_id:tenant,p_module_key:module.module_key,p_permission_key:"SHARE",
     p_scope_key:"tenant",p_scope_id:null,

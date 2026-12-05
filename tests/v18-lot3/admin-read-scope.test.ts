@@ -8,7 +8,7 @@ import {resolveAdminContext,type AdminContext,type AdminSection} from "../../src
 const tenants=[{id:"A",name:"ASTERIA INDUSTRIES",slug:"asteria-industries",plan:"business-360",used:5,members:3},{id:"B",name:"NEXA CONSEIL",slug:"nexa-conseil",plan:"pro",used:4,members:2},{id:"C",name:"ORION FREELANCE",slug:"orion-freelance",plan:"solo",used:1,members:1}];
 const sections:AdminSection[]=["overview","analytics","security","alerts","seats","subscriptions","identities","invitations","audit","privacy","settings","users","sessions"];
 type Row=Record<string,unknown>;
-function port(rpcLeak=false,auditActors=false,seatValues?:unknown[],inviteShare?:Record<string,boolean|null>, hideCatalogue=false){
+function port(rpcLeak=false,auditActors=false,seatValues?:unknown[],inviteShare?:Record<string,boolean|null>, hideCatalogue=false, invitationSubscription?:Row){
  const calls:Array<{table:string;filters:Array<[string,unknown]>;head:boolean;select:string}>=[];
  const rpcCalls:Array<{name:string;args:Record<string,unknown>}>=[];
  const data:Record<string,Row[]>={organizations:tenants.map(t=>({id:t.id,name:t.name,slug:t.slug}))};
@@ -38,6 +38,7 @@ function port(rpcLeak=false,auditActors=false,seatValues?:unknown[],inviteShare?
  }
  const db={from:(table:string)=>new Query(table),rpc:async(name:string,args:Record<string,unknown>)=>{
   rpcCalls.push({name,args});
+  if(name==="get_account_subscription_summary"&&invitationSubscription)return {data:invitationSubscription,error:null};
   if(name==="p6one_authorize"&&inviteShare)return {data:Object.hasOwn(inviteShare,String(args.p_module_key))?inviteShare[String(args.p_module_key)]:false,error:null};
   const visible=args.p_scope === "platform" ? tenants : tenants.filter(t=>t.id === args.p_tenant);
   const rows=(rpcLeak ? tenants : visible).map(t=>({id:`person-${t.id}`,organization_id:t.id,organization:t.name,memberships:[{organization_id:t.id,organization:t.name}]}));
@@ -177,4 +178,39 @@ test("invitation module options use the tenant owner's canonical SHARE decision 
  assert.ok("productOptions" in noCapability);
  assert.deepEqual(noCapability.productOptions?.modules,[]);
  assert.ok(!ungated.rpcCalls.some(call=>call.name==="p6one_authorize"));
+});
+
+
+test("Founder invitation options require an effective exact plan and canonical SHARE",async()=>{
+ const founder:AdminContext={...context("C"),authoritySource:"tenant_owner",entitlements:[],invitationActions:["create_invitation"]};
+ const subscription={
+  tenant_id:"C",subscription_id:"sub-C",plan_version_id:"plan-C",status:"active",
+  subscription_starts_at:"2020-01-01T00:00:00Z",subscription_ends_at:"2100-01-01T00:00:00Z",
+  entitlement_set:["module.projects","module.finance"],
+ };
+ const share={projects:true,finance:false,resources:true};
+ const valid=port(false,false,undefined,share,true,subscription);
+ const model=await readAdminModel(valid.db,founder,"invitations");
+ assert.ok("productOptions" in model);
+ assert.deepEqual(model.productOptions?.modules,[{key:"projects",label:"Projets"}]);
+ assert.deepEqual(valid.rpcCalls.filter(call=>call.name==="p6one_authorize").map(call=>call.args)
+  .sort((a,b)=>String(a.p_module_key).localeCompare(String(b.p_module_key))),["finance","projects"].map(module=>({
+  p_organization_id:"C",p_module_key:module,p_permission_key:"SHARE",p_scope_key:"tenant",p_scope_id:null,
+ })));
+ for(const inactive of [
+  {...subscription,status:"expired"},
+  {...subscription,subscription_starts_at:"2100-01-01T00:00:00Z"},
+  {...subscription,subscription_ends_at:"2021-01-01T00:00:00Z"},
+  {...subscription,plan_version_id:null},
+ ]){
+  const closed=port(false,false,undefined,share,true,inactive);
+  const read=await readAdminModel(closed.db,founder,"invitations");
+  assert.ok("productOptions" in read);
+  assert.deepEqual(read.productOptions?.modules,[]);
+  assert.ok(!closed.rpcCalls.some(call=>call.name==="p6one_authorize"));
+ }
+ const crossTenant=port(false,false,undefined,share,true,{...subscription,tenant_id:"A"});
+ await assert.rejects(()=>readAdminModel(crossTenant.db,founder,"invitations"),/TENANT_DENIED/);
+ const brokenVerdict=port(false,false,undefined,{projects:null},true,subscription);
+ await assert.rejects(()=>readAdminModel(brokenVerdict.db,founder,"invitations"),/SOURCE_OF_TRUTH_UNAVAILABLE/);
 });

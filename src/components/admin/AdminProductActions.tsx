@@ -293,7 +293,7 @@ export function AdminInvitationCreateAction({context,options}:{context:AdminCont
  const membershipExpiry=offerMembershipExpiry&&membershipEndsAt?Date.parse(membershipEndsAt):null;
  const blocked=error!==null&&invitationCancellationNeedsReadback(error);
  const valid=Boolean(tenantId)&&/^\S+@\S+\.\S+$/.test(email.trim())&&reasonValid(reason)&&
-  (context.scope==="platform"||reason.trim().length>=12)&&!blocked&&modules.length<=20&&
+  (context.scope==="platform"||(reason.trim().length>=12&&options.modules.length>0))&&!blocked&&modules.length<=20&&
   (membershipExpiry===null||Number.isFinite(membershipExpiry));
  async function submit(){
   if(!valid||preparationPending.current||!canOfferAdminInvitationAction(context,"create_invitation"))return;
