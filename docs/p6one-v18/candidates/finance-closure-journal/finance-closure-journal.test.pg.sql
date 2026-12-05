@@ -9,13 +9,51 @@ CREATE TABLE public.canonical_audit_events (
 );
 -- Model the hosted signature without changing the existing review fixture.
 DROP FUNCTION p6one_session_read.require_active(boolean);
-CREATE FUNCTION p6one_session_read.require_active(boolean) RETURNS uuid LANGUAGE plpgsql AS $$
+CREATE TABLE auth.users (id uuid PRIMARY KEY, deleted_at timestamptz, banned_until timestamptz);
+CREATE TABLE auth.sessions (id uuid PRIMARY KEY, user_id uuid REFERENCES auth.users, aal text, not_after timestamptz);
+CREATE TABLE auth.mfa_factors (user_id uuid REFERENCES auth.users, status text);
+INSERT INTO auth.users VALUES ('00000000-0000-0000-0000-000000000011');
+INSERT INTO auth.sessions VALUES
+  ('00000000-0000-0000-0000-000000000021','00000000-0000-0000-0000-000000000011','aal1',NULL),
+  ('00000000-0000-0000-0000-000000000022','00000000-0000-0000-0000-000000000011','aal2',NULL),
+  ('00000000-0000-0000-0000-000000000023','00000000-0000-0000-0000-000000000011','aal2',TIMESTAMPTZ '1900-01-01');
+CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'authenticated'::text $$;
+CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$
+ SELECT jsonb_build_object('aal',current_setting('fixture.aal',true),'session_id',current_setting('fixture.session',true))
+$$;
+-- Exact live DEMO session guard. The fixture creates only the fields it reads.
+CREATE OR REPLACE FUNCTION p6one_session_read.require_active(p_self boolean)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'pg_catalog'
+AS $function$
+DECLARE
+  actor uuid := auth.uid();
+  raw_session text := auth.jwt()->>'session_id';
+  session_aal text;
 BEGIN
- IF $1 AND current_setting('fixture.aal',true) IS DISTINCT FROM 'aal2' THEN
-   RAISE EXCEPTION 'AAL2_REQUIRED' USING ERRCODE='42501';
- END IF;
- RETURN auth.uid();
-END $$;
+  IF actor IS NULL OR auth.role() IS DISTINCT FROM 'authenticated'
+     OR NOT EXISTS (SELECT FROM auth.users u WHERE u.id=actor AND u.deleted_at IS NULL
+       AND (u.banned_until IS NULL OR u.banned_until<=statement_timestamp())) THEN
+    RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501';
+  END IF;
+  IF raw_session IS NULL OR NOT pg_input_is_valid(raw_session,'uuid') THEN
+    RAISE EXCEPTION 'SESSION_REQUIRED' USING ERRCODE='42501';
+  END IF;
+  SELECT s.aal::text INTO session_aal FROM auth.sessions s
+    WHERE s.id=raw_session::uuid AND s.user_id=actor
+      AND (s.not_after IS NULL OR s.not_after>statement_timestamp());
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE='42501', MESSAGE=CASE WHEN p_self THEN 'SESSION_REQUIRED' ELSE 'SESSION_REVOKED' END;
+  END IF;
+  IF (auth.jwt()->>'aal' = 'aal2' OR EXISTS (
+        SELECT FROM auth.mfa_factors f WHERE f.user_id=actor AND f.status='verified'
+     )) AND (auth.jwt()->>'aal' IS DISTINCT FROM 'aal2' OR session_aal IS DISTINCT FROM 'aal2') THEN
+    RAISE EXCEPTION 'MFA_REQUIRED' USING ERRCODE='42501';
+  END IF;
+  RETURN raw_session::uuid;
+END $function$;
 CREATE OR REPLACE FUNCTION public.p6one_authorize(p_tenant uuid,p_module text,p_permission text)
 RETURNS boolean LANGUAGE sql STABLE AS $$
  SELECT public.is_organization_member(p_tenant) AND p_module='finance' AND (
@@ -51,12 +89,23 @@ DECLARE
  original uuid;
 BEGIN
  PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000011',true);
+ PERFORM set_config('fixture.session','00000000-0000-0000-0000-000000000021',true);
  PERFORM set_config('fixture.aal','aal1',true);
  BEGIN
   PERFORM public.p6one_finance_closure_journal(tenant,month,'get');
   RAISE EXCEPTION 'AAL1_ACCEPTED';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('fixture.aal','aal2',true);
+ BEGIN
+  PERFORM public.p6one_finance_closure_journal(tenant,month,'get');
+  RAISE EXCEPTION 'AAL2_JWT_WITH_AAL1_SESSION_ACCEPTED';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('fixture.session','00000000-0000-0000-0000-000000000023',true);
+ BEGIN
+  PERFORM public.p6one_finance_closure_journal(tenant,month,'get');
+  RAISE EXCEPTION 'EXPIRED_SESSION_ACCEPTED';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('fixture.session','00000000-0000-0000-0000-000000000022',true);
  BEGIN
   PERFORM public.p6one_finance_closure_journal(foreign_tenant,month,'get');
   RAISE EXCEPTION 'OTHER_TENANT_ACCEPTED';
@@ -147,7 +196,7 @@ BEGIN
     OR (SELECT count(*) FROM p6one_finance_closure.journal_entries)<>2
     OR (SELECT count(*) FROM p6one_finance_closure.journal_commands)<>4
     OR (SELECT count(*) FROM public.canonical_audit_events WHERE action_key LIKE 'finance.closure.journal.%')<>4
-    OR NOT EXISTS (SELECT FROM public.canonical_audit_events WHERE metadata->>'reopenReason'='Finance review') THEN
+    OR NOT EXISTS (SELECT FROM public.canonical_audit_events WHERE metadata->>'reopenReason'='Finance review' AND actor_user_id='00000000-0000-0000-0000-000000000011') THEN
   RAISE EXCEPTION 'ROLLBACK_LOSS_OR_OPEN_ACL';
  END IF;
 END $$;

@@ -1,9 +1,13 @@
 "use client";
 
-import {useState} from "react";
+import {useRef, useState, type ReactElement} from "react";
 import {P6DataTable} from "@/components/p6/P6DataTable";
 import {P6Button, P6CoverageNotice} from "@/components/p6/P6Primitives";
-import {CLOSURE_JOURNAL_IMPORT_LIMIT, ClosureJournalImportError, importClosureJournal} from "@/lib/finance/closureReconciliation";
+import {P6ExportPolicyProvider, useP6ExportPolicy} from "@/components/p6/P6ExportPolicy";
+import {useAuth} from "@/lib/AuthContext";
+import {CLOSURE_JOURNAL_IMPORT_LIMIT, ClosureJournalImportError, importClosureJournal, readClosureJournalSnapshot} from "@/lib/finance/closureReconciliation";
+import {authorizeP6Copy, authorizeP6Export, type P6ExportPolicy} from "@/lib/p6-ui/exportAuthorization";
+import {createClient} from "@/lib/supabase/client";
 
 const copy = {
   FR: {
@@ -16,6 +20,16 @@ const copy = {
     size: "Limite de 128 Kio et de 500 lignes.",
     complete: "Périodes N et N+1 couvertes selon le document fourni. Le journal source reste à vérifier.",
     partial: "Couverture déclarée incomplète. Les absences et correspondances restent à confirmer.",
+    journal: "Journal interne", load: "Lire le journal interne", loading: "Lecture du journal interne…",
+    unavailable: "Le journal interne est indisponible sur ce serveur.",
+    denied: "L’accès au journal exige le droit Finance sur Valorisation et marges et une session AAL2.",
+    failed: "La lecture du journal interne a échoué.",
+    locked: "Mois verrouillé", unlocked: "Mois ouvert",
+    tooMany: "Plus de 500 écritures sur les deux mois. Le rapprochement complet est indisponible.",
+    journalEmpty: "Aucune écriture de régularisation dans le journal interne pour ce mois.",
+    serverCoverage: "Couverture du journal interne sur N et N+1.",
+    matchedJournal: "Extourne rapprochée", missingJournal: "Extourne non enregistrée",
+    journalChanged: "Le journal a changé. Rechargez-le avant de copier ou d’exporter.",
     entry: "Écriture de clôture", reversal: "Extourne", kind: "Type", currency: "Devise", status: "Rapprochement",
     timing: "Date d’extourne", later: "Après ouverture de N+1",
     empty: "Aucune écriture de clôture dans l’extrait pour ce mois.",
@@ -32,6 +46,16 @@ const copy = {
     size: "Limit of 128 KiB and 500 entries.",
     complete: "The supplied document declares coverage of both months. Verify this against the source journal.",
     partial: "The declared coverage is incomplete. Confirm any apparent matches or missing reversals.",
+    journal: "Internal journal", load: "Read the internal journal", loading: "Loading the internal journal…",
+    unavailable: "The internal journal is unavailable on this server.",
+    denied: "The journal requires Finance access to Valuation and margins and an AAL2 session.",
+    failed: "The internal journal could not be loaded.",
+    locked: "Month locked", unlocked: "Month open",
+    tooMany: "There are over 500 entries across both months. Full reconciliation is unavailable.",
+    journalEmpty: "The internal journal contains no adjustment entries for this month.",
+    serverCoverage: "The internal journal covers N and N+1.",
+    matchedJournal: "Reversal matched", missingJournal: "Reversal not recorded",
+    journalChanged: "The journal changed. Reload it before copying or exporting.",
     entry: "Closing entry", reversal: "Reversal", kind: "Type", currency: "Currency", status: "Reconciliation",
     timing: "Reversal timing", later: "After the next month opened",
     empty: "The extract contains no closing entries for this month.",
@@ -40,18 +64,97 @@ const copy = {
   },
 } as const;
 
+function closureReconciliationTable(table: ReactElement, policy: P6ExportPolicy | null) {
+  return policy ? <P6ExportPolicyProvider value={policy}>{table}</P6ExportPolicyProvider> : table;
+}
+
+async function requestJournal(organizationId: string, month: string, signal?: AbortSignal) {
+  const request = createClient().rpc("p6one_finance_closure_journal" as never, {
+    p_tenant: organizationId, p_month: month, p_action: "get",
+  } as never);
+  const {data, error} = await (signal ? request.abortSignal(signal) : request);
+  if (error) throw new Error(error.code);
+  return readClosureJournalSnapshot(data, {organizationId, month});
+}
+
+function journalError(reason: unknown, labels: typeof copy[keyof typeof copy]) {
+  const code = reason instanceof Error ? reason.message : "";
+  if (code === "42501" || code === "PGRST301") return labels.denied;
+  if (code === "PGRST202" || code === "42883") return labels.unavailable;
+  return labels.failed;
+}
+
 export function FinanceClosureReconciliation({language, organizationId, defaultMonth, canCopy, canExport}: {
   language: keyof typeof copy; organizationId: string; defaultMonth?: string; canCopy: boolean; canExport: boolean;
 }) {
   const labels = copy[language];
+  const {rawUser} = useAuth();
+  const exportPolicy = useP6ExportPolicy();
+  const actor = rawUser?.id;
   const [month, setMonth] = useState(defaultMonth?.slice(0, 7) ?? "");
   const [source, setSource] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<ReturnType<typeof importClosureJournal> | null>(null);
+  const [imported, setImported] = useState<ReturnType<typeof importClosureJournal> | null>(null);
+  const [journal, setJournal] = useState<{
+    actor: string; snapshot: ReturnType<typeof readClosureJournalSnapshot>;
+  } | null>(null);
+  const [journalErrorMessage, setJournalErrorMessage] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const pendingRequest = useRef<AbortController | null>(null);
+  const snapshot = journal?.actor === actor && journal?.snapshot.month === month + "-01" ? journal.snapshot : null;
+  const result = snapshot ?? imported;
+
+  function resetJournal() {
+    pendingRequest.current?.abort();
+    pendingRequest.current = null;
+    setJournal(null);
+    setJournalErrorMessage(null);
+    setLoading(false);
+  }
+
+  async function loadJournal() {
+    if (!month || !actor || pendingRequest.current) return;
+    const controller = new AbortController();
+    pendingRequest.current = controller;
+    setJournal(null);
+    setJournalErrorMessage(null);
+    setImported(null);
+    setError(null);
+    setLoading(true);
+    try {
+      const fresh = await requestJournal(organizationId, month + "-01", controller.signal);
+      if (!controller.signal.aborted) setJournal({actor, snapshot: fresh});
+    } catch (reason) {
+      if (!controller.signal.aborted) setJournalErrorMessage(journalError(reason, labels));
+    } finally {
+      if (pendingRequest.current === controller) {
+        pendingRequest.current = null;
+        setLoading(false);
+      }
+    }
+  }
+
+  async function checkJournalForRestitution() {
+    const fresh = await requestJournal(organizationId, month + "-01");
+    if (!snapshot || fresh.limitExceeded || fresh.revision !== snapshot.revision ||
+        JSON.stringify(fresh.rows) !== JSON.stringify(snapshot.rows)) {
+      throw new Error(labels.journalChanged);
+    }
+  }
+
+  const journalRestitutionPolicy = {
+    allowed: canExport,
+    authorize: async () => { await authorizeP6Export(exportPolicy); await checkJournalForRestitution(); },
+    copy: {
+      allowed: canCopy,
+      authorize: async () => { await authorizeP6Copy(exportPolicy); await checkJournalForRestitution(); },
+    },
+  };
 
   function clear() {
+    resetJournal();
     setSource("");
-    setResult(null);
+    setImported(null);
     setError(null);
   }
 
@@ -65,10 +168,11 @@ export function FinanceClosureReconciliation({language, organizationId, defaultM
       <p>{labels.detail} {labels.size}</p>
       <form className="space-y-2" onSubmit={event => {
         event.preventDefault();
+        resetJournal();
         setError(null);
-        setResult(null);
+        setImported(null);
         try {
-          setResult(importClosureJournal(source, {organizationId, month: month + "-01"}));
+          setImported(importClosureJournal(source, {organizationId, month: month + "-01"}));
           setSource("");
         } catch (reason) {
           const field = reason instanceof ClosureJournalImportError ? reason.field : "document";
@@ -92,18 +196,23 @@ export function FinanceClosureReconciliation({language, organizationId, defaultM
         <label className="grid gap-1">{labels.input}
           <textarea value={source} maxLength={CLOSURE_JOURNAL_IMPORT_LIMIT} rows={4} spellCheck={false}
             className="w-full rounded border border-slate-300 bg-white px-2 py-1 font-mono dark:border-slate-600 dark:bg-slate-900"
-            onChange={event => {setSource(event.currentTarget.value); setError(null); setResult(null);}} />
+            onChange={event => {setSource(event.currentTarget.value); setError(null); setImported(null);}} />
         </label>
         <div className="flex flex-wrap gap-2">
+          <P6Button type="button" disabled={!month || !actor || loading} onClick={() => void loadJournal()}>{labels.load}</P6Button>
           <P6Button type="submit" disabled={!month || !source.trim()}>{labels.compare}</P6Button>
-          {(source || result) && <P6Button type="button" onClick={clear}>{labels.clear}</P6Button>}
+          {(source || result || loading || journalErrorMessage) && <P6Button type="button" onClick={clear}>{labels.clear}</P6Button>}
         </div>
       </form>
       {error && <P6CoverageNotice title={labels.error} tone="warning">{error}</P6CoverageNotice>}
-      {result && <section className="space-y-2" aria-label={labels.title}>
-        <p className="break-words font-medium">{result.sourceDocument} · {result.journalId} · {result.month}</p>
-        <p role="status">{result.coverageComplete ? labels.complete : labels.partial}</p>
-        {result.rows.length ? <P6DataTable contextKey="finance-closure-reversals" label={labels.title}
+      {loading && <p role="status">{labels.loading}</p>}
+      {journalErrorMessage && <P6CoverageNotice title={labels.journal} tone="warning">{journalErrorMessage}</P6CoverageNotice>}
+      {snapshot?.limitExceeded && <P6CoverageNotice title={labels.journal} tone="warning">{labels.tooMany}</P6CoverageNotice>}
+      {result && !snapshot?.limitExceeded && <section className="space-y-2" aria-label={labels.title}>
+        <p className="break-words font-medium">{snapshot ? labels.journal : result.sourceDocument + " · " + result.journalId} · {result.month}</p>
+        {snapshot && <p>{snapshot.locked ? labels.locked : labels.unlocked}</p>}
+        <p role="status">{snapshot ? labels.serverCoverage : result.coverageComplete ? labels.complete : labels.partial}</p>
+        {result.rows.length ? closureReconciliationTable(<P6DataTable contextKey="finance-closure-reversals" label={labels.title}
           rows={result.rows.map((row, index) => ({...row, id: String(index)}))} initialDensity="compact"
           canCopy={canCopy} canExport={canExport} exportConfig={{fileName: "p6one-finance-closure-reversals", sheetName: labels.title}}
           columns={[
@@ -111,9 +220,9 @@ export function FinanceClosureReconciliation({language, organizationId, defaultM
             {key: "kind", label: labels.kind, value: row => row.kind ?? "—"},
             {key: "currency", label: labels.currency, value: row => row.currency ?? "—"},
             {key: "reversal", label: labels.reversal, value: row => row.reversalIds.join(" · ") || "—"},
-            {key: "status", label: labels.status, value: row => labels.states[row.status]},
+            {key: "status", label: labels.status, value: row => snapshot && row.status === "matched" ? labels.matchedJournal : snapshot && row.status === "missing" ? labels.missingJournal : labels.states[row.status]},
             {key: "timing", label: labels.timing, value: row => row.postedAfterOpening ? labels.later : "—"},
-          ]} /> : <p>{labels.empty}</p>}
+          ]} />, snapshot ? journalRestitutionPolicy : null) : <p>{snapshot ? labels.journalEmpty : labels.empty}</p>}
       </section>}
     </div>
   </details>;

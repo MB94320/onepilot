@@ -51,7 +51,7 @@ CREATE FUNCTION public.p6one_finance_closure_journal(
 ) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET row_security=off AS $body$
 DECLARE
-  v_actor uuid := p6one_session_read.require_active(true);
+  v_actor uuid := auth.uid();
   v_next date;
   v_period p6one_finance_closure.journal_periods%ROWTYPE;
   v_prior p6one_finance_closure.journal_commands%ROWTYPE;
@@ -61,10 +61,13 @@ DECLARE
   v_result jsonb;
   v_required text;
 BEGIN
-  IF v_actor IS NULL OR v_actor IS DISTINCT FROM auth.uid() OR p_tenant IS NULL
+  IF v_actor IS NULL OR auth.jwt()->>'aal' IS DISTINCT FROM 'aal2' OR p_tenant IS NULL
     OR public.is_organization_member(p_tenant) IS NOT TRUE
     OR public.p6one_authorize(p_tenant,'finance','READ') IS NOT TRUE
     OR p6one_finance_period.scope_allowed(p_tenant,'finance.margins','view') IS NOT TRUE THEN
+    RAISE EXCEPTION 'FINANCE_CLOSURE_JOURNAL_DENIED' USING ERRCODE='42501';
+  END IF;
+  IF p6one_session_read.require_active(true) IS NULL THEN
     RAISE EXCEPTION 'FINANCE_CLOSURE_JOURNAL_DENIED' USING ERRCODE='42501';
   END IF;
   IF p_month IS NULL OR p_month < DATE '1900-01-01' OR p_month >= DATE '2199-12-01'

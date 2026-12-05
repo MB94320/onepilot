@@ -162,21 +162,53 @@ export function importClosureJournal(text: string, scope: {organizationId: strin
   if (month !== scope.month || !month.endsWith("-01")) throw new ClosureJournalImportError("month");
   const journalId = importText(doc.journalId, "journalId");
   const sourceDocument = importText(doc.sourceDocument, "sourceDocument");
+  return reconcileJournalDocument(doc.entries, doc.coverage, {organizationId: scope.organizationId, journalId, month, sourceDocument});
+}
+
+export function readClosureJournalSnapshot(value: unknown, scope: {organizationId: string; month: string}) {
+  const doc = importObject(value, "journal", ["organizationId", "journalId", "month", "locked", "revision",
+    "completeCoverage", "entries", "limitExceeded"]);
+  if (doc.organizationId !== scope.organizationId || doc.journalId !== scope.organizationId) {
+    throw new ClosureJournalImportError("organizationId");
+  }
+  const month = importDate(doc.month, "month");
+  if (month !== scope.month || !month.endsWith("-01")) throw new ClosureJournalImportError("month");
+  if (typeof doc.locked !== "boolean" || typeof doc.limitExceeded !== "boolean" ||
+      typeof doc.revision !== "number" || !Number.isSafeInteger(doc.revision) || doc.revision < 0 ||
+      (doc.locked && doc.revision === 0)) throw new ClosureJournalImportError("journal");
+  if (doc.limitExceeded && (doc.completeCoverage !== null || !Array.isArray(doc.entries) || doc.entries.length > 0)) {
+    throw new ClosureJournalImportError("journal");
+  }
+  const reconciled = reconcileJournalDocument(doc.entries, doc.completeCoverage, {
+    organizationId: scope.organizationId, journalId: scope.organizationId, month, sourceDocument: "",
+  }, true);
+  if (!doc.limitExceeded && !reconciled.coverageComplete) throw new ClosureJournalImportError("coverage");
+  return {...reconciled, locked: doc.locked, revision: doc.revision, limitExceeded: doc.limitExceeded};
+}
+
+function reconcileJournalDocument(rawEntries: unknown, rawCoverage: unknown,
+  {organizationId, journalId, month, sourceDocument}: {
+    organizationId: string; journalId: string; month: string; sourceDocument: string;
+  }, internal = false,
+) {
   let completeCoverage: JournalSnapshot["completeCoverage"] = null;
-  if (doc.coverage !== null) {
-    const coverage = importObject(doc.coverage, "coverage", ["from", "through"]);
+  if (rawCoverage !== null) {
+    const coverage = importObject(rawCoverage, "coverage", ["from", "through"]);
     const from = importDate(coverage.from, "coverage.from");
     const through = importDate(coverage.through, "coverage.through");
     if (from > through) throw new ClosureJournalImportError("coverage.through");
     completeCoverage = {from, through};
   }
-  if (!Array.isArray(doc.entries) || doc.entries.length > IMPORT_LIMIT_ENTRIES) {
+  if (!Array.isArray(rawEntries) || rawEntries.length > IMPORT_LIMIT_ENTRIES) {
     throw new ClosureJournalImportError("entries");
   }
-  const entries = doc.entries.map((value, index): JournalEntry => {
+  const entries = rawEntries.map((value, index): JournalEntry => {
     const path = "entries." + (index + 1);
-    const entry = importObject(value, path, ["id", "postedOn", "kind", "currency", "signedMinorUnits",
-      "reconciliationKey", "status", "reversesEntryId"]);
+    const fields = ["id", "postedOn", "kind", "currency", "signedMinorUnits", "reconciliationKey", "status", "reversesEntryId"];
+    const entry = importObject(value, path, internal ? [...fields, "organizationId", "journalId"] : fields);
+    if (internal && (entry.organizationId !== organizationId || entry.journalId !== journalId || entry.status !== "posted")) {
+      throw new ClosureJournalImportError(path);
+    }
     const kind = kinds.find(value => value === entry.kind);
     const status = statuses.find(value => value === entry.status);
     const currency = financeCollectionCurrencyCode(importText(entry.currency, path + ".currency"));
@@ -188,7 +220,7 @@ export function importClosureJournal(text: string, scope: {organizationId: strin
     }
     return {
       id: importText(entry.id, path + ".id"),
-      organizationId: scope.organizationId,
+      organizationId,
       journalId,
       postedOn: importDate(entry.postedOn, path + ".postedOn"),
       kind,
@@ -199,7 +231,7 @@ export function importClosureJournal(text: string, scope: {organizationId: strin
       reversesEntryId: entry.reversesEntryId === null ? null : importText(entry.reversesEntryId, path + ".reversesEntryId"),
     };
   });
-  const result = reconcileClosureReversals({organizationId: scope.organizationId, journalId, month, completeCoverage, entries});
+  const result = reconcileClosureReversals({organizationId, journalId, month, completeCoverage, entries});
   const entriesById = new Map(entries.filter(entry => entry.status === "posted").map(entry => [entry.id, entry]));
   return {journalId, sourceDocument, month, ...result,
     rows: result.rows.map(row => {
