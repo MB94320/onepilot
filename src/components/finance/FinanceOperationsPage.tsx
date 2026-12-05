@@ -714,6 +714,10 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     {key: "project", label: valuationCopy.columns.project, value: row => row.displayCode},
     {key: "period", label: valuationCopy.columns.period, value: row => collectionMonth(row.period?.period_start)},
     {key: "production", label: valuationCopy.columns.production, value: row => collectionMoney(row.period?.production_amount,row.currency)},
+    ...(mode === "overview" ? [
+      {key: "invoiced", label: collectionsCopy.analysis.invoiced, value: (row: RegisterRow) => collectionMoney(row.period?.invoiced_amount,row.currency)},
+      {key: "collected", label: collectionsCopy.kpis.collected, value: (row: RegisterRow) => collectionMoney(row.period?.collected_amount,row.currency)},
+    ] : []),
     {key: "fae", label: cutOff.fae, value: row => collectionMoney(row.period?.unbilled_revenue_amount,row.currency)},
     {key: "pca", label: cutOff.pca, value: row => collectionMoney(row.period?.pca_amount,row.currency)},
     {key: "costs", label: valuationCopy.columns.costs, value: row => collectionMoney(row.period?.totalCost,row.currency)},
