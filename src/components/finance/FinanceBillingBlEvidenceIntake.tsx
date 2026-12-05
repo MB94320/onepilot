@@ -7,7 +7,11 @@ import {P6Button} from '@/components/p6/P6Primitives';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {formatP6DateTime} from '@/lib/p6-ui/formatters';
 import {documentCataloguePath} from '@/lib/business/documentReferences';
-import {assertBillingBlEvidencePdf, readBillingBlEvidenceReservation, readBillingBlEvidenceReviews} from '@/lib/finance/billingBlEvidenceIntake';
+import {
+  assertBillingBlEvidencePdf, billingBlEvidenceFingerprint, billingBlEvidenceRequestStorage, findBillingBlEvidenceRequest,
+  billingBlEvidenceRequestKey, forgetBillingBlEvidenceRequest, readBillingBlEvidenceReservation, readBillingBlEvidenceReviews, rememberBillingBlEvidenceRequest,
+  type BillingBlEvidenceClientRequest,
+} from '@/lib/finance/billingBlEvidenceIntake';
 import {createClient} from '@/lib/supabase/client';
 
 const labels = {
@@ -33,12 +37,17 @@ const labels = {
   },
 };
 
-export function FinanceBillingBlEvidenceIntake({organizationId, reference, userId, language}: {
-  organizationId: string; reference: string; userId: string; language: 'FR' | 'EN';
-}) {
+type IntakeProps = {organizationId: string; reference: string; userId: string; language: 'FR' | 'EN'};
+
+export function FinanceBillingBlEvidenceIntake(props: IntakeProps) {
+  return <ScopedEvidenceIntake key={billingBlEvidenceRequestKey(props)} {...props}/>;
+}
+
+function ScopedEvidenceIntake({organizationId, reference, userId, language}: IntakeProps) {
   const copy = labels[language];
   const queryClient = useQueryClient();
-  const clientRequest = useRef<string | null>(null);
+  const clientRequest = useRef<BillingBlEvidenceClientRequest | null>(null);
+  const requestScope = {userId, organizationId, reference};
   const submitting = useRef(false);
   const [file, setFile] = useState<File | null>(null);
   const [selectKey, setSelectKey] = useState(0);
@@ -53,11 +62,23 @@ export function FinanceBillingBlEvidenceIntake({organizationId, reference, userI
   const upload = useMutation({retry: false, mutationFn: async (selected: File) => {
     await assertBillingBlEvidencePdf(selected);
     const client = createClient();
-    const p_request = clientRequest.current ??= crypto.randomUUID();
+    const storage = billingBlEvidenceRequestStorage();
+    const fingerprint = await billingBlEvidenceFingerprint(selected);
+    let request = findBillingBlEvidenceRequest(storage, requestScope, fingerprint, clientRequest.current);
+    const p_request = request.id;
+    clientRequest.current = request;
+    // Keep the application request ID even if the first RPC response is lost.
+    rememberBillingBlEvidenceRequest(storage, requestScope, request);
     const reserve = async () => {
       const result = await client.rpc('p6one_billing_document_prepare_bl_evidence_intake' as never, {...scope, p_request} as never);
       if (result.error) throw result.error;
-      return readBillingBlEvidenceReservation(result.data, organizationId);
+      const reservation = readBillingBlEvidenceReservation(result.data, organizationId);
+      if (reservation.expiresAt !== null) {
+        request = {...request, expiresAt: reservation.expiresAt};
+        clientRequest.current = request;
+        rememberBillingBlEvidenceRequest(storage, requestScope, request);
+      }
+      return reservation;
     };
     const reservation = await reserve();
     if (reservation.status === 'uploaded_unverified') return reservation.documentId;
@@ -102,6 +123,9 @@ export function FinanceBillingBlEvidenceIntake({organizationId, reference, userI
           await upload.mutateAsync(file);
         } catch (failure) {
           if (failure && typeof failure === 'object' && 'code' in failure && failure.code === 'PT409') {
+            if (clientRequest.current) {
+              forgetBillingBlEvidenceRequest(billingBlEvidenceRequestStorage(), requestScope, clientRequest.current.id);
+            }
             clientRequest.current = null;
             setFile(null);
             setSelectKey(key => key + 1);
