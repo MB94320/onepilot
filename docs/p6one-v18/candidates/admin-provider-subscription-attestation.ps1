@@ -1,3 +1,8 @@
+param(
+ [guid]$TenantId='d3600000-0000-4000-8010-000000000008',
+ [guid]$SubscriptionId='41000000-0000-4000-8000-000000000018',
+ [switch]$VerifyHttp
+)
 $ErrorActionPreference='Stop'
 $root=$PSScriptRoot
 $source=[IO.File]::ReadAllText((Join-Path $root 'admin-access-delegation.ps1'))
@@ -28,9 +33,31 @@ $fixture=@'
     $permanentSource=[IO.File]::ReadAllText($permanentTest)
     $permanentRollback='\ir admin-licence-manual-permanent-offer-rollback.sql'
     if(!$permanentSource.Contains($permanentRollback)){throw 'Missing the permanent offer fixture rollback'}
+    $permanentSource=$permanentSource.Replace('d3600000-0000-4000-8010-000000000008',$env:P6ONE_PROVIDER_RECIPE_TENANT)
     $providerTest='\ir admin-provider-subscription-attestation.test.pg.sql'
     [IO.File]::WriteAllText($permanentTest,$permanentSource.Replace($permanentRollback,($providerTest+[char]10+$permanentRollback)),$utf)
+    $providerTestPath=Join-Path $stage 'admin-provider-subscription-attestation.test.pg.sql'
+    $providerSource=[IO.File]::ReadAllText($providerTestPath)
+    $providerSource=$providerSource.Replace('d3600000-0000-4000-8010-000000000008',$env:P6ONE_PROVIDER_RECIPE_TENANT).
+      Replace('41000000-0000-4000-8000-000000000018',$env:P6ONE_PROVIDER_RECIPE_SUBSCRIPTION)
+    [IO.File]::WriteAllText($providerTestPath,$providerSource,$utf)
   }
 '@
 if(!$source.Contains($fixtureAnchor)){throw 'Missing the provider fixture staging point'}
-& ([scriptblock]::Create($source.Replace($fixtureAnchor,($fixture+[char]10+$fixtureAnchor)))) -LicencePermanentOffer
+$source=$source.Replace($fixtureAnchor,($fixture+[char]10+$fixtureAnchor))
+if($VerifyHttp){
+ $httpAnchor='  if($LASTEXITCODE -ne 0){throw ''Administration delegation test failed''}'
+ if(!$source.Contains($httpAnchor)){throw 'Missing the provider HTTP proof anchor'}
+ $httpProbe='  & (Join-Path $root ''admin-provider-subscription-receipt-http.ps1'') -Container $container -FixtureDbPassword $password -Stage $stage'
+ $source=$source.Replace($httpAnchor,($httpAnchor+[char]10+$httpProbe))
+}
+$previousTenant=$env:P6ONE_PROVIDER_RECIPE_TENANT
+$previousSubscription=$env:P6ONE_PROVIDER_RECIPE_SUBSCRIPTION
+try {
+ $env:P6ONE_PROVIDER_RECIPE_TENANT=$TenantId.ToString('D')
+ $env:P6ONE_PROVIDER_RECIPE_SUBSCRIPTION=$SubscriptionId.ToString('D')
+ & ([scriptblock]::Create($source)) -LicencePermanentOffer
+} finally {
+ $env:P6ONE_PROVIDER_RECIPE_TENANT=$previousTenant
+ $env:P6ONE_PROVIDER_RECIPE_SUBSCRIPTION=$previousSubscription
+}

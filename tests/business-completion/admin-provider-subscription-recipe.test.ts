@@ -13,8 +13,8 @@ const nativeRequire=createRequire(import.meta.url);
 new Function("require","exports",outputText)((name:string)=>name==="server-only"?{}:nativeRequire(name),recipeExports);
 const {ingestProviderSubscriptionRecipe}=recipeExports;
 
-const organizationId="d3600000-0000-4000-8010-000000000008";
-const subscriptionId="41000000-0000-4000-8000-000000000018";
+const organizationId=process.env.P6ONE_PROVIDER_RECIPE_TENANT??"d3600000-0000-4000-8010-000000000008";
+const subscriptionId=process.env.P6ONE_PROVIDER_RECIPE_SUBSCRIPTION??"41000000-0000-4000-8000-000000000018";
 const previousPlan="40000000-0000-4000-8000-000000000018";
 const nextPlan="40000000-0000-4000-8000-000000000013";
 const signingKey=Buffer.from(randomBytes(32).toString("hex"),"utf8");
