@@ -36,6 +36,8 @@ import {projectAuditRegisterHref,projectAuditResponseHref} from '@/lib/projects/
 import { projectDocumentCatalogueHref } from "@/lib/business/documentContextLinks";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useP6Tenant } from "@/components/p6/P6TenantContext";
+import { useAuth } from "@/lib/AuthContext";
+import type { TenantOption } from "@/lib/p6-ui/contracts";
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
 import {clearProjectQualitySelection,projectDetailViewUpdate,projectQualityDetailSelection,readProjectDetailContext,projectDetailQuery,projectPlanningTaskId,projectPlanningDeliverables,projectPlanningDeliverableHref,readProjectPlanningMilestone,projectMilestoneDeliverables,projectMilestoneDeliverableHref,projectTaskMilestoneLinks,readProjectDeliverableSelection,resolveProjectDeliverable,projectDeliverableQualityHref,projectResourceProjectionHref} from '@/lib/projects/projectDetailNavigation';
@@ -175,12 +177,6 @@ type TabKey = ProjectDetailTab;
 
 const supabase = createClient();
 
-function isUuid(value: string) {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-    value,
-  );
-}
-
 function formatDate(value?: string | null) {
   return formatP6Date(value, { fallback: "—" });
 }
@@ -236,18 +232,6 @@ function employeeName(row?: AnyRow | null, recordedName?:unknown) {
   return projectPersonLabel(recordedName,row);
 }
 
-async function resolveOrganization(orgId: string) {
-  const request = (
-    supabase.from("organizations" as never) as unknown as DynamicValue
-  ).select("id,name,slug");
-  const result = isUuid(orgId)
-    ? await request.eq("id", orgId).maybeSingle()
-    : await request.eq("slug", orgId).maybeSingle();
-  if (result.error) throw new Error(result.error.message);
-  if (!result.data?.id) throw new Error("Organisation introuvable.");
-  return result.data as AnyRow;
-}
-
 function ProjectCommercialLinks({orgId, project, english}: {orgId: string; project: AnyRow; english: boolean}) {
   const sourceOpportunityId = projectOpportunityId(project);
   const sourceOpportunityHref = commerceOpportunityHref(orgId, sourceOpportunityId);
@@ -274,8 +258,7 @@ class ProjectDetailSourcesUnavailable extends Error {
   }
 }
 
-async function loadProject(orgId: string, projectId: string) {
-  const organization = await resolveOrganization(orgId);
+async function loadProject(organization: TenantOption, projectId: string) {
   const table = (name: string, columns?:string) =>
     (supabase.from(name as never) as unknown as DynamicValue)
       .select(columns??(name==='project_audits'?auditSummaryColumns:name==='project_audit_questions'?auditQuestionColumns:name==='project_audit_themes'?auditThemeColumns:name==='project_audit_events'?projectEventColumns:'*'))
@@ -293,7 +276,7 @@ async function loadProject(orgId: string, projectId: string) {
 }
 
 async function loadProjectSources(
-  organization: AnyRow, project: AnyRow, projectId: string,
+  organization: TenantOption, project: AnyRow, projectId: string,
   table: (name: string, columns?: string) => DynamicValue,
 ) {
   const [
@@ -1009,6 +992,7 @@ export default function ProjectDetailPage({
   const router = useRouter();
   const { active, allowedModules, loading:tenantLoading, switching:tenantSwitching, error:tenantError } = useP6Tenant();
   const queryClient=useQueryClient();
+  const actorId=useAuth().rawUser?.id;
   const english=useP6SelectorLanguage()==='EN';
   const [, setPdfScopes] = useState<ProjectPdfScopes>({});
   const searchParams=useSearchParams();
@@ -1038,9 +1022,16 @@ export default function ProjectDetailPage({
   const setScopeStatus=(value:string)=>replaceContext({scopeStatus:value});
   const setScopeStart=(value:string)=>replaceContext({scopeFrom:value});
   const setScopeEnd=(value:string)=>replaceContext({scopeTo:value});
+  const projectOrganization=active&&(active.id===orgId||active.slug===orgId)&&
+    !tenantLoading&&!tenantSwitching&&!tenantError?active:null;
+  const projectQueryKey=["project-detail",orgId,id,actorId,projectOrganization?.id] as const;
   const query = useQuery({
-    queryKey: ["project-detail", orgId, id],
-    queryFn: () => loadProject(orgId, id),
+    queryKey:projectQueryKey,
+    enabled:Boolean(actorId&&projectOrganization),
+    queryFn:()=>{
+      if(!actorId||!projectOrganization)throw new Error("Organisation introuvable.");
+      return loadProject(projectOrganization,id);
+    },
   });
   if (query.isLoading)
     return (
@@ -1204,7 +1195,7 @@ export default function ProjectDetailPage({
   const acceptVerifiedDeliverable=(stored:Record<string,unknown>)=>{
     const row=resolveProjectDeliverable(data.organization.id,id,projectPlanningTaskId(stored.id),[stored]);
     if(!row||!deliveryEditorCanSave)return;
-    queryClient.setQueryData<Awaited<ReturnType<typeof loadProject>>>(['project-detail',orgId,id],current=>current&&({
+    queryClient.setQueryData<Awaited<ReturnType<typeof loadProject>>>(projectQueryKey,current=>current&&({
       ...current,deliverables:current.deliverables.map((item:AnyRow)=>item.id===row.id
         ? {...row,owner_name:row.owner_name||employeeName(typeof row.owner_employee_id==='string'?current.employeeMap.get(row.owner_employee_id):undefined)}
         : item),
@@ -1213,7 +1204,7 @@ export default function ProjectDetailPage({
   const acceptVerifiedMilestone=(stored:Record<string,unknown>,allowInsert=false)=>{
     const recordId=projectPlanningTaskId(stored.id);
     if(!recordId||!deliveryEditorCanSave||stored.organization_id!==data.organization.id||stored.project_id!==id||stored.archived_at!==null)return;
-    queryClient.setQueryData<Awaited<ReturnType<typeof loadProject>>>(['project-detail',orgId,id],current=>{
+    queryClient.setQueryData<Awaited<ReturnType<typeof loadProject>>>(projectQueryKey,current=>{
       if(!current||current.organization.id!==data.organization.id)return current;
       const milestone={...stored,owner_name:employeeName(typeof stored.owner_employee_id==='string'?current.employeeMap.get(stored.owner_employee_id):undefined,stored.owner_name)};
       return {...current,milestones:current.milestones.some((item:AnyRow)=>item.id===recordId)
