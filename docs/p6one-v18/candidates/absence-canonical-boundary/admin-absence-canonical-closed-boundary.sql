@@ -153,7 +153,19 @@ DECLARE
  matches name[];
 BEGIN
 
- IF NOT EXISTS(SELECT FROM pg_proc p WHERE p.oid=to_regprocedure('public.ensure_hr_absence_balance(uuid)') AND p.prosecdef)
+ IF has_schema_privilege('authenticated','public','CREATE') OR has_schema_privilege('anon','public','CREATE')
+ OR EXISTS(SELECT FROM pg_proc p WHERE p.oid IN ('public.ensure_hr_absence_balance(uuid)'::regprocedure,'public.sync_hr_absence_request_balance()'::regprocedure) AND p.prosecdef)
+ OR EXISTS(SELECT FROM (VALUES
+   ('public.get_hr_absence_entitlement_rule(uuid,uuid,uuid)','4fdb17787f63dafb63f55024270ec0b9'),
+   ('public.recalculate_hr_absence_balance(uuid)','b5bc66627355a2625124205b3bea084d')
+  ) dependency(signature,body_md5) WHERE NOT EXISTS(SELECT FROM pg_proc p
+    WHERE p.oid=to_regprocedure(dependency.signature) AND NOT p.prosecdef
+      AND md5(replace(p.prosrc,chr(13),''))=dependency.body_md5))
+ OR NOT EXISTS(SELECT FROM pg_trigger t WHERE t.tgrelid='public.hr_absence_requests'::regclass
+    AND t.tgname='hr_absence_requests_sync_balance' AND t.tgenabled='O' AND t.tgtype=29
+    AND t.tgfoid='public.sync_hr_absence_request_balance()'::regprocedure
+    AND ARRAY(SELECT a.attname::text FROM pg_attribute a WHERE a.attrelid=t.tgrelid AND a.attnum=ANY(t.tgattr) ORDER BY a.attname)
+      = ARRAY['absence_type_id','employee_id','is_archived','requested_amount','start_date','status'])
     OR to_regprocedure('public.p6one_hr_absence_boundary()') IS NOT NULL
     OR to_regprocedure('public.p6one_hr_absence_canonical_audit()') IS NOT NULL
     OR EXISTS(SELECT FROM pg_trigger t WHERE t.tgrelid='public.hr_absence_requests'::regclass
@@ -194,19 +206,45 @@ BEGIN
 END
 $trigger_bindings$;
 CREATE FUNCTION public.p6one_hr_absence_boundary() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
-DECLARE subject_user uuid; kind public.hr_absence_types; actor_employee uuid;
+DECLARE subject_user uuid; kind public.hr_absence_types; actor_employee uuid; call_stack text; callers text; origin text; query_start integer;
 BEGIN
- -- The existing balance trigger links the selected balance in a nested UPDATE.
- -- It may write only that relation and the automatic modification timestamp.
- IF TG_OP='UPDATE' AND pg_trigger_depth()>1
-    AND current_user=(SELECT pg_get_userbyid(p.proowner) FROM pg_proc p
-      WHERE p.oid=to_regprocedure('public.ensure_hr_absence_balance(uuid)') AND p.prosecdef)
-    AND NEW.balance_id IS NOT NULL AND NEW.balance_id IS DISTINCT FROM OLD.balance_id
-    AND (to_jsonb(NEW)-ARRAY['balance_id','updated_at'])=(to_jsonb(OLD)-ARRAY['balance_id','updated_at'])
-    AND EXISTS(SELECT FROM public.hr_absence_balances b
-      WHERE b.id=NEW.balance_id AND b.organization_id=OLD.organization_id AND b.employee_id=OLD.employee_id
-        AND b.absence_type_id=OLD.absence_type_id AND OLD.start_date BETWEEN b.period_start AND b.period_end)
- THEN RETURN NEW; END IF;
+ -- A balance write must originate in the known invoker RPC or its exact nested sync path.
+ IF (TG_OP='INSERT' AND NEW.balance_id IS NOT NULL)
+    OR (TG_OP='UPDATE' AND NEW.balance_id IS DISTINCT FROM OLD.balance_id) THEN
+  GET DIAGNOSTICS call_stack=PG_CONTEXT;
+  call_stack:=replace(call_stack,chr(13),'');
+  call_stack:=substr(call_stack,strpos(call_stack,chr(10))+1);
+  query_start:=strpos(call_stack,'"');
+  IF query_start=0 OR strpos(left(call_stack,query_start-1),chr(10))>0
+  THEN RAISE EXCEPTION 'RH_ABSENCE_BALANCE_ORIGIN_REQUIRED' USING ERRCODE='42501'; END IF;
+  call_stack:=substr(call_stack,query_start+1);
+  -- Match the complete static SQL and the immediately adjacent function frames.
+  -- Function signatures are stable here; frame wording and line numbers are ignored.
+  origin:=replace($synclink$update public.hr_absence_requests
+  set balance_id =
+    selected_balance_id
+  where id = target_request_id
+    and balance_id is distinct from
+      selected_balance_id$synclink$,chr(13),'')||'"'||chr(10);
+  IF TG_OP='UPDATE' AND pg_trigger_depth()=2 AND NEW.balance_id IS NOT NULL
+     AND starts_with(call_stack,origin) THEN
+   callers:=substr(call_stack,char_length(origin)+1);
+   IF split_part(callers,chr(10),1) ~ '(^|[[:space:]])(public[.])?ensure_hr_absence_balance[(]uuid[)]([[:space:]]|$)'
+      AND split_part(callers,chr(10),2) ~ '(^|[[:space:]])(public[.])?sync_hr_absence_request_balance[(][)]([[:space:]]|$)'
+      AND (to_jsonb(NEW)-ARRAY['balance_id','updated_at'])=(to_jsonb(OLD)-ARRAY['balance_id','updated_at'])
+      AND EXISTS(SELECT FROM public.hr_absence_balances b
+          WHERE b.id=NEW.balance_id AND b.organization_id=OLD.organization_id AND b.employee_id=OLD.employee_id
+            AND b.absence_type_id=OLD.absence_type_id AND OLD.start_date BETWEEN b.period_start AND b.period_end)
+   THEN RETURN NEW; END IF;
+  END IF;
+  IF TG_OP='INSERT' THEN origin:=replace($rpcinsert$INSERT INTO public.hr_absence_requests(id,organization_id,employee_id,absence_type_id,balance_id,manager_employee_id,start_date,end_date,start_period,end_period,reason,employee_comment,document_url,document_name,status,requested_amount)
+  VALUES(p_id,p_organization_id,body.employee_id,body.absence_type_id,body.balance_id,body.manager_employee_id,body.start_date,body.end_date,coalesce(body.start_period,'full_day'),coalesce(body.end_period,'full_day'),body.reason,body.employee_comment,body.document_url,body.document_name,coalesce(body.status,'draft'),0)$rpcinsert$,chr(13),'')||'"'||chr(10);
+  ELSE origin:=replace($rpcupdate$UPDATE public.hr_absence_requests SET employee_id=body.employee_id,absence_type_id=body.absence_type_id,balance_id=body.balance_id,manager_employee_id=body.manager_employee_id,start_date=body.start_date,end_date=body.end_date,start_period=body.start_period,end_period=body.end_period,reason=body.reason,employee_comment=body.employee_comment,document_url=body.document_url,document_name=body.document_name,status=body.status WHERE id=p_id AND organization_id=p_organization_id$rpcupdate$,chr(13),'')||'"'||chr(10); END IF;
+  IF pg_trigger_depth()<>1 OR NOT starts_with(call_stack,origin)
+     OR split_part(substr(call_stack,char_length(origin)+1),chr(10),1)
+        !~ '(^|[[:space:]])(public[.])?p6one_hr_save_absence[(]uuid,[[:space:]]*uuid,[[:space:]]*(timestamp with time zone|timestamptz),[[:space:]]*jsonb[)]([[:space:]]|$)'
+  THEN RAISE EXCEPTION 'RH_ABSENCE_BALANCE_ORIGIN_REQUIRED' USING ERRCODE='42501'; END IF;
+ END IF;
  IF auth.uid() IS NULL OR NOT public.p6one_authorize(NEW.organization_id,'resources','WRITE') THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='RH_ABSENCE_WRITE_DENIED'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended(NEW.organization_id::text||NEW.employee_id::text||'absence',0));
  SELECT user_id INTO subject_user FROM public.hr_employees WHERE id=NEW.employee_id AND organization_id=NEW.organization_id;

@@ -8,7 +8,7 @@ DO $boundary_rollback$
 DECLARE current_function record;
 BEGIN
  FOR current_function IN SELECT * FROM (VALUES
-  ('public.p6one_hr_absence_boundary()','7a67951fd65ce5327639c38b89f323c4',false,'zz_rh_absence_boundary',23),
+  ('public.p6one_hr_absence_boundary()','12c2bd20e75085b978cca8ddbe45849c',false,'zz_rh_absence_boundary',23),
   ('public.p6one_hr_absence_canonical_audit()','5da35244e0acebadf50aec1251814804',true,'p6one_hr_absence_canonical_audit',21)
  ) AS x(signature,body_md5,definer,trigger_name,trigger_flags)
  LOOP

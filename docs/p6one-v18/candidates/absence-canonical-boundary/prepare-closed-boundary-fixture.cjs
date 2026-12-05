@@ -11,11 +11,14 @@ const stubs=[
  ["validate_scope","d012f89ff846360fad37ddd7d4c398f8","BEFORE"],
  ["validate_status","f0d9a5d0f6aac5b24e0b4362c13fdc5c","BEFORE"],
 ].map(([name,hostDigest,timing])=>({name,hostDigest,timing,body:" BEGIN RETURN NEW; END /* "+name+" */ "}));
-const references=read("isolated-sync-ensure.fixture.sql").split("$fn$");
-const expected=[...stubs.map(x=>[x.hostDigest,digest(x.body)]),
- ["546ca48bc70dd67bb13babe51cb8c20c",digest(references[3])],
- ["3287254fb780dc9260b5fbdb04721527",digest(references[1])],
-];
+const expected=stubs.map(x=>[x.hostDigest,digest(x.body)]);
+const exactFixture=[
+ "ALTER TABLE public.hr_absence_requests ADD COLUMN contract_type_id uuid;",
+ "ALTER TABLE public.hr_absence_balances ADD COLUMN entitlement_rule_id uuid,ADD COLUMN opening_balance numeric,ADD COLUMN accrued_amount numeric,ADD COLUMN adjustment_amount numeric,ADD COLUMN calculated_at timestamptz;",
+ "ALTER TABLE public.hr_absence_balances ADD UNIQUE(organization_id,employee_id,absence_type_id,period_start,period_end);",
+ "CREATE TABLE public.hr_absence_entitlement_rules(id uuid,organization_id uuid,contract_type_id uuid,absence_type_id uuid,is_active boolean,annual_entitlement numeric);",
+].join("\n");
+const attachment="CREATE TRIGGER hr_absence_requests_sync_balance AFTER INSERT OR DELETE OR UPDATE OF employee_id, absence_type_id, start_date, status, requested_amount, is_archived ON public.hr_absence_requests FOR EACH ROW EXECUTE FUNCTION public.sync_hr_absence_request_balance();";
 const qualify=name=>{
  let s=read(name);for(const [host,local]of expected)s=s.replaceAll(host,local);return s;
 };
@@ -38,6 +41,9 @@ const postRollback=[
  "SELECT public.fixture_assert((SELECT NOT convalidated FROM pg_constraint WHERE conname='hr_absence_approvals_action_valid'),'Rollback did not preserve the old action CHECK while keeping the updated audit');",
  "SELECT 'ABSENCE_CLOSED_BOUNDARY_TRANSACTION_FIXTURE_PASS balance_triggers_preserved=true legacy_triggers_restored=true canonical_rpc_rollback=true rls_closed=true audit_history_retained=true';",
 ].join("\n");
-process.stdout.write([base,extra,read("isolated-legacy.fixture.sql"),read("isolated-sync-ensure.fixture.sql"),decl,
- qualify("admin-absence-canonical-closed-boundary.sql"),postForward,trusted.slice(tailAt),
+const positive=trusted.slice(tailAt).replaceAll("'RH_ABSENCE_SUBMITTED_IMMUTABLE'","'RH_ABSENCE_BALANCE_ORIGIN_REQUIRED'")
+ .replace("VALUES(public.fixture_id(80),true)$sql$,\n 'RH_ABSENCE_SERVER_EVIDENCE_ONLY');","VALUES(public.fixture_id(80),true)$sql$,\n 'RH_ABSENCE_BALANCE_ORIGIN_REQUIRED');");
+const extension="CREATE FUNCTION public.fixture_set_paid_submission_amount() RETURNS trigger LANGUAGE plpgsql AS $quantity$ BEGIN IF NEW.requested_amount=0 THEN NEW.requested_amount:=1; END IF; RETURN NEW; END $quantity$;\nCREATE TRIGGER aa_fixture_set_paid_submission_amount BEFORE INSERT ON public.hr_absence_requests FOR EACH ROW EXECUTE FUNCTION public.fixture_set_paid_submission_amount();\nSELECT set_config('fixture.actor',public.fixture_id(2)::text,false) IS NOT NULL;\nINSERT INTO public.hr_absence_balances(id,organization_id,employee_id,absence_type_id,period_start,period_end) VALUES\n (public.fixture_id(91),public.fixture_id(1),public.fixture_id(21),public.fixture_id(31),'2026-01-01','2026-12-31');\nSELECT public.fixture_denied($sql$SELECT public.p6one_hr_save_absence(public.fixture_id(1),public.fixture_id(90),NULL,jsonb_build_object(\n  'employee_id',public.fixture_id(20),'absence_type_id',public.fixture_id(31),'balance_id',public.fixture_id(91),\n  'start_date','2026-11-18','end_date','2026-11-18','status','submitted'))$sql$,'RH_ABSENCE_REFERENCE_DENIED');\nSELECT public.fixture_assert(public.p6one_hr_save_absence(public.fixture_id(1),public.fixture_id(90),NULL,jsonb_build_object(\n 'employee_id',public.fixture_id(20),'absence_type_id',public.fixture_id(31),'balance_id',\n (SELECT balance_id FROM public.hr_absence_requests WHERE id=public.fixture_id(41)),\n 'start_date','2026-11-18','end_date','2026-11-18','status','submitted'))=public.fixture_id(90),'Canonical paid selection was rejected');\nSET ROLE fixture_invoker;\nSELECT set_config('fixture.actor',public.fixture_id(2)::text,false) IS NOT NULL;\nSELECT public.fixture_denied($sql$UPDATE public.hr_absence_requests SET balance_id=public.fixture_id(80) WHERE id=public.fixture_id(90)$sql$,'RH_ABSENCE_BALANCE_ORIGIN_REQUIRED');\nRESET ROLE;\nSELECT 'ABSENCE_EXACT_HOSTED_BALANCE_FUNCTIONS_PASS canonical_paid_selection=true foreign_balance_denied=true direct_invoker_link_denied=true';";
+process.stdout.write([base,extra,read("isolated-legacy.fixture.sql"),exactFixture,read("isolated-sync-ensure.fixture.sql"),attachment,decl,
+ qualify("admin-absence-canonical-closed-boundary.sql"),postForward,positive,extension,
  qualify("admin-absence-canonical-closed-boundary-rollback.sql"),postRollback].join("\n"));
