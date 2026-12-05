@@ -17,7 +17,7 @@ const organizationId="d3600000-0000-4000-8010-000000000008";
 const subscriptionId="41000000-0000-4000-8000-000000000018";
 const previousPlan="40000000-0000-4000-8000-000000000018";
 const nextPlan="40000000-0000-4000-8000-000000000013";
-const signingKey=randomBytes(32);
+const signingKey=Buffer.from(randomBytes(32).toString("hex"),"utf8");
 const now=Math.floor(Date.now()/1000);
 const channelBase={
  signingKey,providerAccountId:"acct_p6one_fixture_constellation",providerCustomerId:"cus_p6one_fixture_constellation",
@@ -55,9 +55,17 @@ test("the signed fixture sends the canonical plan/cycle transition only to the p
   occurredAt:new Date((now-120)*1000).toISOString(),
   previousPlanVersionId:previousPlan,previousCycle:"monthly",nextPlanVersionId:nextPlan,nextCycle:"annual",
  }]);
- // The offline PostgreSQL harness consumes this normalized, non-secret command.
+ // The disposable harness receives the raw fixture and an ephemeral Vault equivalent.
  if(process.env.P6ONE_PROVIDER_RECIPE_OUTPUT)
-  writeFileSync(process.env.P6ONE_PROVIDER_RECIPE_OUTPUT,JSON.stringify(calls[0])+"\n",{flag:"wx"});
+  writeFileSync(process.env.P6ONE_PROVIDER_RECIPE_OUTPUT,JSON.stringify({
+   change:calls[0],raw:raw.toString("utf8"),signature:header(raw),
+   config:{
+    ...calls[0],signingKey:signingKey.toString("utf8"),
+    providerAccountId:channelBase.providerAccountId,providerCustomerId:channelBase.providerCustomerId,
+    previousPriceId:"price_p6one_fixture_month",nextPriceId:"price_p6one_fixture_year",
+    validFrom:new Date((now-180)*1000).toISOString(),validUntil:new Date((now+900)*1000).toISOString(),
+   },
+  })+"\n",{flag:"wx"});
 });
 
 test("signature failures, changed bytes and stale or future timestamps never reach the command",async()=>{

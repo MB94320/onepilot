@@ -1,17 +1,29 @@
 -- Run after the existing manual protection proof with the same provider fixture.
 RESET ROLE;
 \ir admin-provider-subscription-attested-change.sql
+-- The stock PostgreSQL image uses an isolated substitute for the existing hosted Vault view.
+CREATE SCHEMA vault;
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+CREATE TABLE vault.decrypted_secrets(name text PRIMARY KEY,decrypted_secret text NOT NULL);
+\ir admin-provider-subscription-receipt-demo.sql
 
 SELECT public.assert_case(
  NOT has_function_privilege('authenticated','p6one_commercial.apply_verified_subscription_change(uuid,uuid,text,text,timestamptz,uuid,text,uuid,text)','EXECUTE')
  AND NOT has_function_privilege('anon','p6one_commercial.apply_verified_subscription_change(uuid,uuid,text,text,timestamptz,uuid,text,uuid,text)','EXECUTE')
  AND NOT has_function_privilege('service_role','p6one_commercial.apply_verified_subscription_change(uuid,uuid,text,text,timestamptz,uuid,text,uuid,text)','EXECUTE'),
  'verified provider command remains private from all Data API roles');
+SELECT public.assert_case(
+ has_function_privilege('anon','public.p6_receive_demo_provider_subscription(text,text)','EXECUTE')
+ AND NOT has_function_privilege('authenticated','public.p6_receive_demo_provider_subscription(text,text)','EXECUTE')
+ AND NOT has_function_privilege('service_role','public.p6_receive_demo_provider_subscription(text,text)','EXECUTE')
+ AND NOT has_table_privilege('anon','vault.decrypted_secrets','SELECT'),
+ 'only the signed transport is available to anon and Vault remains private');
 
 BEGIN;
 SET LOCAL TimeZone='UTC';
 CREATE TEMP TABLE provider_subscription_recipe_input(payload jsonb NOT NULL) ON COMMIT DROP;
-\copy provider_subscription_recipe_input(payload) FROM '/tmp/admin-access-delegation/provider-subscription-recipe.json'
+\copy provider_subscription_recipe_input(payload) FROM '/tmp/admin-access-delegation/provider-subscription-recipe.json' WITH (FORMAT csv, QUOTE E'\x01', DELIMITER E'\x02')
 DO $test$
 DECLARE
  v_company constant uuid:='d3600000-0000-4000-8010-000000000008';
@@ -26,7 +38,14 @@ DECLARE
  v_contract_fingerprint constant text:=encode(sha256(convert_to('stripe:'||v_contract_key,'UTF8')),'hex');
  v_event_fingerprint constant text:=encode(sha256(convert_to('stripe:'||v_event,'UTF8')),'hex');
  v_contract uuid;
+ v_receipt jsonb;
  v_normalized jsonb;
+ v_config jsonb;
+ v_payload text;
+ v_signature text;
+ v_wrong_payload text;
+ v_wrong_signature text;
+ v_signed_at text;
  v_plan_previous uuid;
  v_before jsonb;
  v_after jsonb;
@@ -34,7 +53,11 @@ DECLARE
  v_result jsonb;
  v_rows bigint;
 BEGIN
- SELECT payload INTO STRICT v_normalized FROM pg_temp.provider_subscription_recipe_input;
+ SELECT payload INTO STRICT v_receipt FROM pg_temp.provider_subscription_recipe_input;
+ v_normalized:=v_receipt->'change';
+ v_payload:=v_receipt->>'raw';
+ v_signature:=v_receipt->>'signature';
+ v_config:=v_receipt->'config';
  v_occurred_at:=(v_normalized->>'occurredAt')::timestamptz;
  UPDATE public.platform_subscriptions s SET id='41000000-0000-4000-8000-000000000018',
    source='stripe_future',renews_at=statement_timestamp()+interval '30 days'
@@ -102,13 +125,42 @@ BEGIN
   OR EXISTS(SELECT FROM public.authorization_audit_logs l WHERE l.resource_id=v_contract)
  THEN RAISE EXCEPTION 'Rejected requests changed the contract or wrote a success audit'; END IF;
 
- v_result:=p6one_commercial.apply_verified_subscription_change(
-  (v_normalized->>'organizationId')::uuid,(v_normalized->>'subscriptionId')::uuid,
-  v_normalized->>'providerContractId',v_normalized->>'providerEventId',v_occurred_at,
-  (v_normalized->>'previousPlanVersionId')::uuid,v_normalized->>'previousCycle',
-  (v_normalized->>'nextPlanVersionId')::uuid,v_normalized->>'nextCycle');
- IF v_result IS DISTINCT FROM jsonb_build_object('applied',true,'organization_id',v_company,'subscription_id',v_contract)
- THEN RAISE EXCEPTION 'An attested plan and cycle change did not apply'; END IF;
+ -- Even a valid signature cannot arm the channel or replace canonical company provenance.
+ SET LOCAL ROLE anon;
+ IF public.p6_receive_demo_provider_subscription(v_payload,v_signature) IS DISTINCT FROM '{"status":"unavailable"}'::jsonb
+ THEN RAISE EXCEPTION 'The receipt path opened without Vault provisioning'; END IF;
+ RESET ROLE;
+ INSERT INTO vault.decrypted_secrets VALUES('p6one-demo-billing-provider-recipe-v1',v_config::text);
+ SET LOCAL ROLE anon;
+ IF public.p6_receive_demo_provider_subscription(v_payload,v_signature) IS DISTINCT FROM '{"status":"unavailable"}'::jsonb
+ THEN RAISE EXCEPTION 'An unproven company acquired the provider receipt channel'; END IF;
+ RESET ROLE;
+ INSERT INTO public.authorization_audit_logs(
+  user_id,target_user_id,organization_id,module_key,action_key,resource_type,resource_id,
+  decision,decision_source,reason,session_id,metadata
+ ) VALUES (v_founder,'20000000-0000-4000-8000-000000000002',v_company,'administration','organization_created',
+  'organization',v_company,'allow','platform_superadmin','Fixture canonical company scope',v_session,
+  '{"first_role":"owner","type":"company","provisioning_scope":"synthetic_demo","project_ref":"rstazhtzkfftspusooqc"}');
+ v_wrong_payload:=jsonb_set(v_payload::jsonb,'{account}','"acct_p6one_fixture_other"')::text;
+ v_signed_at:=substring(v_signature from 't=([0-9]{10})');
+ v_wrong_signature:='t='||v_signed_at||',v1='||encode(extensions.hmac(
+  convert_to(v_signed_at||'.'||v_wrong_payload,'UTF8'),convert_to(v_config->>'signingKey','UTF8'),'sha256'),'hex');
+ SET LOCAL ROLE anon;
+ IF public.p6_receive_demo_provider_subscription(v_payload||' ',v_signature) IS DISTINCT FROM '{"status":"rejected"}'::jsonb
+ THEN RAISE EXCEPTION 'A changed raw payload reached the canonical command'; END IF;
+ IF public.p6_receive_demo_provider_subscription(v_wrong_payload,v_wrong_signature) IS DISTINCT FROM '{"status":"rejected"}'::jsonb
+ THEN RAISE EXCEPTION 'A correctly signed event from another account reached the canonical command'; END IF;
+ v_result:=public.p6_receive_demo_provider_subscription(v_payload,v_signature);
+ IF v_result IS DISTINCT FROM '{"status":"accepted","applied":true}'::jsonb
+ THEN RAISE EXCEPTION 'The signed provider receipt did not apply'; END IF;
+ IF public.p6_receive_demo_provider_subscription(v_payload,v_signature) IS DISTINCT FROM '{"status":"accepted","applied":false}'::jsonb
+ THEN RAISE EXCEPTION 'The receipt transport did not preserve idempotence'; END IF;
+ RESET ROLE;
+ UPDATE vault.decrypted_secrets SET decrypted_secret=jsonb_set(v_config,'{validUntil}',to_jsonb(v_occurred_at-interval '1 second'))::text;
+ SET LOCAL ROLE anon;
+ IF public.p6_receive_demo_provider_subscription(v_payload,v_signature) IS DISTINCT FROM '{"status":"unavailable"}'::jsonb
+ THEN RAISE EXCEPTION 'Expired receipt provisioning was still usable'; END IF;
+ RESET ROLE;
 
  SET LOCAL TimeZone='Europe/Paris';
  IF p6one_commercial.apply_verified_subscription_change(
@@ -161,12 +213,15 @@ BEGIN
 END $test$;
 COMMIT;
 
+\ir admin-provider-subscription-receipt-demo-rollback.sql
 \ir admin-provider-subscription-attested-change-rollback.sql
 SELECT public.assert_case(
  to_regprocedure('p6one_commercial.apply_verified_subscription_change(uuid,uuid,text,text,timestamptz,uuid,text,uuid,text)') IS NULL
+ AND to_regprocedure('public.p6_receive_demo_provider_subscription(text,text)') IS NULL
  AND (SELECT count(*) FROM public.authorization_audit_logs WHERE action_key='subscription_provider_change')=1
  AND EXISTS(SELECT FROM public.platform_subscriptions WHERE organization_id='d3600000-0000-4000-8010-000000000008'
    AND is_current AND source='stripe_future' AND billing_cycle='annual' AND provider_contract_fingerprint IS NOT NULL),
  'rollback disables the command while retaining the provider link, contract and audit');
 \echo ADM02_PROVIDER_SUBSCRIPTION_FIXTURE_PASS
 \echo ADM02_PROVIDER_SUBSCRIPTION_ATTESTED_CHANGE_PASS
+\echo ADM02_PROVIDER_SUBSCRIPTION_VAULT_RECEIPT_PASS

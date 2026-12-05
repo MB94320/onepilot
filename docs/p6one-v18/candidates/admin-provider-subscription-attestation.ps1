@@ -19,6 +19,7 @@ $fixture=@'
     }
     $sqlFiles+='provider-subscription-recipe.json'
     foreach($file in @('admin-provider-subscription-attested-change.sql','admin-provider-subscription-attested-change-rollback.sql',
+      'admin-provider-subscription-receipt-demo.sql','admin-provider-subscription-receipt-demo-rollback.sql',
       'admin-provider-subscription-attestation.test.pg.sql')){
       Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
       $sqlFiles+=$file
