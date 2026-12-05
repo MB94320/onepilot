@@ -1,4 +1,4 @@
-param([switch]$WithGedAudience)
+param([switch]$WithGedAudience,[switch]$WithAuditedProject)
 
 $ErrorActionPreference='Stop'
 $root=$PSScriptRoot
@@ -25,6 +25,20 @@ $fixture=@'
       $dafRollback='\ir admin-access-delegation-finance-overview-rollback.sql'
       if(!$dafSource.Contains($dafRollback)){throw 'Missing the DAF fixture rollback'}
       [IO.File]::WriteAllText($dafTest,$dafSource.Replace($dafRollback,('\ir admin-access-delegation-ged-audience.test.pg.sql'+[char]10+$dafRollback)),$utf)
+    }
+
+    if($WithAuditedProject) {
+      $files=@('admin-daf-audited-project-authority.sql','admin-daf-audited-project-authority-rollback.sql',
+        'admin-daf-audited-project-authority.test.pg.sql')
+      foreach($file in $files) {
+        Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
+        $sqlFiles+=$file
+      }
+      $dafTest=Join-Path $stage 'admin-access-delegation-finance-overview.test.pg.sql'
+      $dafSource=[IO.File]::ReadAllText($dafTest)
+      $dafRollback='\ir admin-access-delegation-finance-overview-rollback.sql'
+      if(!$dafSource.Contains($dafRollback)){throw 'Missing the Finance Overview fixture rollback'}
+      [IO.File]::WriteAllText($dafTest,$dafSource.Replace($dafRollback,('\ir admin-daf-audited-project-authority.test.pg.sql'+[char]10+$dafRollback)),$utf)
     }
 
     $path=Join-Path $stage 'admin-access-delegation-project-objects.test.pg.sql'
