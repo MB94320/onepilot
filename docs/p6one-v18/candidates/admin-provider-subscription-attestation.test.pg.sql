@@ -10,6 +10,8 @@ SELECT public.assert_case(
 
 BEGIN;
 SET LOCAL TimeZone='UTC';
+CREATE TEMP TABLE provider_subscription_recipe_input(payload jsonb NOT NULL) ON COMMIT DROP;
+\copy provider_subscription_recipe_input(payload) FROM '/tmp/admin-access-delegation/provider-subscription-recipe.json'
 DO $test$
 DECLARE
  v_company constant uuid:='d3600000-0000-4000-8010-000000000008';
@@ -20,10 +22,11 @@ DECLARE
  v_session constant uuid:='30000000-0000-4000-8000-000000000001';
  v_event constant text:='evt_p6one_fixture_change';
  v_contract_key constant text:='sub_p6one_fixture_constellation';
- v_occurred_at constant timestamptz:=statement_timestamp()-interval '2 minutes';
+ v_occurred_at timestamptz;
  v_contract_fingerprint constant text:=encode(sha256(convert_to('stripe:'||v_contract_key,'UTF8')),'hex');
  v_event_fingerprint constant text:=encode(sha256(convert_to('stripe:'||v_event,'UTF8')),'hex');
  v_contract uuid;
+ v_normalized jsonb;
  v_plan_previous uuid;
  v_before jsonb;
  v_after jsonb;
@@ -31,7 +34,10 @@ DECLARE
  v_result jsonb;
  v_rows bigint;
 BEGIN
- UPDATE public.platform_subscriptions s SET source='stripe_future',renews_at=statement_timestamp()+interval '30 days'
+ SELECT payload INTO STRICT v_normalized FROM pg_temp.provider_subscription_recipe_input;
+ v_occurred_at:=(v_normalized->>'occurredAt')::timestamptz;
+ UPDATE public.platform_subscriptions s SET id='41000000-0000-4000-8000-000000000018',
+   source='stripe_future',renews_at=statement_timestamp()+interval '30 days'
  WHERE s.organization_id=v_company AND s.is_current AND s.source='stripe'
  RETURNING s.id,s.plan_version_id INTO STRICT v_contract,v_plan_previous;
 
@@ -97,7 +103,10 @@ BEGIN
  THEN RAISE EXCEPTION 'Rejected requests changed the contract or wrote a success audit'; END IF;
 
  v_result:=p6one_commercial.apply_verified_subscription_change(
-  v_company,v_contract,v_contract_key,v_event,v_occurred_at,v_plan_previous,'monthly',v_plan_next,'annual');
+  (v_normalized->>'organizationId')::uuid,(v_normalized->>'subscriptionId')::uuid,
+  v_normalized->>'providerContractId',v_normalized->>'providerEventId',v_occurred_at,
+  (v_normalized->>'previousPlanVersionId')::uuid,v_normalized->>'previousCycle',
+  (v_normalized->>'nextPlanVersionId')::uuid,v_normalized->>'nextCycle');
  IF v_result IS DISTINCT FROM jsonb_build_object('applied',true,'organization_id',v_company,'subscription_id',v_contract)
  THEN RAISE EXCEPTION 'An attested plan and cycle change did not apply'; END IF;
 

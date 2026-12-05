@@ -5,6 +5,19 @@ $source=$source.Replace('$root=Split-Path -Parent $PSCommandPath','$root='''+$ro
 $fixtureAnchor='  if($LicenceCompanyProvenance){'
 $fixture=@'
   if($LicencePermanentOffer){
+    $applicationFixture=Join-Path $stage 'provider-subscription-recipe.json'
+    $appTest=Join-Path $root '../../../tests/business-completion/admin-provider-subscription-recipe.test.ts'
+    $previousOutput=$env:P6ONE_PROVIDER_RECIPE_OUTPUT
+    try {
+      $env:P6ONE_PROVIDER_RECIPE_OUTPUT=$applicationFixture
+      & node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test $appTest
+      if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $applicationFixture)){
+        throw 'Signed provider application fixture failed'
+      }
+    } finally {
+      $env:P6ONE_PROVIDER_RECIPE_OUTPUT=$previousOutput
+    }
+    $sqlFiles+='provider-subscription-recipe.json'
     foreach($file in @('admin-provider-subscription-attested-change.sql','admin-provider-subscription-attested-change-rollback.sql',
       'admin-provider-subscription-attestation.test.pg.sql')){
       Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
