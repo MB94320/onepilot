@@ -24,11 +24,13 @@ function inside(runner, source, argument) {
   return docker(['exec', '-i', runner, 'node', '--input-type=module', '-'], `(${source})(${JSON.stringify(argument)}).catch(() => {process.exitCode = 1;});`);
 }
 
-async function confirmCapturedEmail(email) {
+async function confirmCapturedEmail({email, count}) {
   const { default: assert } = await import('node:assert/strict');
   const inbox = await (await fetch('http://mail:8025/api/v1/messages')).json();
-  assert.equal(inbox.total, 1);
-  const mail = await (await fetch('http://mail:8025/api/v1/message/' + encodeURIComponent(inbox.messages[0].ID))).json();
+  assert.equal(inbox.total, count);
+  const matching = inbox.messages.filter(entry => entry.To.some(to => to.Address === email));
+  assert.equal(matching.length, 1);
+  const mail = await (await fetch('http://mail:8025/api/v1/message/' + encodeURIComponent(matching[0].ID))).json();
   assert.deepEqual(mail.To.map(recipient => recipient.Address), [email]);
   const confirmation = new URL(mail.HTML.match(/href="([^"]+)"/)[1].replaceAll('&amp;', '&'));
   assert.equal(confirmation.origin, 'http://auth:8080');
@@ -51,12 +53,18 @@ async function totp(secret) {
   return String((hash.readUInt32BE(hash.at(-1) & 15) & 0x7fffffff) % 1000000).padStart(6, '0');
 }
 
-export async function verifySignupInBrowser(runner, destination) {
+export async function verifySignupInBrowser(runner, destination, attachment = null) {
   const bundle = process.env.P6ONE_QA_PLAYWRIGHT_PATH;
   if (bundle) assert.ok(isAbsolute(bundle));
   const { chromium } = createRequire(import.meta.url)(bundle ?? 'playwright');
   const key = 'sb_publishable_' + randomBytes(24).toString('base64url');
-  const relay = await bindDemoRelay({ dbId: runner, key, port: 53264, frontend: signupFrontend, route });
+  function recipeRoute(path, method) {
+    if (attachment && method === 'POST' && path === '/rest/v1/rpc/p6_admin_invitation_claim_verify') {
+      return 'http://rest:3000/rpc/p6_admin_invitation_claim_verify';
+    }
+    return route(path, method);
+  }
+  const relay = await bindDemoRelay({ dbId: runner, key, port: 53264, frontend: signupFrontend, route: recipeRoute });
   let next, browser, phase = 'start';
   try {
     const env = { ...process.env, NODE_ENV: 'development', P6ONE_LOCAL_QA: '1',
@@ -95,14 +103,15 @@ export async function verifySignupInBrowser(runner, destination) {
     assert.equal(login.searchParams.get('next'), destination);
     await page.getByRole('button', { name: 'Créer mon compte de recette' }).click();
     const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Créer le compte', exact: true }) });
-    const email = `adm04-ui-${randomBytes(8).toString('hex')}@p6one.invalid`;
+    const email = attachment?.email ?? `adm04-ui-${randomBytes(8).toString('hex')}@p6one.invalid`;
     await form.getByLabel('Adresse e-mail de recette').fill(email);
     await form.getByLabel('Mot de passe').fill(randomBytes(24).toString('base64url'));
     await form.getByRole('button', { name: 'Créer le compte', exact: true }).click();
     await page.getByText('Ouvrez le lien dans le message de confirmation', { exact: false }).waitFor();
 
     phase = 'captured confirmation link';
-    const callback = new URL(inside(runner, confirmCapturedEmail, email));
+    const mailCaptured = attachment ? 2 : 1;
+    const callback = new URL(inside(runner, confirmCapturedEmail, {email, count: mailCaptured}));
     assert.equal(callback.origin, signupFrontend);
     assert.equal(callback.pathname, '/auth/callback');
     assert.equal(callback.searchParams.get('intent'), 'invitation-signup');
@@ -146,16 +155,48 @@ export async function verifySignupInBrowser(runner, destination) {
     const { userId } = await after.json();
     assert.match(userId, /^[0-9a-f-]{36}$/);
     await page.getByText(userId, { exact: true }).waitFor();
-    phase = 'reload after MFA';
-    await page.reload({ waitUntil: "domcontentloaded" });
+    phase = attachment ? 'confirm invitation reference after MFA' : 'reload after MFA';
+    if (!attachment) await page.reload({waitUntil: 'domcontentloaded'});
     const refs = new URLSearchParams(destination.split('?')[1]);
     assert.equal(await page.getByLabel('Identifiant de l’organisation').inputValue(), refs.get('organization'));
     assert.equal(await page.getByLabel('Identifiant de l’invitation').inputValue(), refs.get('invitation'));
     assert.equal(await page.getByLabel('Code à usage unique').inputValue(), '');
-    console.log('ADM04_LOCAL_AUTH_BROWSER_PASS', JSON.stringify({ mailCaptured: 1, returnAfterConfirmation: true,
+    if (attachment) {
+      phase = 'issue attachment code for the account created by browser';
+      const token = attachment.issueCode(userId);
+      phase = 'verify attachment through recipient application form';
+      await page.getByLabel('Code à usage unique').fill(token);
+      const [verified] = await Promise.all([
+        page.waitForResponse(response => response.url() === signupFrontend + '/api/auth/invitation-claim' && response.request().method() === 'POST'),
+        page.getByRole('button', {name: 'Vérifier', exact: true}).click(),
+      ]);
+      assert.equal(verified.status(), 200);
+      await page.getByText('Le code a été vérifié.', {exact: false}).waitFor();
+      assert.equal(page.url(), signupFrontend + destination);
+
+      phase = 'activate and reread the same membership';
+      const proof = attachment.activate(userId);
+      phase = 'reject replay of the consumed attachment code';
+      await page.reload({waitUntil: 'domcontentloaded'});
+      assert.equal(await page.getByLabel('Identifiant de l’organisation').inputValue(), refs.get('organization'));
+      assert.equal(await page.getByLabel('Identifiant de l’invitation').inputValue(), refs.get('invitation'));
+      assert.equal(await page.getByLabel('Code à usage unique').inputValue(), '');
+      const replay = await page.request.post(signupFrontend + '/api/auth/invitation-claim', {
+        headers: {origin: signupFrontend, 'sec-fetch-site': 'same-origin'}, maxRedirects: 0,
+        data: {organizationId: refs.get('organization'), invitationId: refs.get('invitation'), token},
+      });
+      assert.equal(replay.status(), 403);
+      assert.equal((await replay.json()).error, 'INVITATION_PROOF_DENIED');
+      assert.equal(page.url(), signupFrontend + destination);
+      console.log('ADM04_LOCAL_BROWSER_ATTACHMENT_PASS', JSON.stringify({mailCaptured, sameNewAccount: true,
+        noMembershipBeforeActivation: true, membershipActive: proof.membershipActive, invitationEmailSent: !proof.mailNotSent,
+        audit: proof.audit, seats: proof.seats, replayDenied: true}));
+    }
+    console.log('ADM04_LOCAL_AUTH_BROWSER_PASS', JSON.stringify({ mailCaptured, returnAfterConfirmation: true,
       prefillAfterF5: true, invitationCodeInUrl: false, referenceDeniedAtAal1: true, referenceVisibleAtAal2: true,
     }));
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && /^ADM04_ATTACHMENT_ASSERT_RPC_[A-Z0-9_]{1,170}$/.test(error.message)) throw error;
     throw new Error('ADM04_LOCAL_AUTH_BROWSER_FAILED phase=' + phase);
   } finally {
     if (browser) await browser.close();

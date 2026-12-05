@@ -4,7 +4,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { docker } from './mfa-production-like-runtime.mjs';
-import { installAttachmentFixture, verifyAttachment } from './admin-adm04-local-attachment.mjs';
+import { installAttachmentFixture, prepareBrowserAttachment, verifyAttachment } from './admin-adm04-local-attachment.mjs';
 import { signupFrontend, verifySignupInBrowser } from './admin-adm04-local-signup-browser.mjs';
 import { invitationReferencePath } from '../src/lib/admin/adminInvitationClaim.ts';
 
@@ -16,7 +16,7 @@ const target = 'adm04_signup';
 const password = () => randomBytes(32).toString('hex');
 const containers = [];
 const [mode, ...rest] = process.argv.slice(2);
-assert.ok(!rest.length && (mode === undefined || mode === "--app-callback" || mode === "--browser" || mode === "--attachment"), "Unknown recipe mode");
+assert.ok(!rest.length && (mode === undefined || mode === "--app-callback" || mode === "--browser" || mode === "--attachment" || mode === "--browser-attachment"), "Unknown recipe mode");
 const recipeOrigin = mode ? signupFrontend : "http://p6one-local.invalid";
 const callbackSources = mode === "--app-callback" ? Object.fromEntries(
   ["app/auth/callback/route", "lib/auth/invitationSignup", "lib/auth/loginDestination", "lib/admin/adminInvitationClaim"]
@@ -184,7 +184,7 @@ try {
   stage = 'Auth readiness';
   await waitFor(() => docker(['exec', runner, 'node', '-e',
     'fetch("http://auth:8080/health", {signal: AbortSignal.timeout(2000)}).then(r => {if (!r.ok) process.exit(1); console.log("ready");}).catch(() => process.exit(1))']));
-  if (mode === "--attachment") {
+  if (mode === "--attachment" || mode === "--browser-attachment") {
     stage = 'attachment schema and canonical migration installation';
     const restPassword = password();
     installAttachmentFixture((query, label) => {
@@ -212,8 +212,9 @@ try {
   if (mode === "--attachment") {
     stage = "confirmed account attachment through canonical PostgREST commands";
     verifyAttachment(runner, sql, recipeOrigin);
-  } else if (mode === "--browser") {
-    await verifySignupInBrowser(runner, destination);
+  } else if (mode === "--browser" || mode === "--browser-attachment") {
+    const attachment = mode === "--browser-attachment" ? prepareBrowserAttachment(runner, sql, recipeOrigin) : null;
+    await verifySignupInBrowser(runner, destination, attachment);
   } else {
     const result = docker(['exec', '-i', runner, 'node', '--input-type=module', '-'], `(${verifySignup})(${JSON.stringify(destination)},${JSON.stringify(callbackSources)});`);
     assert.equal(result, 'ADM04_LOCAL_AUTH_SIGNUP_PASS');

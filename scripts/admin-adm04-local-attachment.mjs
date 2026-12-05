@@ -142,8 +142,9 @@ function runInside(runner, fn, ...args) {
   return docker(['exec', '-i', runner, 'node', '--input-type=module', '-'], source);
 }
 
-export function verifyAttachment(runner, sql, origin) {
-  const userId = /^[a-f0-9-]{36}$/;
+const userId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+
+function prepareOwner(runner, sql, origin) {
   const owner = JSON.parse(runInside(runner, createActor, issuerEmail, origin));
   assert.match(owner.id, userId);
   // Seed the already confirmed owner's organization and licence. The recipient
@@ -152,6 +153,11 @@ export function verifyAttachment(runner, sql, origin) {
     INSERT INTO public.organization_members(organization_id,user_id,role,status) VALUES('${tenant}','${owner.id}','owner','active');
     INSERT INTO public.platform_subscriptions(organization_id,plan_version_id,is_current,status)
       VALUES('${tenant}','50000000-0000-4000-8000-000000000001',true,'active');`);
+  return owner;
+}
+
+export function verifyAttachment(runner, sql, origin) {
+  const owner = prepareOwner(runner, sql, origin);
   const member = JSON.parse(runInside(runner, createActor, recipientEmail, origin));
   assert.match(member.id, userId);
   assert.notEqual(member.id, owner.id);
@@ -160,17 +166,75 @@ export function verifyAttachment(runner, sql, origin) {
   if (/^ADM04_ATTACHMENT_ASSERT_RPC_[A-Z0-9_]{1,170}$/.test(result)) throw new Error(result);
   assert.equal(result, 'ADM04_LOCAL_AUTH_ATTACHMENT_RPC_PASS');
 
-  const proof = JSON.parse(sql(`SELECT jsonb_build_object(
-    'audit',(SELECT jsonb_agg(action_key ORDER BY CASE action_key WHEN 'admin.create_invitation' THEN 1 WHEN 'admin.invitation_claim.prepare' THEN 2
-      WHEN 'admin.invitation_claim.verify' THEN 3 ELSE 4 END) FROM public.canonical_audit_events WHERE organization_id='${tenant}' AND target_id='${invitation}' AND result='success'),
-    'mailNotSent',(SELECT sent_at IS NULL FROM public.admin_user_invitations WHERE id='${invitation}' AND status='accepted' AND invited_user_id='${member.id}'),
-    'seats',(SELECT jsonb_build_array(seats_used,seats_reserved,seats_available) FROM public.canonical_tenant_seats WHERE organization_id='${tenant}'),
-    'noUnexpectedGrants',NOT EXISTS(SELECT FROM public.canonical_access_grants WHERE user_id='${member.id}'))`));
-  assert.deepEqual(proof.audit, ['admin.create_invitation', 'admin.invitation_claim.prepare', 'admin.invitation_claim.verify', 'admin.invitation_claim.activate']);
-  assert.equal(proof.mailNotSent, true);
-  assert.deepEqual(proof.seats, [2, 0, 0]);
-  assert.equal(proof.noUnexpectedGrants, true);
+  const proof = readAttachmentProof(sql, member.id);
   console.log('ADM04_LOCAL_AUTH_ATTACHMENT_PASS', JSON.stringify({ mailCaptured: 2, invitationEmailSent: false,
     aal2: true, activated: true, wrongActorDenied: true, crossTenantDenied: true, replayDenied: true, audits: proof.audit, seats: proof.seats,
     scope: 'canonical invitation RPCs and RLS membership read on synthetic schema' }));
+}
+
+function readAttachmentProof(sql, id) {
+  assert.match(id, userId);
+  const proof = JSON.parse(sql(`SELECT jsonb_build_object(
+    'audit',(SELECT jsonb_agg(action_key ORDER BY CASE action_key WHEN 'admin.create_invitation' THEN 1 WHEN 'admin.invitation_claim.prepare' THEN 2
+      WHEN 'admin.invitation_claim.verify' THEN 3 ELSE 4 END) FROM public.canonical_audit_events WHERE organization_id='${tenant}' AND target_id='${invitation}' AND result='success'),
+    'mailNotSent',(SELECT sent_at IS NULL FROM public.admin_user_invitations WHERE id='${invitation}' AND status='accepted' AND invited_user_id='${id}'),
+    'seats',(SELECT jsonb_build_array(seats_used,seats_reserved,seats_available) FROM public.canonical_tenant_seats WHERE organization_id='${tenant}'),
+    'membershipActive',EXISTS(SELECT FROM public.organization_members WHERE organization_id='${tenant}' AND user_id='${id}' AND role='member' AND status='active'),
+    'noUnexpectedGrants',NOT EXISTS(SELECT FROM public.canonical_access_grants WHERE user_id='${id}'))`));
+  assert.deepEqual(proof.audit, ['admin.create_invitation', 'admin.invitation_claim.prepare', 'admin.invitation_claim.verify', 'admin.invitation_claim.activate']);
+  assert.equal(proof.mailNotSent, true);
+  assert.deepEqual(proof.seats, [2, 0, 0]);
+  assert.equal(proof.membershipActive, true);
+  assert.equal(proof.noUnexpectedGrants, true);
+  return proof;
+}
+
+async function ownerCommand({accessToken, rpc, args}) {
+  const response = await fetch('http://rest:3000/rpc/' + rpc, {
+    method: 'POST', headers: {authorization: 'Bearer ' + accessToken, 'content-type': 'application/json'},
+    body: JSON.stringify(args), signal: AbortSignal.timeout(10000),
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    const code = /^[A-Z0-9_]{3,88}$/.test(result.message ?? "") ? result.message : result.code;
+    throw Error('RPC_' + rpc.toUpperCase() + '_HTTP_' + response.status + '_' + code);
+  }
+  return result;
+}
+
+export function prepareBrowserAttachment(runner, sql, origin) {
+  const owner = prepareOwner(runner, sql, origin);
+  const base = {p_tenant: tenant, p_invitation: invitation};
+  function invoke(rpc, args) {
+    const result = runInside(runner, ownerCommand, {accessToken: owner.aal2, rpc, args});
+    if (/^ADM04_ATTACHMENT_ASSERT_RPC_[A-Z0-9_]{1,170}$/.test(result)) throw new Error(result);
+    return JSON.parse(result);
+  }
+  const pending = invoke(command, {
+    p_tenant: tenant, p_action: 'create_invitation', p_target: invitation, p_reason: reason,
+    p_payload: {email: recipientEmail, role: 'member', module_keys: modules},
+  });
+  assert.equal(pending.status, 'pending');
+  assert.equal(pending.email_sent, false);
+  return {
+    email: recipientEmail,
+    issueCode(id) {
+      assert.match(id, userId);
+      assert.notEqual(id, owner.id);
+      const prepared = invoke(publicClaim + 'prepare', {...base, p_user: id, p_reason: reason});
+      assert.equal(prepared.state, 'awaiting_verification');
+      assert.match(prepared.token, /^[a-f0-9]{64}$/);
+      return prepared.token;
+    },
+    activate(id) {
+      assert.match(id, userId);
+      assert.equal(invoke(publicClaim + 'status', base).state, 'verified');
+      assert.equal(sql(`SELECT count(*) FROM public.organization_members WHERE organization_id='${tenant}' AND user_id='${id}'`), '0');
+      const activated = invoke(publicClaim + 'activate', {...base, p_reason: reason});
+      assert.equal(activated.state, 'activated');
+      assert.equal(activated.user_id, id);
+      assert.equal(invoke(publicClaim + 'status', base).state, 'activated');
+      return readAttachmentProof(sql, id);
+    },
+  };
 }
