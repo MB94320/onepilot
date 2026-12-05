@@ -329,10 +329,22 @@ CREATE FUNCTION public.fixture_try_stale_period_write() RETURNS text LANGUAGE pl
 BEGIN
  INSERT INTO public.project_financial_periods(organization_id,project_id,period_start,period_end)
  VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000101',
-  DATE '2027-02-01',DATE '2027-02-28');
+  DATE '2027-02-10',DATE '2027-02-28');
  RETURN 'inserted';
 EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE;
 END $$;
+-- An existing period is writable before close through the historical application command.
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('fixture.actor','00000000-0000-0000-0000-000000000011',true),
+  set_config('fixture.aal','aal2',true),
+  set_config('fixture.session','00000000-0000-0000-0000-000000000022',true),
+  set_config('fixture.action','all',true);
+SELECT public.p6_finance_period_command('00000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-000000000101','create',DATE '2027-02-01',
+  '{"forecast_to_complete":0,"payment_terms_days":30,"production_amount":200}');
+COMMIT;
+
 SELECT dblink_connect('period_writer','dbname='||current_database());
 SELECT dblink_exec('period_writer','BEGIN ISOLATION LEVEL REPEATABLE READ');
 SELECT * FROM dblink('period_writer','SELECT count(*) FROM public.organizations') AS peer(row_count bigint);
@@ -362,8 +374,10 @@ BEGIN
  IF has_function_privilege('authenticated','public.p6one_finance_closure_journal(uuid,date,text,uuid,integer,text,text,bigint,text,uuid,text,uuid,integer,text)','EXECUTE')
     OR (SELECT count(*) FROM p6one_finance_closure.journal_entries)<>2
     OR (SELECT count(*) FROM p6one_finance_closure.journal_commands)<>5
-    OR EXISTS (SELECT FROM pg_trigger WHERE tgrelid='public.project_financial_periods'::regclass
-      AND tgname='finance_closure_project_period_lock')
+    OR NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid='public.project_financial_periods'::regclass
+      AND tgname='finance_closure_project_period_lock' AND tgenabled IN ('O','A'))
+    OR NOT EXISTS (SELECT FROM p6one_finance_closure.journal_periods
+      WHERE organization_id='00000000-0000-0000-0000-000000000001' AND month=DATE '2027-02-01' AND locked)
     OR (SELECT count(*) FROM p6one_finance_closure.journal_entries
       WHERE source_evidence->>'documentVersionId'='00000000-0000-0000-0000-000000000701')<>2
     OR (SELECT count(*) FROM public.canonical_audit_events WHERE action_key LIKE 'finance.closure.journal.%')<>5
@@ -371,4 +385,46 @@ BEGIN
   RAISE EXCEPTION 'ROLLBACK_LOSS_OR_OPEN_ACL';
  END IF;
 END $$;
+BEGIN;
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+ v_tenant constant uuid := '00000000-0000-0000-0000-000000000001';
+ v_project constant uuid := '00000000-0000-0000-0000-000000000101';
+ v_locked public.project_financial_periods%ROWTYPE;
+ v_open public.project_financial_periods%ROWTYPE;
+BEGIN
+ PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000011',true);
+ PERFORM set_config('fixture.aal','aal2',true);
+ PERFORM set_config('fixture.session','00000000-0000-0000-0000-000000000022',true);
+ PERFORM set_config('fixture.action','all',true);
+ SELECT * INTO STRICT v_locked FROM public.project_financial_periods
+  WHERE organization_id=v_tenant AND project_id=v_project AND period_start=DATE '2027-02-01';
+ BEGIN
+  PERFORM public.p6_finance_period_command(v_tenant,v_project,'update',v_locked.period_start,'{"production_amount":250}',
+    v_locked.id,v_locked.updated_at);
+  RAISE EXCEPTION 'APPLICATION_ROLLBACK_SILENTLY_REOPENED_PERIOD';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN
+  IF SQLERRM<>'FINANCE_PERIOD_CLOSURE_LOCKED' THEN RAISE; END IF;
+ END;
+ BEGIN
+  UPDATE public.project_financial_periods SET archived_at=clock_timestamp() WHERE id=v_locked.id;
+  RAISE EXCEPTION 'DATABASE_ROLLBACK_SILENTLY_DISABLED_LEGACY_LOCK';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN
+  IF SQLERRM<>'FINANCE_PERIOD_CLOSURE_LOCKED' THEN RAISE; END IF;
+ END;
+ IF (SELECT production_amount FROM public.project_financial_periods WHERE id=v_locked.id) IS DISTINCT FROM 200::numeric
+    OR (SELECT archived_at FROM public.project_financial_periods WHERE id=v_locked.id) IS NOT NULL THEN
+  RAISE EXCEPTION 'LOCKED_PERIOD_CHANGED_AFTER_ROLLBACK';
+ END IF;
+ SELECT * INTO STRICT v_open FROM public.project_financial_periods
+  WHERE organization_id=v_tenant AND project_id=v_project AND period_start=DATE '2026-12-01';
+ PERFORM public.p6_finance_period_command(v_tenant,v_project,'update',v_open.period_start,'{"production_amount":165}',
+   v_open.id,v_open.updated_at);
+ IF (SELECT production_amount FROM public.project_financial_periods WHERE id=v_open.id) IS DISTINCT FROM 165::numeric THEN
+  RAISE EXCEPTION 'ROLLBACK_BLOCKED_OPEN_PERIOD';
+ END IF;
+END $$;
+ROLLBACK;
+
 SELECT 'FINANCE_CLOSURE_JOURNAL_POST_LOCK_REVERSE_REOPEN_ROLLBACK_OK';
