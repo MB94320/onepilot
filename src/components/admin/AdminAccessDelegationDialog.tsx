@@ -13,7 +13,7 @@ import {delegatedStaffingRelativePath} from "@/lib/business/navigation";
 import {thirdPartyConsultationHref,thirdPartyDelegationObject} from "@/lib/business/thirdPartyConsultation";
 import {isProjectObjectScope,projectObjectConsultationHref,projectObjectDelegationId} from "@/lib/projects/projectObjectConsultation";
 import {
- adminAccessDelegationRule,adminBusinessObjectDelegationOffers,adminDelegationObjectId,adminDelegationExpiry,adminManagerTeamValidation,adminTenantDelegationOffers,adminProjectDelegationOffers,canReactivateDelegation,canShortenDelegation,isShorterDelegationExpiry,isAdminBusinessObjectDelegationOption,isAdminBusinessObjectDelegationScope,isAdminTenantDelegationOption,isAdminTenantDelegationScope,isAdminProjectDelegationOption,isAdminProjectDelegationScope,isAdminPublishedOrderDelegationOption,FINANCE_OVERVIEW_DELEGATION_SCOPE,MANAGER_TEAM_VALIDATION_SCOPE,PILOTAGE_ACCESS_SHARING_SCOPE,PUBLISHED_ORDER_DELEGATION_SCOPE,publishedOrderDelegationObject,sameDelegationOption,validAdminAccessDelegationPayload,
+ adminAccessDelegationRule,adminBusinessObjectDelegationOffers,adminDelegationObjectId,adminDelegationExpiry,adminManagerTeamValidation,adminTenantDelegationOffers,adminProjectDelegationOffers,canReactivateDelegation,canShortenDelegation,isShorterDelegationExpiry,isAdminBusinessObjectDelegationOption,isAdminBusinessObjectDelegationScope,isAdminTenantDelegationOption,isAdminTenantDelegationScope,isAdminProjectDelegationOption,isAdminProjectDelegationScope,isAdminPublishedOrderDelegationOption,FINANCE_EXPENSES_DELEGATION_SCOPE,FINANCE_OVERVIEW_DELEGATION_SCOPE,MANAGER_TEAM_VALIDATION_SCOPE,PILOTAGE_ACCESS_SHARING_SCOPE,PUBLISHED_ORDER_DELEGATION_SCOPE,publishedOrderDelegationObject,sameDelegationOption,validAdminAccessDelegationPayload,
  type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminAccessDelegationRule,type AdminProjectDelegationOffer,
 } from "@/lib/admin/adminAccessDelegation";
 
@@ -36,6 +36,7 @@ const fr={
  governanceApprove:"Valider les comptes rendus du projet. Le droit de lecture du bénéficiaire et sa session renforcée restent requis.",
  absenceScope:"Impact des absences du projet",absenceRead:"Signal collectif publié pour ce projet, avec lecture Projet et session renforcée.",
  staffingScope:"Staffing du projet",staffingRead:"Lecture de la charge et du besoin non couvert du projet. Lecture Projet et session renforcée requises.",staffingLink:"Lien Staffing du bénéficiaire",
+ financeExpensesScope:"Notes de frais",financeExpensesScopeLimit:"Brouillon du bénéficiaire uniquement. La validation et les justificatifs suivent leur circuit dédié.",
  financeOverviewScope:"Vue financière",financeOverviewRead:"Lecture de la Vue financière dans le périmètre de projets autorisé au bénéficiaire.",
  pilotageScope:"Accès et partage",pilotageRead:"Lecture des seules règles du bénéficiaire dans cette organisation.",checkingPilotage:"Vérification du périmètre et de l’échéance…",
  pilotageUnavailable:"Impossible de vérifier l’offre pour ce compte.",pilotageDenied:"Cette consultation ne peut pas être attribuée à ce compte.",
@@ -77,6 +78,7 @@ const en:typeof fr={
  governanceApprove:"Validate the project records. The recipient still needs project read access and a verified MFA session.",
  absenceScope:"Project absence impact",absenceRead:"View the published collective signal for this project. Requires project read access and a verified MFA session.",
  staffingScope:"Project staffing",staffingRead:"View project workload and unfilled demand. Requires project read access and a verified MFA session.",staffingLink:"Recipient staffing link",
+ financeExpensesScope:"Expenses",financeExpensesScopeLimit:"Only the personal draft. Approval and receipts use their dedicated workflow.",
  financeOverviewScope:"Financial overview",financeOverviewRead:"Read the financial overview for the recipient’s authorized projects.",
  pilotageScope:"Access and sharing",pilotageRead:"Read only this recipient’s rules within this organization.",checkingPilotage:"Checking scope and expiry…",
  pilotageUnavailable:"The offer for this account could not be verified.",pilotageDenied:"This read-only access cannot be granted to this account.",
@@ -259,7 +261,8 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
    :Boolean(selectedRule&&(!changingExpiry||validExpiry)));
  const date=(value:string)=>formatP6DateTime(value,{locale,timeZone:"UTC"});
  const scopeTitle=(scope:string)=>({
-  [PILOTAGE_ACCESS_SHARING_SCOPE]:copy.pilotageScope,[FINANCE_OVERVIEW_DELEGATION_SCOPE]:copy.financeOverviewScope,"projects.planning":copy.planning,"projects.governance":copy.governance,
+  [PILOTAGE_ACCESS_SHARING_SCOPE]:copy.pilotageScope,[FINANCE_OVERVIEW_DELEGATION_SCOPE]:copy.financeOverviewScope,
+  [FINANCE_EXPENSES_DELEGATION_SCOPE]:copy.financeExpensesScope,"projects.planning":copy.planning,"projects.governance":copy.governance,
   "resources.staffing":copy.staffingScope,"resources.absences":copy.absenceScope,[PUBLISHED_ORDER_DELEGATION_SCOPE]:copy.orderScope,
   client:copy.clientScope,supplier:copy.supplierScope,portfolio:copy.portfolioScope,lot:copy.lotScope,document:copy.documentScope,project:copy.project,
  } as Record<string,string>)[scope]??scope;
@@ -348,7 +351,8 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
      {selected.permission_key==="APPROVE"?copy.governanceApprove:copy.governanceWrite}
     </p>}
     {selected?.scope_key==="project"&&selected.permission_key==="APPROVE"&&<p className="text-xs sm:col-span-2">{copy.projectApproval}</p>}
-    {tenantScope?<p className="text-xs sm:col-span-2">{tenantScope===FINANCE_OVERVIEW_DELEGATION_SCOPE?copy.financeOverviewRead:copy.pilotageRead}</p>:objectScope?<label className="grid gap-1 text-sm sm:col-span-2">
+    {tenantScope?<p className="text-xs sm:col-span-2">{tenantScope===FINANCE_EXPENSES_DELEGATION_SCOPE?copy.financeExpensesScopeLimit:
+      tenantScope===FINANCE_OVERVIEW_DELEGATION_SCOPE?copy.financeOverviewRead:copy.pilotageRead}</p>:objectScope?<label className="grid gap-1 text-sm sm:col-span-2">
      {publishedOrder?copy.orderField:projectObject?copy.projectObjectField:documentObject?(billingReview?copy.billingReviewField:copy.documentField):copy.partyField}<input className={goldenInputClassName} value={objectInput} disabled={saving} onChange={event=>setObjectInput(event.target.value)}/>
      <span className="text-xs">{publishedOrder?copy.orderRead:projectObject?copy.projectObjectRead:documentObject?(billingReview?copy.billingReviewRead:copy.documentRead):copy.partyRead}</span>
     </label>:<label className="grid gap-1 text-sm sm:col-span-2">{copy.project}

@@ -10,10 +10,11 @@ export type AdminProjectDelegationOffer = AdminAccessDelegationOption & {max_end
 export type AdminProjectDelegationScope = "project" | "projects.planning" | "projects.governance" | "resources.staffing" | "resources.absences";
 export const PILOTAGE_ACCESS_SHARING_SCOPE = "pilotage.access_sharing";
 export const FINANCE_OVERVIEW_DELEGATION_SCOPE = "finance.overview";
+export const FINANCE_EXPENSES_DELEGATION_SCOPE = "finance.expenses";
 export const MANAGER_TEAM_VALIDATION_SCOPE = "team";
-export type AdminTenantDelegationScope = typeof PILOTAGE_ACCESS_SHARING_SCOPE | typeof FINANCE_OVERVIEW_DELEGATION_SCOPE;
+export type AdminTenantDelegationScope = typeof PILOTAGE_ACCESS_SHARING_SCOPE | typeof FINANCE_OVERVIEW_DELEGATION_SCOPE | typeof FINANCE_EXPENSES_DELEGATION_SCOPE;
 export function isAdminTenantDelegationScope(value:unknown):value is AdminTenantDelegationScope{
- return value===PILOTAGE_ACCESS_SHARING_SCOPE||value===FINANCE_OVERVIEW_DELEGATION_SCOPE;
+ return value===PILOTAGE_ACCESS_SHARING_SCOPE||value===FINANCE_OVERVIEW_DELEGATION_SCOPE||value===FINANCE_EXPENSES_DELEGATION_SCOPE;
 }
 export const PUBLISHED_ORDER_DELEGATION_SCOPE = "contract";
 export type AdminBusinessObjectDelegationScope = "contract" | "client" | "supplier" | "document" | ProjectObjectScope;
@@ -74,7 +75,9 @@ export function isAdminFinanceOverviewDelegationOption(value:AdminAccessDelegati
  return value.module_key==="finance"&&value.permission_key==="READ"&&value.scope_key===FINANCE_OVERVIEW_DELEGATION_SCOPE;
 }
 export function isAdminTenantDelegationOption(value:AdminAccessDelegationOption){
- return isAdminPilotageDelegationOption(value)||isAdminFinanceOverviewDelegationOption(value);
+ return isAdminPilotageDelegationOption(value)||isAdminFinanceOverviewDelegationOption(value)||
+  value.module_key==="finance"&&value.scope_key===FINANCE_EXPENSES_DELEGATION_SCOPE&&
+  (value.permission_key==="READ"||value.permission_key==="WRITE");
 }
 export function isAdminPublishedOrderDelegationOption(value:AdminAccessDelegationOption){
  return value.module_key==="commerce"&&value.permission_key==="READ"&&value.scope_key===PUBLISHED_ORDER_DELEGATION_SCOPE;

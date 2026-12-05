@@ -453,3 +453,22 @@ test("the server rechecks the dated DAF offer using the exact tenant before savi
   assert.equal(denied.calls.length,expectedReads);
  }
 });
+
+test("expense grants require separate timed READ and WRITE offers for the exact tenant",async()=>{
+ const read={module_key:"finance",permission_key:"READ",scope_key:"finance.expenses"};
+ const write={...read,permission_key:"WRITE"};
+ const offer={organization_id:tenant,user_id:user,scope_key:read.scope_key,scope_id:tenant,checked_at:start,
+  options:[{...read,max_ends_at:end},{...write,max_ends_at:end}]};
+ const payload={...write,scope_id:tenant,starts_at:null,ends_at:end};
+ const saved={...record,...write,scope_id:tenant};
+ assert.deepEqual(contract.adminTenantDelegationOffers(offer,tenant,user,"finance.expenses"),offer.options);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([read,write],"external"),[]);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([read,write],"finance_director"),[]);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...payload,ends_at:null}),false);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...payload,permission_key:"APPROVE"}),false);
+ const eligible=fixture({offers:offer,rpc:saved,read:{...saved,effect:"allow"}});
+ assert.deepEqual(await port.manageAdminAccess(eligible.db,"create_access_delegation",tenant,user,reason,payload,[write]),{receipt:saved});
+ const readOnly=fixture({offers:{...offer,options:[offer.options[0]]}});
+ assert.deepEqual(await port.manageAdminAccess(readOnly.db,"create_access_delegation",tenant,user,reason,payload,[write]),{error:"ROLE_DENIED"});
+ assert.equal(readOnly.calls.length,1);
+});
