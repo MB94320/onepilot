@@ -178,17 +178,8 @@ try {
     $anchor='\ir admin-access-delegation-tenant-submodule-rollback.sql'
     if(!$source.Contains($anchor)){throw 'Missing the live-equivalent tenant submodule rollback anchor'}
     [IO.File]::WriteAllText($path,$source.Replace($anchor,('\ir admin-access-delegation-project-staffing.test.pg.sql'+[char]10+$anchor)),$utf)
-    $repo=[IO.Path]::GetFullPath((Join-Path $root '../../..'))
-    $body=[IO.File]::ReadAllText((Join-Path $repo 'supabase/migrations/20261129173708_p6one_demo_founder_module_reads.sql')).Replace("`r`n","`n")
-    $source=[IO.File]::ReadAllText((Join-Path $repo 'supabase/migrations/20261129135641_p6one_project_capacity_inputs.sql')).Replace("`r`n","`n")
-    $capacity=[regex]::Match($body,'(?s)CREATE OR REPLACE FUNCTION p6one_project_capacity_private\.staffing_capacity\(.*?\$function\$;')
-    $wrapper=[regex]::Match($source,'(?s)CREATE FUNCTION public\.p6one_project_staffing_capacity\(.*?\$fn\$;')
-    if(!$capacity.Success -or !$wrapper.Success){throw 'Missing active capacity definitions'}
     $file='project-staffing-capacity-before.fixture.sql'
-    [IO.File]::WriteAllText((Join-Path $stage $file),($capacity.Value+[char]10+$wrapper.Value+[char]10+
-      'GRANT USAGE ON SCHEMA p6one_project_capacity_private TO authenticated;'+[char]10+
-      'REVOKE ALL ON FUNCTION p6one_project_capacity_private.staffing_capacity(uuid,uuid,date,date),public.p6one_project_staffing_capacity(uuid,uuid,date,date) FROM PUBLIC;'+[char]10+
-      'GRANT EXECUTE ON FUNCTION p6one_project_capacity_private.staffing_capacity(uuid,uuid,date,date),public.p6one_project_staffing_capacity(uuid,uuid,date,date) TO authenticated;'),$utf)
+    Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
     $sqlFiles+=$file
   }
   if($ExactAuthority){
@@ -407,11 +398,6 @@ SET fixture.session = '30000000-0000-4000-8000-000000000057';
       ('\ir admin-licence-custom-offers.test.pg.sql' + [char]10 + $companyAnchor)),$utf)
   }
   if($LicenceFeatureBundle){
-    $lot=[IO.File]::ReadAllText((Join-Path $root 'P6ONE_V18_LOT5_SUBSCRIPTION_CANDIDATE.sql')).Replace("`r`n","`n")
-    $guards=[regex]::Matches($lot,'(?s)CREATE FUNCTION (?:p6one_commercial\.feature_authorized|public\.p6_feature_authorized)\(.*?\$\$;')
-    if($guards.Count -ne 2){throw 'Missing reviewed commercial capability guards'}
-    [IO.File]::WriteAllText((Join-Path $stage 'quality-commercial-feature-guard.fixture.sql'),
-      (($guards.Value -join "`n") + "`n" + 'ALTER FUNCTION public.p6_feature_authorized(uuid,text,text) SECURITY DEFINER;'),$utf)
     $offerFixture=Join-Path $stage 'admin-licence-custom-offers.test.pg.sql'
     $offerSql=[IO.File]::ReadAllText($offerFixture)
     $offerAnchor='\ir admin-licence-custom-offers-rollback.sql'

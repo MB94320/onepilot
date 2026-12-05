@@ -10,6 +10,9 @@ on:
       - 'docs/p6one-v18/candidates/admin-project-role*.sql'
       - 'docs/p6one-v18/candidates/admin-additional-project-role*.sql'
       - 'docs/p6one-v18/candidates/admin-licence-*.sql'
+      - 'docs/p6one-v18/candidates/admin-platform-company-support-provenance.sql'
+      - 'docs/p6one-v18/candidates/project-staffing-capacity-before.fixture.sql'
+      - 'docs/p6one-v18/candidates/quality-commercial-feature-guard.fixture.sql'
 
 permissions:
   contents: read
