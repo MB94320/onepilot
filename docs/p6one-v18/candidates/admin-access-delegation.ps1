@@ -150,7 +150,7 @@ try {
       'admin-access-delegation-project-governance.test.pg.sql','project-governance-people-scope.sql')
   }
   foreach($file in $sqlFiles){
-    if($file -in @('project-wbs-before-delete.fixture.sql','quality-commercial-feature-guard.fixture.sql')){continue}
+    if($file -in @('project-wbs-before-delete.fixture.sql')){continue}
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
   }
   if($TenantSubmodule){
