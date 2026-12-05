@@ -26,6 +26,17 @@ INSERT INTO public.canonical_audit_events(organization_id,actor_user_id,action_k
   '{"permissions":["READ","WRITE"]}'::jsonb,
   CASE WHEN scope_id=:'forged_project' THEN created_at-interval '1 second' ELSE created_at END
  FROM grant_created WHERE scope_id<>:'unaudited_project';
+-- The early project-object fixture does not yet include this DEMO predicate.
+CREATE OR REPLACE FUNCTION public.is_organization_member(target_organization_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+ SET row_security TO 'off'
+AS $function$
+  SELECT target_organization_id IS NOT NULL
+    AND public.current_organization_role(target_organization_id) IS NOT NULL
+$function$;
 -- Same predicates as the finance-period SELECT policy in DEMO, on isolated synthetic rows.
 CREATE TABLE public.fixture_daf_finance(id integer,organization_id uuid,project_id uuid,archived_at timestamptz);
 ALTER TABLE public.fixture_daf_finance ENABLE ROW LEVEL SECURITY;
