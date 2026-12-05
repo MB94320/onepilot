@@ -407,3 +407,16 @@ test("one timed Absences consultation cannot grant Staffing, RH parent or extern
  assert.deepEqual(contract.adminProjectDelegationOffers({...offer,options:[{...absence,max_ends_at:end}]},tenant,user,project,"resources.absences"),[{...absence,max_ends_at:end}]);
  assert.equal(contract.adminProjectDelegationOffers({...offer,options:[{...absence,max_ends_at:null}]},tenant,user,project,"resources.absences"),null);
 });
+
+test("the GED audience offer binds a timed EXPORT to a single internal actor and version",()=>{
+ const option={module_key:"documents",permission_key:"EXPORT",scope_key:"document"};
+ const offer={organization_id:tenant,user_id:user,scope_key:"document",scope_id:project,checked_at:start,
+  options:[{...option,max_ends_at:end}]};
+ assert.deepEqual(contract.adminBusinessObjectDelegationOffers(offer,tenant,user,project,"document"),offer.options);
+ assert.equal(contract.adminBusinessObjectDelegationOffers(offer,tenant,other,project,"document"),null);
+ assert.equal(contract.adminBusinessObjectDelegationOffers({...offer,scope_id:other},tenant,user,project,"document"),null);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([option],"external"),[]);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...option,scope_id:project,ends_at:end}),true);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...option,scope_id:project,ends_at:null}),false);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...option,scope_id:project,permission_key:"WRITE",ends_at:end}),false);
+});

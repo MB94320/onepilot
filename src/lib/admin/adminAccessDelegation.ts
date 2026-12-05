@@ -10,9 +10,9 @@ export type AdminProjectDelegationOffer = AdminAccessDelegationOption & {max_end
 export type AdminProjectDelegationScope = "project" | "projects.planning" | "projects.governance" | "resources.staffing" | "resources.absences";
 export const PILOTAGE_ACCESS_SHARING_SCOPE = "pilotage.access_sharing";
 export const PUBLISHED_ORDER_DELEGATION_SCOPE = "contract";
-export type AdminBusinessObjectDelegationScope = "contract" | "client" | "supplier" | ProjectObjectScope;
+export type AdminBusinessObjectDelegationScope = "contract" | "client" | "supplier" | "document" | ProjectObjectScope;
 export function isAdminBusinessObjectDelegationScope(value:unknown):value is AdminBusinessObjectDelegationScope {
- return value===PUBLISHED_ORDER_DELEGATION_SCOPE||value==="client"||value==="supplier"||isProjectObjectScope(value);
+ return value===PUBLISHED_ORDER_DELEGATION_SCOPE||value==="client"||value==="supplier"||value==="document"||isProjectObjectScope(value);
 }
 export type AdminAccessDelegationRule = AdminAccessDelegationOption & {
  id:string; organization_id:string; user_id:string; scope_id:string;
@@ -69,13 +69,15 @@ export function isAdminPublishedOrderDelegationOption(value:AdminAccessDelegatio
 }
 
 export function isAdminBusinessObjectDelegationOption(value:AdminAccessDelegationOption){
+ if(value.scope_key==="document")return value.module_key==="documents"&&value.permission_key==="EXPORT";
  return value.permission_key==="READ"&&isAdminBusinessObjectDelegationScope(value.scope_key)
   &&value.module_key===(isProjectObjectScope(value.scope_key)?"projects":"commerce");
 }
 export function adminDelegationOptionsForRecipient(
  options:readonly AdminAccessDelegationOption[],role:string,
 ):readonly AdminAccessDelegationOption[] {
- if(role==="external")return options.filter(option=>isAdminPilotageDelegationOption(option)||isAdminBusinessObjectDelegationOption(option)||
+ if(role==="external")return options.filter(option=>isAdminPilotageDelegationOption(option)||
+   (option.scope_key!=="document"&&isAdminBusinessObjectDelegationOption(option))||
    ((option.scope_key==="projects.planning"||option.scope_key==="resources.staffing")&&isAdminProjectDelegationOption(option)));
  return ["manager","member","user"].includes(role)?options:[];
 }
