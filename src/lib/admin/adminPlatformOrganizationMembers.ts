@@ -50,9 +50,11 @@ export function platformOrganizationMembersPage(value:unknown,organization:strin
   const ends=member?.ends_at;
   if(!user||(exactMember&&user!==exactMember)||(previous!==null&&user<=previous)||typeof role!=="string"||!/^[a-z][a-z0-9_]{0,62}$/.test(role)||!state||
      (ends!==null&&(typeof ends!=="string"||!Number.isFinite(Date.parse(ends)))))return null;
+  const projectedLifecycle=invitationClaimRecord(member?.lifecycle);
+  const revision=member?.lifecycle_revision??(projectedLifecycle?.role===role?projectedLifecycle.revision:null);
   members.push({user_id:user,role,state,ends_at:ends,
-   ...((state==="active"||state==="suspended")&&isLifecycleRole(role)&&isLifecycleRevision(member?.lifecycle_revision)
-    ?{lifecycle:{role,revision:member.lifecycle_revision}}:{}),
+   ...((state==="active"||state==="suspended")&&isLifecycleRole(role)&&isLifecycleRevision(revision)
+    ?{lifecycle:{role,revision}}:{}),
    ...(member?.can_manage_administrator===true&&state==="active"&&(role==="member"||role==="admin")?{can_manage_administrator:true as const}:{})});
   previous=user;
  }

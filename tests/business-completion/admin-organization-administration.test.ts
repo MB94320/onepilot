@@ -361,3 +361,15 @@ test("an ambiguous administrator update blocks repeat writes until the exact mem
  const exact=projection.platformOrganizationMembersPath(organization,{after:null,member:other});
  assert.deepEqual(reads,[projection.platformOrganizationMembersPath(organization,{after:null,member:null}),exact,exact]);
 });
+
+test("the administrative member lookup preserves the lifecycle revision through API and browser validation",async()=>{
+ const member={user_id:other,role:"member",state:"active",ends_at:null,lifecycle_revision:"a".repeat(32)};
+ const fixture=mount({rpcResult:{data:{organization_id:organization,members:[member],next_after:null}}});
+ const response=await fixture.read(`organization=${organization}&view=members&member=${other}`);
+ assert.equal(response.status,200);
+ const reply=await response.json();
+ assert.deepEqual(platformOrganizationMembersPage(reply,organization,null,other)?.members[0]?.lifecycle,
+  {role:"member",revision:member.lifecycle_revision});
+ reply.members[0].lifecycle.role="user";
+ assert.equal(platformOrganizationMembersPage(reply,organization,null,other)?.members[0]?.lifecycle,undefined);
+});
