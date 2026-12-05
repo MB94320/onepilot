@@ -111,8 +111,25 @@ $reporting_policy$;
 RESET ROLE;
 
 -- Compose the actual governed policy migration, with its explicit local target.
+ALTER ROLE service_role BYPASSRLS;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon,authenticated,service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon,authenticated,service_role;
 SELECT set_config('p6one.rh_apply_target',current_database(),false);
 \ir ../../supabase/migrations/20261029192008_p6one_resources_hr_shared_money_configuration.sql
+\ir ../../docs/p6one-v18/candidates/finance-money-configuration-privileges.sql
+DO $money_acl$
+BEGIN
+ IF has_function_privilege('anon','public.p6_money_reporting_context(uuid,text,text,uuid,date)','EXECUTE')
+  OR has_function_privilege('service_role','public.p6_money_reporting_context(uuid,text,text,uuid,date)','EXECUTE')
+  OR has_function_privilege('service_role','public.p6_money_configuration_command(uuid,uuid,text,text,integer,jsonb,uuid,text)','EXECUTE')
+  OR has_table_privilege('service_role','public.p6_money_configuration_versions','SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+  OR has_table_privilege('authenticated','public.p6_money_configuration_versions','INSERT,UPDATE,DELETE,TRUNCATE')
+  OR NOT has_table_privilege('authenticated','public.p6_money_configuration_versions','SELECT')
+  OR NOT has_function_privilege('authenticated','public.p6_money_reporting_context(uuid,text,text,uuid,date)','EXECUTE')
+  OR (SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid='public.p6_money_configuration_versions'::regclass) IS NOT TRUE
+ THEN RAISE EXCEPTION 'BFR_MONEY_CONFIGURATION_ACL_DRIFT'; END IF;
+END
+$money_acl$;
 SET ROLE authenticated;
 DO $reporting_policy$
 DECLARE state jsonb:=public.p6one_finance_bfr_statement('00000000-0000-0000-0000-000000000001','2026-03-31','EUR','get');
@@ -284,3 +301,18 @@ BEGIN
  RAISE NOTICE 'PASS rollback preserves both BFR revisions and disables RPC';
 END
 $rollback$;
+
+\ir ../../docs/p6one-v18/candidates/finance-money-configuration-rollback.sql
+DO $money_rollback$
+BEGIN
+ IF (SELECT count(*) FROM public.p6_money_configuration_versions)<>2
+  OR (SELECT count(*) FROM public.p6_money_configuration_versions WHERE state='APPROVED' AND document->>'reporting_currency'='EUR')<>1
+  OR NOT EXISTS(SELECT FROM pg_trigger WHERE tgrelid='public.p6_money_configuration_versions'::regclass
+    AND tgname='p6_money_configuration_immutable' AND tgenabled='O')
+  OR has_table_privilege('authenticated','public.p6_money_configuration_versions','SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+  OR has_function_privilege('authenticated','public.p6_money_configuration_command(uuid,uuid,text,text,integer,jsonb,uuid,text)','EXECUTE')
+  OR has_function_privilege('authenticated','public.p6_money_reporting_context(uuid,text,text,uuid,date)','EXECUTE')
+ THEN RAISE EXCEPTION 'BFR_MONEY_CONFIGURATION_ROLLBACK_INCOMPLETE'; END IF;
+ RAISE NOTICE 'PASS dated currency retains both governed revisions and disables history and RPCs on rollback';
+END
+$money_rollback$;
