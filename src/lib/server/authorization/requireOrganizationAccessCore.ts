@@ -331,15 +331,18 @@ export function createOrganizationAccessGuard(port: AuthorizationPort) {
       // Executive membership must be active in the canonical AAL2 context
       // before a legacy submodule grant can be considered.
       const executive = isExecutiveOrganizationRole(role);
+      const dafOverview = role === "finance_director" && request.module === "finance" && submodule === "finance.overview"
+        && request.action === "view" && !request.resource;
       if (executive) {
-        const canonical = await port.getCanonicalTenantDecision?.(organizationId, {...request, submodule});
+        // The exact DAF grant is checked below with the tenant UUID as its
+        // scope ID. Here the canonical decision checks the base module.
+        const canonical = await port.getCanonicalTenantDecision?.(organizationId, {...request, submodule: dafOverview ? null : submodule});
         if (canonical !== true) return deny("GRANT_DENIED", 403);
       }
       const scoped = (await port.getGrants(organizationId, userId)).filter((grant) => grantMatchesScope(grant, request, submodule));
       const active = scoped.filter((grant) => isActiveRecord(grant, now));
       if (active.some((grant) => normalize(grant.effect || "allow") === "deny")) return deny("EXPLICIT_DENY", 403);
-      if (role === "finance_director" && request.module === "finance" && submodule === "finance.overview"
-        && request.action === "view" && !request.resource && port.getFinanceOverviewDelegation) {
+      if (dafOverview && port.getFinanceOverviewDelegation) {
         const delegated = await port.getFinanceOverviewDelegation(organizationId);
         if (delegated === "deny") return deny("EXPLICIT_DENY", 403);
         if (delegated === "allow") {

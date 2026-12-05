@@ -516,7 +516,7 @@ test("the DAF delegation authorizes only Vue financière READ while preserving i
   const request = {orgId:"tenant-a", module:"finance", submodule:"finance.overview", action:"view", authorizeMembershipRoles:false} as const;
   const {port} = makePort({
     getMembership:async tenant => tenant==="org-a" ? {role:"finance_director",status:"active"} : null,
-    getCanonicalTenantDecision:async tenant => tenant==="org-a",
+    getCanonicalTenantDecision:async (tenant, scope) => tenant==="org-a" && scope.submodule===null,
     getGrants:async () => [],
     getFinanceOverviewDelegation:async tenant => tenant==="org-a" ? "allow" : "none",
   });
