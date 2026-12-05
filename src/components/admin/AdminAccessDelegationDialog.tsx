@@ -34,6 +34,7 @@ const fr={
  projectApproval:"Approbations prévues par les workflows sur ce projet. Le droit de lecture du bénéficiaire et sa session renforcée restent requis.",
  governance:"Comptes rendus du projet",governanceWrite:"Créer, modifier et réviser les comptes rendus du projet.",
  governanceApprove:"Valider les comptes rendus du projet. Le droit de lecture du bénéficiaire et sa session renforcée restent requis.",
+ absenceScope:"Impact des absences du projet",absenceRead:"Signal collectif publié pour ce projet, avec lecture Projet et session renforcée.",
  staffingScope:"Staffing du projet",staffingRead:"Lecture de la charge et du besoin non couvert du projet. Lecture Projet et session renforcée requises.",staffingLink:"Lien Staffing du bénéficiaire",
  pilotageScope:"Accès et partage",pilotageRead:"Lecture des seules règles du bénéficiaire dans cette organisation.",checkingPilotage:"Vérification du périmètre et de l’échéance…",
  pilotageUnavailable:"Impossible de vérifier l’offre pour ce compte.",pilotageDenied:"Cette consultation ne peut pas être attribuée à ce compte.",
@@ -67,6 +68,7 @@ const en:typeof fr={
  projectApproval:"Approvals supported by this project's workflows. The recipient still needs read access and a verified MFA session.",
  governance:"Project records",governanceWrite:"Create, edit and revise reports for this project.",
  governanceApprove:"Validate the project records. The recipient still needs project read access and a verified MFA session.",
+ absenceScope:"Project absence impact",absenceRead:"View the published collective signal for this project. Requires project read access and a verified MFA session.",
  staffingScope:"Project staffing",staffingRead:"View project workload and unfilled demand. Requires project read access and a verified MFA session.",staffingLink:"Recipient staffing link",
  pilotageScope:"Access and sharing",pilotageRead:"Read only this recipient’s rules within this organization.",checkingPilotage:"Checking scope and expiry…",
  pilotageUnavailable:"The offer for this account could not be verified.",pilotageDenied:"This read-only access cannot be granted to this account.",
@@ -218,7 +220,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  const date=(value:string)=>formatP6DateTime(value,{locale,timeZone:"UTC"});
  const scopeTitle=(scope:string)=>({
   [PILOTAGE_ACCESS_SHARING_SCOPE]:copy.pilotageScope,"projects.planning":copy.planning,"projects.governance":copy.governance,
-  "resources.staffing":copy.staffingScope,[PUBLISHED_ORDER_DELEGATION_SCOPE]:copy.orderScope,
+  "resources.staffing":copy.staffingScope,"resources.absences":copy.absenceScope,[PUBLISHED_ORDER_DELEGATION_SCOPE]:copy.orderScope,
   client:copy.clientScope,supplier:copy.supplierScope,portfolio:copy.portfolioScope,lot:copy.lotScope,project:copy.project,
  } as Record<string,string>)[scope]??scope;
  const ruleTitle=(rule:AdminAccessDelegationRule)=>[
@@ -293,6 +295,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
     </label>
     {selected?.scope_key==="projects.planning"&&<p className="text-xs sm:col-span-2">{copy.planningRead}</p>}
     {selected?.scope_key==="resources.staffing"&&<p className="text-xs sm:col-span-2">{copy.staffingRead}</p>}
+    {selected?.scope_key==="resources.absences"&&<p className="text-xs sm:col-span-2">{copy.absenceRead}</p>}
     {selected?.scope_key==="projects.governance"&&<p className="text-xs sm:col-span-2">
      {selected.permission_key==="APPROVE"?copy.governanceApprove:copy.governanceWrite}
     </p>}

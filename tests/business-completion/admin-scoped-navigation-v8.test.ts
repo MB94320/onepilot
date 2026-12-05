@@ -137,3 +137,20 @@ test("Home loads the parent business model only for whole-module access",()=>{
  assert.match(home,/scopedBusinessDestinations\(tenant\.canAccessPilotageRegistry,null,\s+\{canRead:tenant\.canReadDelegatedAdminAudit/);
  assert.match(topbar,/scopedBusinessDestinations\(false,scoped,\{\s+canRead:!props\.inRoleSimulation&&tenantContext\.canReadDelegatedAdminAudit/);
 });
+
+test("Absences navigation inherits the exact published project scope only",()=>{
+ const path="/projects/staffing/"+project;
+ const query=new URLSearchParams({view:"absence-impact",q:"ignore"});
+ const item={...candidate.destinations[0],scope:"resources.absences"};
+ const scoped=readScopedProjectNavigation({...candidate,destinations:[],absence_destinations:[item],absence_complete:true},tenant);
+ assert.ok(scoped);
+ assert.deepEqual(scopedBusinessDestinations(false,scoped).map(link=>link.href),[path+"?view=absence-impact"]);
+ assert.equal(recentBusinessRoute(path,query,[],false,scoped)?.href,path+"?view=absence-impact");
+ assert.equal(recentBusinessRoute(path,new URLSearchParams(),["projects","resources"],false,scoped),null);
+ assert.equal(recentBusinessRoute(path,query,["projects","resources"],false,null),null);
+ assert.equal(recentBusinessRoute(path,query,["projects","resources"],false,{...scoped,absence_destinations:[]}),null);
+ assert.equal(recentBusinessRoute(path,new URLSearchParams("view=table&view=absence-impact"),[],false,scoped),null);
+ assert.equal(readScopedProjectNavigation({...candidate,absence_destinations:[{...item,scope:"resources.staffing"}],absence_complete:true},tenant),null);
+ assert.equal(readScopedProjectNavigation({...candidate,absence_destinations:[item,item],absence_complete:true},tenant),null);
+ assert.equal(visibleBusinessNavigation([],false,scoped).some(entry=>entry.key==="resources"),false);
+});

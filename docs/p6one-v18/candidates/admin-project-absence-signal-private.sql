@@ -181,8 +181,8 @@ BEGIN
  EXECUTE replace(v_definition,v_before,v_after);
 END $patch$;
 
--- Private observation only. Requires the independently reviewed exact delegation.
-CREATE FUNCTION p6one_project_capacity_private.project_absence_signal(p_tenant uuid,p_project uuid,p_month date)
+-- The private observation is used by the privileged publication batch.
+CREATE FUNCTION p6one_project_capacity_private.project_absence_observation(p_tenant uuid,p_project uuid,p_month date)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $signal$
 DECLARE
  v_current_month date:=date_trunc('month',statement_timestamp() AT TIME ZONE 'UTC')::date;
@@ -192,9 +192,6 @@ BEGIN
  IF p_month IS NULL OR NOT isfinite(p_month) OR extract(day FROM p_month)<>1
     OR p_month>=v_current_month OR p_month<(v_current_month-interval '12 months')::date
  THEN RAISE EXCEPTION 'RESOURCE_HORIZON_UNAVAILABLE' USING ERRCODE='22023'; END IF;
- IF auth.uid() IS NULL OR auth.jwt()->>'aal' IS DISTINCT FROM 'aal2'
-    OR p6one_admin_access_delegation.project_submodule_read(p_tenant,p_project,'resources.absences') IS NOT TRUE
- THEN RAISE EXCEPTION 'RESOURCE_READ_DENIED' USING ERRCODE='42501'; END IF;
  v_end:=(p_month+interval '1 month'-interval '1 day')::date;
  WITH bookings AS MATERIALIZED (
   SELECT b.employee_id,b.start_date,b.end_date,b.planned_hours
@@ -213,7 +210,8 @@ BEGIN
   FROM p6one_project_capacity_private.project_capacity_days(
     p_tenant,ARRAY(SELECT s.employee_id FROM staff s),p_month,v_end
   ) d
-  WHERE EXISTS (SELECT FROM bookings b WHERE b.employee_id=d.employee_id AND d.day BETWEEN b.start_date AND b.end_date)
+  WHERE EXISTS (SELECT FROM bookings b WHERE b.employee_id=d.employee_id AND b.planned_hours>0
+    AND d.day BETWEEN b.start_date AND b.end_date)
   GROUP BY d.employee_id
  )
  SELECT count(c.employee_id)=count(*) AND bool_and(c.complete)
@@ -222,6 +220,17 @@ BEGIN
  INTO v_observed FROM staff s LEFT JOIN capacity c USING(employee_id);
  RETURN jsonb_build_object('projectId',p_project,'periodMonth',p_month,
     'status',CASE WHEN v_observed IS TRUE THEN 'observed' ELSE 'unavailable' END);
+END $signal$;
+REVOKE ALL ON FUNCTION p6one_project_capacity_private.project_absence_observation(uuid,uuid,date)
+ FROM PUBLIC,anon,authenticated,service_role;
+-- Preserve the exact delegated check on the internal diagnostic entry point.
+CREATE FUNCTION p6one_project_capacity_private.project_absence_signal(p_tenant uuid,p_project uuid,p_month date)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $signal$
+BEGIN
+ IF auth.uid() IS NULL OR auth.jwt()->>'aal' IS DISTINCT FROM 'aal2'
+    OR p6one_admin_access_delegation.project_submodule_read(p_tenant,p_project,'resources.absences') IS NOT TRUE
+ THEN RAISE EXCEPTION 'RESOURCE_READ_DENIED' USING ERRCODE='42501'; END IF;
+ RETURN p6one_project_capacity_private.project_absence_observation(p_tenant,p_project,p_month);
 END $signal$;
 REVOKE ALL ON FUNCTION p6one_project_capacity_private.project_absence_signal(uuid,uuid,date)
  FROM PUBLIC,anon,authenticated,service_role;

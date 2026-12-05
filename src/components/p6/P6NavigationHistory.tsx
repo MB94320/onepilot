@@ -55,7 +55,7 @@ export function useP6RecentVisits() {
     if(!route)return [];
     const {entry,scoped}=route;
     const moduleLabel = getShellModuleLabel(copy, entry.module, entry.label);
-    let label=getShellRecentRouteLabel(copy,path,moduleLabel);
+    let label=scoped?.label??getShellRecentRouteLabel(copy,path,moduleLabel);
     if(scoped&&"view" in scoped)label=`${planningViewLabels[scoped.view]} · ${scoped.label}`;
     if(scoped&&"staffingView" in scoped){
       const representation=scoped.staffingView==="table"?(language==="EN"?"Table":"Tableau"):(language==="EN"?"Cards":"Cartes");

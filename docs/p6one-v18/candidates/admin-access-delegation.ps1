@@ -1,4 +1,4 @@
-param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService,[switch]$ProjectResponsibilityProfiles,[switch]$NarrowerWindow,[switch]$LicencePermanentOffer,[switch]$ProjectGovernanceDelegation,[switch]$TenantSubmodule,[switch]$ProjectStaffingSubmodule,[switch]$ExactAuthority,[switch]$PublishedOrderDelegation,[switch]$DelegationPause,[switch]$ProjectRoleGovernanceAuthority,[switch]$ProjectRoleLinkedGovernanceExtension,[switch]$ProjectDirectorGovernance,[switch]$ProjectBusinessObjects,[switch]$LicenceCompanyProvenance)
+param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningObjectOffers,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$LicenceCustomOffers,[switch]$PlatformAuditCoverage,[switch]$InvitationPartialBoundary,[switch]$LicenceFeatureBundle,[switch]$PilotageSelfService,[switch]$ProjectResponsibilityProfiles,[switch]$NarrowerWindow,[switch]$LicencePermanentOffer,[switch]$ProjectGovernanceDelegation,[switch]$TenantSubmodule,[switch]$ProjectStaffingSubmodule,[switch]$ExactAuthority,[switch]$PublishedOrderDelegation,[switch]$DelegationPause,[switch]$ProjectRoleGovernanceAuthority,[switch]$ProjectRoleLinkedGovernanceExtension,[switch]$ProjectDirectorGovernance,[switch]$ProjectBusinessObjects,[switch]$LicenceCompanyProvenance,[switch]$ProjectAbsences)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -8,6 +8,7 @@ $utf=[System.Text.UTF8Encoding]::new($false)
 $started=$false
 $ProjectRoleLinkedGovernanceExtension=$ProjectRoleLinkedGovernanceExtension -or $ProjectDirectorGovernance
 $ProjectRoleGovernanceAuthority=$ProjectRoleGovernanceAuthority -or $ProjectRoleLinkedGovernanceExtension
+$ProjectBusinessObjects=$ProjectBusinessObjects -or $ProjectAbsences
 $PublishedOrderDelegation=$PublishedOrderDelegation -or $DelegationPause -or $ProjectRoleGovernanceAuthority -or $ProjectBusinessObjects
 $ExactAuthority=$ExactAuthority -or $PublishedOrderDelegation
 $ProjectStaffingSubmodule=$ProjectStaffingSubmodule -or $ExactAuthority
@@ -474,6 +475,21 @@ SET fixture.session = '30000000-0000-4000-8000-000000000057';
         ForEach-Object {'\ir '+$_}
       [IO.File]::WriteAllText($path,$source.Replace($anchor,($replacement -join [char]10)),$utf)
     }
+  }
+  if($ProjectAbsences){
+    $files=@('admin-project-absence-scope.sql','admin-project-absence-scope-rollback.sql','admin-project-absence-scope.test.pg.sql',
+      'admin-project-absence-signal-publication.sql','admin-project-absence-signal-publication-rollback.sql',
+      'admin-project-absence-signal-consumer.sql','admin-project-absence-signal-consumer-rollback.sql')
+    foreach($file in $files){
+      Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
+      $sqlFiles+=$file
+    }
+    $fixture=Join-Path $stage 'admin-access-delegation-project-objects.test.pg.sql'
+    $scopeSql=[IO.File]::ReadAllText($fixture)
+    $scopeAnchor='\ir admin-access-delegation-project-objects-rollback.sql'
+    if(!$scopeSql.Contains($scopeAnchor)){throw 'Missing project object baseline for Absences'}
+    [IO.File]::WriteAllText($fixture,$scopeSql.Replace($scopeAnchor,
+      ('\ir admin-project-absence-scope.test.pg.sql' + [char]10 + $scopeAnchor)),$utf)
   }
   $password=[guid]::NewGuid().ToString('N')
   $dockerArgs=@('run','--detach','--network','none','--name',$container,'--label','p6one.fixture=admin-access-delegation',

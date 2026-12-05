@@ -2,6 +2,7 @@ BEGIN;
 SET LOCAL search_path=pg_catalog;
 SET LOCAL lock_timeout='3s';
 DROP FUNCTION p6one_project_capacity_private.project_absence_signal(uuid,uuid,date);
+DROP FUNCTION p6one_project_capacity_private.project_absence_observation(uuid,uuid,date);
 DO $patch$
 DECLARE v_definition text:=pg_get_functiondef('p6one_project_capacity_private.staffing_capacity(uuid,uuid,date,date)'::regprocedure);
  v_before text:=$before$ ), net_days AS (

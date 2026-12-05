@@ -394,3 +394,16 @@ test("external recipient receives only the explicitly returned WBS read option",
  assert.deepEqual(contract.adminDelegationOptionsForRecipient(options,"member"),options);
  assert.deepEqual(contract.adminDelegationOptionsForRecipient(options,"owner"),[]);
 });
+
+test("one timed Absences consultation cannot grant Staffing, RH parent or external access",()=>{
+ const absence={module_key:"resources",permission_key:"READ",scope_key:"resources.absences"};
+ assert.equal(contract.isAdminProjectDelegationOption(absence),true);
+ assert.equal(contract.isAdminProjectDelegationOption({...absence,permission_key:"WRITE"}),false);
+ assert.equal(contract.isAdminProjectDelegationOption({...absence,module_key:"projects"}),false);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([absence],"external"),[]);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...absence,scope_id:project,ends_at:null}),false);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...absence,scope_id:project,ends_at:end}),true);
+ const offer={organization_id:tenant,user_id:user,scope_key:absence.scope_key,scope_id:project,checked_at:start};
+ assert.deepEqual(contract.adminProjectDelegationOffers({...offer,options:[{...absence,max_ends_at:end}]},tenant,user,project,"resources.absences"),[{...absence,max_ends_at:end}]);
+ assert.equal(contract.adminProjectDelegationOffers({...offer,options:[{...absence,max_ends_at:null}]},tenant,user,project,"resources.absences"),null);
+});
