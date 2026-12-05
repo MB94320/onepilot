@@ -5,6 +5,7 @@ import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import {P6Button, P6CoverageNotice} from "@/components/p6/P6Primitives";
 import {P6ReasonField} from "@/components/p6/P6ReasonField";
+import {moneyCurrencyCodes} from "@/lib/business/money";
 import {formatP6Date} from "@/lib/p6-ui/formatters";
 import {validAuditReason} from "@/lib/p6-ui/reason";
 import {createClient} from "@/lib/supabase/client";
@@ -15,7 +16,7 @@ import {
 import type {WorkingCapitalScope} from "@/lib/finance/workingCapitalSnapshot";
 
 const copy = {
-  FR: {title: "Devise de reporting", from: "Début de validité", to: "Fin de validité (facultative)", decimals: "Décimales",
+  FR: {title: "Devise de reporting", currencyCode: "Code de devise ISO", from: "Début de validité", to: "Fin de validité (facultative)", decimals: "Décimales",
     rounding: "Arrondi", choose: "Sélectionner", halfUp: "Au demi supérieur", halfEven: "Au pair le plus proche",
     negative: "Autoriser les montants négatifs", yes: "Oui", no: "Non", propose: "Proposer la règle", approve: "Approuver la révision", reject: "Rejeter la révision",
     pending: "Proposition à approuver par un second acteur habilité.", approved: "Règle approuvée.",
@@ -24,7 +25,7 @@ const copy = {
     conflict: "La règle a changé. Rechargez avant de poursuivre.",
     saved: "Proposition enregistrée.", confirmed: "Révision approuvée.", reload: "Recharger",
     wrongScope: "Sélectionnez la devise et un arrêté couvert par cette proposition pour l’approuver."},
-  EN: {title: "Reporting currency", from: "Effective from", to: "Effective until (optional)", decimals: "Decimal places",
+  EN: {title: "Reporting currency", currencyCode: "ISO currency code", from: "Effective from", to: "Effective until (optional)", decimals: "Decimal places",
     rounding: "Rounding", choose: "Select", halfUp: "Half up", halfEven: "Half to even",
     negative: "Allow negative amounts", yes: "Yes", no: "No", propose: "Propose policy", approve: "Approve revision", reject: "Reject revision",
     pending: "An authorised second actor must approve this proposal.", approved: "Policy approved.",
@@ -61,6 +62,7 @@ export function FinanceWorkingCapitalCurrency({language, actorId, scope, onChang
   const labels = copy[language];
   const locale = language === "FR" ? "fr" : "en";
   const [opened, setOpened] = useState(false);
+  const [currencyCode, setCurrencyCode] = useState("");
   const [from, setFrom] = useState(scope.asOf);
   const [to, setTo] = useState("");
   const [decimalPlaces, setDecimalPlaces] = useState("");
@@ -74,13 +76,14 @@ export function FinanceWorkingCapitalCurrency({language, actorId, scope, onChang
   const state = lookup.data;
   const policy = state?.policy ?? null;
   const allowNegative = negativeOverride ?? policy?.document.allow_negative ?? false;
-  const matchingScope = policy?.document.reporting_currency === scope.currency && policy.document.effective_from <= scope.asOf
-    && (!policy.document.effective_to || policy.document.effective_to >= scope.asOf);
-  const proposal = workingCapitalPolicyDocument(scope.currency, {from, to, decimalPlaces, rounding, allowNegative}, policy);
+  const matchingScope = !scope.currency || (policy?.document.reporting_currency === scope.currency && policy.document.effective_from <= scope.asOf
+    && (!policy.document.effective_to || policy.document.effective_to >= scope.asOf));
+  const effectiveCurrency = scope.currency || currencyCode;
+  const proposal = workingCapitalPolicyDocument(effectiveCurrency, {from, to, decimalPlaces, rounding, allowNegative}, policy);
   const pending = policy?.state === "DRAFT";
   const mayPropose = state?.canWrite === true && !pending;
   const mayReview = matchingScope && canApproveWorkingCapitalPolicy(policy, actorId, state?.canApprove === true);
-  const coversDate = proposal && proposal.effective_from <= scope.asOf && (!proposal.effective_to || proposal.effective_to >= scope.asOf);
+  const coversDate = proposal && (!scope.currency || (proposal.effective_from <= scope.asOf && (!proposal.effective_to || proposal.effective_to >= scope.asOf)));
   const mutation = useMutation({
     mutationFn: async ({operation, requested, current}: {operation: WorkingCapitalPolicyOperation; requested: PolicyDocument | null; current: Policy}) => {
       const allowed = operation === "DRAFT" ? mayPropose && requested && coversDate : mayReview;
@@ -122,9 +125,15 @@ export function FinanceWorkingCapitalCurrency({language, actorId, scope, onChang
       </dl>}
       {pending && !matchingScope && <p>{labels.wrongScope}</p>}
       {mayPropose && !lookup.isError && <fieldset disabled={busy} className="grid gap-2 sm:grid-cols-2">
-        <legend className="font-medium">{labels.propose} · {scope.currency}</legend>
-        <label>{labels.from}<input className={goldenInputClassName} type="date" value={from} max={scope.asOf} onChange={event => setFrom(event.target.value)} /></label>
-        <label>{labels.to}<input className={goldenInputClassName} type="date" value={to} min={scope.asOf} onChange={event => setTo(event.target.value)} /></label>
+        <legend className="font-medium">{labels.propose}{scope.currency ? ` · ${scope.currency}` : ""}</legend>
+        {!scope.currency && <label>{labels.currencyCode}
+          <select className={goldenInputClassName} value={currencyCode} onChange={event => setCurrencyCode(event.target.value)}>
+            <option value="">{labels.choose}</option>
+            {moneyCurrencyCodes.map(code => <option key={code} value={code}>{code}</option>)}
+          </select>
+        </label>}
+        <label>{labels.from}<input className={goldenInputClassName} type="date" value={from} max={scope.currency ? scope.asOf : undefined} onChange={event => setFrom(event.target.value)} /></label>
+        <label>{labels.to}<input className={goldenInputClassName} type="date" value={to} min={scope.currency ? scope.asOf : from} onChange={event => setTo(event.target.value)} /></label>
         <label>{labels.decimals}<select className={goldenInputClassName} value={decimalPlaces} onChange={event => setDecimalPlaces(event.target.value)}>
           <option value="">{labels.choose}</option>{[0,1,2,3,4,5,6].map(value => <option key={value} value={value}>{value}</option>)}
         </select></label>

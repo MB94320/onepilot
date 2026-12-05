@@ -10,7 +10,8 @@ export type MoneySource=MoneyAmount&{closed_snapshot?:Readonly<ClosedMoneySnapsh
 export type MoneyStatus='CONVERTED'|'SAME_CURRENCY'|'REPORTING_NOT_CONFIGURED'|'POLICY_MISSING'|'SOURCE_AMOUNT_MISSING'|'SOURCE_CURRENCY_UNKNOWN'|'INVALID_DATE'|'NEGATIVE_NOT_ALLOWED'|'RATE_MISSING'|'RATE_AMBIGUOUS'|'POLICY_NOT_APPLICABLE'|'HISTORIC_CONVERSION_REQUIRED';
 export type ConvertedMoney=MoneySource&{target_amount:string|null;target_currency:string|null;rate_used:string|null;rate_date:string|null;rate_source:string|null;rate_reference:string|null;rate_version:number|null;policy_reference:string|null;policy_version:number|null;conversion_status:MoneyStatus;coverage:number};
 export type MoneyValuationContext={organization_id:string;reporting_currency:string|null;policy:ConversionPolicy|null;rates:readonly ExchangeRate[];configuration_status:'CONFIGURED'|'NOT_CONFIGURED'|'UNAVAILABLE'};
-const currencyCodes=new Set(Intl.supportedValuesOf('currency'));
+export const moneyCurrencyCodes=Object.freeze(Intl.supportedValuesOf('currency'));
+const currencyCodes=new Set(moneyCurrencyCodes);
 export function moneyCurrency(value:unknown){return typeof value==='string'&&currencyCodes.has(value)?value:null;}
 const validDate=(date:string)=>/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date;
 export function convertMoney(source:MoneySource,context:MoneyValuationContext):ConvertedMoney{

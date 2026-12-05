@@ -31,10 +31,13 @@ test("the pending panel binds the policy to the tenant and a distinct authorised
 test("the currency proposal enforces a valid dated policy and preserves approved rate conventions", () => {
   const current = readWorkingCapitalReportingPolicy({...row, state: "APPROVED"}, tenant);
   const form = {from: "2026-04-01", to: "2026-04-30", decimalPlaces: "2", rounding: "HALF_EVEN", allowNegative: false};
+  assert.equal(workingCapitalPolicyDocument("", form, current), null);
+  assert.equal(workingCapitalPolicyDocument("ZZZ", form, current), null);
   assert.equal(workingCapitalPolicyDocument("EUR", {...form, to: "2026-04-31"}, current), null);
   assert.equal(workingCapitalPolicyDocument("EUR", {...form, decimalPlaces: "7"}, current), null);
   assert.deepEqual(workingCapitalPolicyDocument("EUR", form, current),
     {...document, effective_from: "2026-04-01", effective_to: "2026-04-30"});
+  assert.equal(workingCapitalPolicyDocument("EUR", {...form, to: form.from}, current)?.effective_to, form.from);
 });
 
 test("the panel refreshes only on a matching persisted revision receipt", () => {

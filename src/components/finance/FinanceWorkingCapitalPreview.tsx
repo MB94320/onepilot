@@ -302,7 +302,7 @@ export function FinanceWorkingCapitalPreview({language, scope}: {language: "FR" 
         </details>
         <P6Button onClick={clear}>{labels.clear}</P6Button>
       </section>}
-      {canPreview && rawUser?.id && <FinanceWorkingCapitalCurrency key={JSON.stringify([rawUser.id, scope.organizationId, date, currency])}
+      {(canPreview || scope.currencies.length === 0) && rawUser?.id && <FinanceWorkingCapitalCurrency key={JSON.stringify([rawUser.id, scope.organizationId, date, currency])}
         language={language} actorId={rawUser.id} scope={selection}
         onChanged={() => {void queryClient.invalidateQueries({queryKey: workingCapitalHistoryQueryKey(rawUser.id, selection), exact: true});}} />}
       {canPreview && rawUser?.id && <FinanceWorkingCapitalHistory key={JSON.stringify([rawUser.id, scope.organizationId, date, currency])}
