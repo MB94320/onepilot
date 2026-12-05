@@ -111,8 +111,8 @@ export function FinanceBillingBlEvidenceIntake({organizationId, reference, userI
 
 type BillingBlEvidenceReview = ReturnType<typeof readBillingBlEvidenceReviews>[number];
 
-export function FinanceBillingBlEvidenceReview({organizationId, reference, userId, language}: {
-  organizationId: string; reference: string; userId: string; language: 'FR' | 'EN';
+export function FinanceBillingBlEvidenceReview({organizationId, reference, userId, language, showEmpty = false}: {
+  organizationId: string; reference: string; userId: string; language: 'FR' | 'EN'; showEmpty?: boolean;
 }) {
   const english = language === 'EN';
   const client = useQueryClient();
@@ -156,11 +156,15 @@ export function FinanceBillingBlEvidenceReview({organizationId, reference, userI
       client.invalidateQueries({queryKey: ['finance-bl-evidence-diagnostic', userId, organizationId, reference], exact: true}),
     ]);
   }});
-  if (!reviews.data?.length && !reviews.isError && !approve.isSuccess) return null;
+  if (!showEmpty && !reviews.data?.length && !reviews.isError && !approve.isSuccess) return null;
   const title = english ? 'Review receipt evidence' : 'Examiner la preuve de réception';
   return <section aria-label={title} className="space-y-2 text-sm">
     <p className="font-semibold">{title}</p>
     {reviews.isError && <p role="status">{english ? 'Evidence review is unavailable.' : 'La revue de la preuve est indisponible.'}</p>}
+    {showEmpty && reviews.isPending && <p role="status">{english ? 'Checking review access…' : 'Vérification de l’accès à la revue…'}</p>}
+    {showEmpty && reviews.data?.length === 0 && !approve.isSuccess && <p role="status">
+      {english ? 'No pending evidence is available for this reference.' : 'Aucune preuve en attente accessible pour cette référence.'}
+    </p>}
     {!!reviews.data?.length && <ul className="space-y-1">
       {reviews.data.map(review => <li key={review.objectId} className="flex flex-wrap items-center gap-2">
         <time dateTime={review.uploadedAt}>{formatP6DateTime(review.uploadedAt, {locale: english ? 'en' : 'fr'})}</time>

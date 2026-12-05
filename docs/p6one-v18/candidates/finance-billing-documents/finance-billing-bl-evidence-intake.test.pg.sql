@@ -48,6 +48,15 @@ SET LOCAL p6one.test_document_read='yes';
 SET LOCAL p6one.test_document_write='yes';
 SET LOCAL p6one.test_finance_read='yes';
 SET LOCAL p6one.test_exact_scope='yes';
+\if :{?billing_bl_evidence_linked_fixture}
+SET LOCAL p6one.test_linked_evidence='yes';
+INSERT INTO public.commercial_documents VALUES ('10000000-0000-0000-0000-000000000031','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000021','order','ORDER-A','ACTIVE');
+INSERT INTO p6one_delivery.costing_versions VALUES ('10000000-0000-0000-0000-000000000041','10000000-0000-0000-0000-000000000001','EUR');
+INSERT INTO p6one_delivery.order_versions VALUES ('10000000-0000-0000-0000-000000000051','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000031','10000000-0000-0000-0000-000000000041','[{"id":"10000000-0000-0000-0000-000000000061","lot":"A"}]','PUBLISHED',1);
+INSERT INTO public.project_projects (id,organization_id,currency,source_snapshot,code)
+ VALUES ('10000000-0000-0000-0000-000000000071','10000000-0000-0000-0000-000000000001','EUR',
+ '{"third_party_id":"10000000-0000-0000-0000-000000000021","order_version_id":"10000000-0000-0000-0000-000000000051"}','PRJ-2026-001');
+\endif
 CREATE TEMP TABLE fixture_proof_operation (data jsonb);
 GRANT ALL ON fixture_proof_operation TO authenticated;
 SET LOCAL ROLE authenticated;
@@ -63,7 +72,11 @@ DECLARE
  v_request uuid:=gen_random_uuid();
 BEGIN
  v_draft:=(public.p6one_billing_document_draft_save(v_tenant,NULL,NULL,
- '{"kind":"bl","clientId":"10000000-0000-0000-0000-000000000021","currency":"EUR","lineProjectsVersion":1,"lines":[{"description":"Une journée","quantity":"1","unit":"day","unitPriceExcludingTax":"100"}]}')->>'id')::uuid;
+ CASE WHEN current_setting('p6one.test_linked_evidence',true)='yes' THEN
+   '{"kind":"bl","clientId":"10000000-0000-0000-0000-000000000021","currency":"EUR","lineProjectsVersion":1,"lines":[{"description":"Une journée","quantity":"1","unit":"day","unitPriceExcludingTax":"100","projectId":"10000000-0000-0000-0000-000000000071","orderId":"10000000-0000-0000-0000-000000000031","orderLineId":"10000000-0000-0000-0000-000000000061"}]}'::jsonb
+ ELSE
+   '{"kind":"bl","clientId":"10000000-0000-0000-0000-000000000021","currency":"EUR","lineProjectsVersion":1,"lines":[{"description":"Une journée","quantity":"1","unit":"day","unitPriceExcludingTax":"100"}]}'::jsonb
+ END)->>'id')::uuid;
  v_ref:=public.p6one_billing_document_issue_bl(v_tenant,v_draft,1)->>'reference';
  -- Uploaders need Finance READ and GED WRITE. Approval remains a distinct action.
  PERFORM set_config('p6one.test_approval','no',true);

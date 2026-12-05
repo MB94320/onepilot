@@ -1,5 +1,5 @@
-param([switch]$AcceptanceOnly, [switch]$ReferenceWidth, [switch]$TenantMode, [switch]$EvidenceReview)
-if (@($AcceptanceOnly,$ReferenceWidth,$TenantMode,$EvidenceReview).Where({$_}).Count -gt 1) {
+param([switch]$AcceptanceOnly, [switch]$ReferenceWidth, [switch]$TenantMode, [switch]$EvidenceReview, [switch]$EvidenceObjectReview)
+if (@($AcceptanceOnly,$ReferenceWidth,$TenantMode,$EvidenceReview,$EvidenceObjectReview).Where({$_}).Count -gt 1) {
   throw 'Select exactly one specialty on the full BL/BdF chain'
 }
 
@@ -59,7 +59,7 @@ try {
       'docs/p6one-v18/candidates/founder-v51-canonical-authority-rollback.sql'
     )
   }
-  if ($EvidenceReview) {
+  if ($EvidenceReview -or $EvidenceObjectReview) {
     $paths += @(
       "$candidates/finance-billing-bl-evidence-intake.test.pg.sql",
       "$candidates/finance-billing-bl-evidence-intake.sql",
@@ -69,6 +69,13 @@ try {
       "$candidates/finance-billing-bl-evidence-review.sql",
       "$candidates/finance-billing-bl-evidence-review-rollback.sql",
       "$candidates/finance-billing-bl-evidence-review.test.pg.sql"
+    )
+  }
+  if ($EvidenceObjectReview) {
+    $paths += @(
+      "$candidates/finance-billing-bl-evidence-object-review.sql",
+      "$candidates/finance-billing-bl-evidence-object-review-rollback.sql",
+      "$candidates/finance-billing-bl-evidence-object-review.test.pg.sql"
     )
   }
   foreach ($path in $paths) {
@@ -104,7 +111,8 @@ try {
     if (!$LASTEXITCODE) { break }
     Start-Sleep -Seconds 1
   }
-  $suite = if ($EvidenceReview) { "$candidates/finance-billing-bl-evidence-review.test.pg.sql" }
+  $suite = if ($EvidenceObjectReview) { "$candidates/finance-billing-bl-evidence-object-review.test.pg.sql" }
+    elseif ($EvidenceReview) { "$candidates/finance-billing-bl-evidence-review.test.pg.sql" }
     elseif ($AcceptanceOnly) { "$tests/billing-bl-acceptance.pg.sql" } else { "$tests/billing-bdf-issue.pg.sql" }
   $mode = if ($ReferenceWidth) { @('-v','billing_reference_width=on') }
     elseif ($TenantMode) { @('-v','billing_tenant_mode=on') } else { @() }

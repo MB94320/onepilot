@@ -127,6 +127,10 @@ function BlAvailability({organizationId, language, reference, canRecord = false,
   if (query.isPending) return <p role="status" className="text-sm">{labels.loading}</p>;
   if (query.isError) {
     const code = errorCode(query.error);
+    if (canRecord && code === '42501') {
+      return <FinanceBillingBlEvidenceReview key={JSON.stringify([organizationId,userId,reference])} organizationId={organizationId}
+        reference={reference} language={language} userId={userId} showEmpty/>;
+    }
     return <p role="status" className="text-sm">{code === '42501' ? labels.denied : code === 'P0002' ? labels.oldReference : labels.unavailable}
       {code !== '42501' && code !== 'P0002' && <P6Button type="button" onClick={() => void query.refetch()}>{labels.retry}</P6Button>}
     </p>;
