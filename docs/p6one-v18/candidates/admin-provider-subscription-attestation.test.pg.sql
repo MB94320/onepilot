@@ -1,8 +1,15 @@
 -- Run after the existing manual protection proof with the same provider fixture.
 RESET ROLE;
-BEGIN;
-\ir admin-provider-subscription-attestation.fixture.sql
+\ir admin-provider-subscription-attested-change.sql
 
+SELECT public.assert_case(
+ NOT has_function_privilege('authenticated','p6one_commercial.apply_verified_subscription_change(uuid,uuid,text,text,timestamptz,uuid,text,uuid,text)','EXECUTE')
+ AND NOT has_function_privilege('anon','p6one_commercial.apply_verified_subscription_change(uuid,uuid,text,text,timestamptz,uuid,text,uuid,text)','EXECUTE')
+ AND NOT has_function_privilege('service_role','p6one_commercial.apply_verified_subscription_change(uuid,uuid,text,text,timestamptz,uuid,text,uuid,text)','EXECUTE'),
+ 'verified provider command remains private from all Data API roles');
+
+BEGIN;
+SET LOCAL TimeZone='UTC';
 DO $test$
 DECLARE
  v_company constant uuid:='d3600000-0000-4000-8010-000000000008';
@@ -13,6 +20,9 @@ DECLARE
  v_session constant uuid:='30000000-0000-4000-8000-000000000001';
  v_event constant text:='evt_p6one_fixture_change';
  v_contract_key constant text:='sub_p6one_fixture_constellation';
+ v_occurred_at constant timestamptz:=statement_timestamp()-interval '2 minutes';
+ v_contract_fingerprint constant text:=encode(sha256(convert_to('stripe:'||v_contract_key,'UTF8')),'hex');
+ v_event_fingerprint constant text:=encode(sha256(convert_to('stripe:'||v_event,'UTF8')),'hex');
  v_contract uuid;
  v_plan_previous uuid;
  v_before jsonb;
@@ -23,16 +33,23 @@ DECLARE
 BEGIN
  UPDATE public.platform_subscriptions s SET source='stripe_future',renews_at=statement_timestamp()+interval '30 days'
  WHERE s.organization_id=v_company AND s.is_current AND s.source='stripe'
- RETURNING s.id,s.plan_version_id,to_jsonb(s) INTO STRICT v_contract,v_plan_previous,v_before;
+ RETURNING s.id,s.plan_version_id INTO STRICT v_contract,v_plan_previous;
+
+ BEGIN
+  PERFORM p6one_commercial.apply_verified_subscription_change(
+   v_company,v_contract,v_contract_key,v_event,v_occurred_at,v_plan_previous,'monthly',v_plan_next,'annual');
+  RAISE EXCEPTION 'A provider source label alone created a trusted provider link';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM<>'PROVIDER_CONTRACT_NOT_LINKED' THEN RAISE; END IF;
+ END;
+
+ -- The simulated provider setup creates the trusted link outside the callable command.
+ UPDATE public.platform_subscriptions s SET provider_contract_fingerprint=v_contract_fingerprint
+ WHERE s.id=v_contract RETURNING to_jsonb(s) INTO STRICT v_before;
  SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id) INTO v_foreign_before
  FROM public.platform_subscriptions s WHERE s.organization_id=v_foreign;
  INSERT INTO public.admin_user_invitations
  VALUES(v_company,'provider-fixture-reserved@example.invalid','pending',NULL,statement_timestamp()+interval '1 day',NULL);
-
- INSERT INTO pg_temp.provider_subscription_fixture_events VALUES
- (v_event,v_contract_key,v_company,v_contract,v_plan_previous,v_plan_next,'monthly','annual'),
- ('evt_p6one_fixture_stale',v_contract_key,v_company,v_contract,v_plan_previous,v_plan_next,'monthly','annual'),
- ('evt_p6one_fixture_capacity',v_contract_key,v_company,v_contract,v_plan_next,v_plan_below_capacity,'annual','monthly');
 
  PERFORM set_config('fixture.uid',v_founder::text,true),set_config('fixture.session',v_session::text,true),
   set_config('fixture.iss','https://rstazhtzkfftspusooqc.supabase.co/auth/v1',true),set_config('fixture.aal','aal2',true);
@@ -51,14 +68,9 @@ BEGIN
   IF SQLERRM<>'PROVIDER_SUBSCRIPTION_PROTECTED' THEN RAISE; END IF;
  END;
  BEGIN
-  INSERT INTO pg_temp.provider_subscription_fixture_events VALUES
-  ('evt_p6one_fixture_forged',v_contract_key,v_company,v_contract,v_plan_previous,v_plan_next,'monthly','annual');
-  RAISE EXCEPTION 'Authenticated caller minted a provider attestation';
- EXCEPTION WHEN insufficient_privilege THEN NULL;
- END;
- BEGIN
-  PERFORM pg_temp.apply_provider_subscription_fixture(v_company,v_contract,v_event);
-  RAISE EXCEPTION 'Authenticated caller invoked the private fixture';
+  PERFORM p6one_commercial.apply_verified_subscription_change(
+   v_company,v_contract,v_contract_key,v_event,v_occurred_at,v_plan_previous,'monthly',v_plan_next,'annual');
+  RAISE EXCEPTION 'Authenticated caller invoked the private command';
  EXCEPTION WHEN insufficient_privilege THEN NULL;
  END;
  UPDATE public.platform_subscriptions SET plan_version_id=v_plan_next WHERE id=v_contract;
@@ -67,40 +79,58 @@ BEGIN
  RESET ROLE;
 
  BEGIN
-  PERFORM pg_temp.apply_provider_subscription_fixture(v_company,v_contract,'evt_p6one_fixture_forged');
-  RAISE EXCEPTION 'Unknown attestation accepted';
+  PERFORM p6one_commercial.apply_verified_subscription_change(
+   v_company,v_contract,'sub_p6one_fixture_other',v_event,v_occurred_at,v_plan_previous,'monthly',v_plan_next,'annual');
+  RAISE EXCEPTION 'Unknown provider identity accepted';
  EXCEPTION WHEN insufficient_privilege THEN
-  IF SQLERRM<>'PROVIDER_FIXTURE_ATTESTATION_REQUIRED' THEN RAISE; END IF;
+  IF SQLERRM<>'PROVIDER_CONTRACT_NOT_LINKED' THEN RAISE; END IF;
  END;
  BEGIN
-  PERFORM pg_temp.apply_provider_subscription_fixture(v_foreign,v_contract,v_event);
-  RAISE EXCEPTION 'Foreign attestation accepted';
+  PERFORM p6one_commercial.apply_verified_subscription_change(
+   v_foreign,v_contract,v_contract_key,v_event,v_occurred_at,v_plan_previous,'monthly',v_plan_next,'annual');
+  RAISE EXCEPTION 'Foreign provider event accepted';
  EXCEPTION WHEN insufficient_privilege THEN
-  IF SQLERRM<>'PROVIDER_FIXTURE_ATTESTATION_REQUIRED' THEN RAISE; END IF;
+  IF SQLERRM<>'PROVIDER_CONTRACT_NOT_LINKED' THEN RAISE; END IF;
  END;
  IF (SELECT to_jsonb(s) FROM public.platform_subscriptions s WHERE id=v_contract) IS DISTINCT FROM v_before
   OR EXISTS(SELECT FROM public.authorization_audit_logs l WHERE l.resource_id=v_contract)
  THEN RAISE EXCEPTION 'Rejected requests changed the contract or wrote a success audit'; END IF;
 
- v_result:=pg_temp.apply_provider_subscription_fixture(v_company,v_contract,v_event);
- IF v_result IS DISTINCT FROM jsonb_build_object('applied',true,'subscription_id',v_contract)
+ v_result:=p6one_commercial.apply_verified_subscription_change(
+  v_company,v_contract,v_contract_key,v_event,v_occurred_at,v_plan_previous,'monthly',v_plan_next,'annual');
+ IF v_result IS DISTINCT FROM jsonb_build_object('applied',true,'organization_id',v_company,'subscription_id',v_contract)
  THEN RAISE EXCEPTION 'An attested plan and cycle change did not apply'; END IF;
- IF pg_temp.apply_provider_subscription_fixture(v_company,v_contract,v_event)
-  IS DISTINCT FROM jsonb_build_object('applied',false,'subscription_id',v_contract)
+
+ SET LOCAL TimeZone='Europe/Paris';
+ IF p6one_commercial.apply_verified_subscription_change(
+  v_company,v_contract,v_contract_key,v_event,v_occurred_at,v_plan_previous,'monthly',v_plan_next,'annual')
+  IS DISTINCT FROM jsonb_build_object('applied',false,'organization_id',v_company,'subscription_id',v_contract)
  THEN RAISE EXCEPTION 'Replay changed the provider contract again'; END IF;
  BEGIN
-  PERFORM pg_temp.apply_provider_subscription_fixture(v_company,v_contract,'evt_p6one_fixture_stale');
-  RAISE EXCEPTION 'Stale provider revision accepted';
+  PERFORM p6one_commercial.apply_verified_subscription_change(
+   v_company,v_contract,v_contract_key,v_event,v_occurred_at,v_plan_previous,'monthly',v_plan_next,'monthly');
+  RAISE EXCEPTION 'Altered payload for an existing event accepted';
  EXCEPTION WHEN serialization_failure THEN
-  IF SQLERRM<>'PROVIDER_FIXTURE_CONTRACT_STALE' THEN RAISE; END IF;
+  IF SQLERRM<>'PROVIDER_EVENT_CONFLICT' THEN RAISE; END IF;
  END;
  BEGIN
-  PERFORM pg_temp.apply_provider_subscription_fixture(v_company,v_contract,'evt_p6one_fixture_capacity');
+  PERFORM p6one_commercial.apply_verified_subscription_change(
+   v_company,v_contract,v_contract_key,'evt_p6one_fixture_older',v_occurred_at-interval '1 second',
+   v_plan_next,'annual',v_plan_previous,'monthly');
+  RAISE EXCEPTION 'Stale provider revision accepted';
+ EXCEPTION WHEN serialization_failure THEN
+  IF SQLERRM<>'PROVIDER_CONTRACT_STALE' THEN RAISE; END IF;
+ END;
+ BEGIN
+  PERFORM p6one_commercial.apply_verified_subscription_change(
+   v_company,v_contract,v_contract_key,'evt_p6one_fixture_capacity',v_occurred_at+interval '1 second',
+   v_plan_next,'annual',v_plan_below_capacity,'monthly');
   RAISE EXCEPTION 'An attested but under-capacity plan was accepted';
  EXCEPTION WHEN invalid_parameter_value THEN
   IF SQLERRM<>'SEAT_LIMIT_EXCEEDED' THEN RAISE; END IF;
  END;
 
+ SET LOCAL TimeZone='UTC';
  SELECT to_jsonb(s) INTO STRICT v_after FROM public.platform_subscriptions s WHERE s.id=v_contract AND s.is_current;
  IF v_after->>'plan_version_id'<>v_plan_next::text OR v_after->>'billing_cycle'<>'annual'
   OR (v_after-ARRAY['updated_at','plan_version_id','billing_cycle'])
@@ -112,19 +142,22 @@ BEGIN
  IF (SELECT count(*) FROM public.authorization_audit_logs l WHERE l.organization_id=v_company AND l.resource_id=v_contract)<>1
   OR NOT EXISTS (
    SELECT FROM public.authorization_audit_logs l WHERE l.organization_id=v_company AND l.resource_id=v_contract
-    AND l.action_key='subscription_provider_fixture_change' AND l.decision='allow' AND l.decision_source='system'
-    AND l.metadata @> jsonb_build_object('event_key',v_event,'provider_contract_key',v_contract_key,
-      'source','stripe_future','previous_plan_version_id',v_plan_previous,'plan_version_id',v_plan_next,
+    AND l.action_key='subscription_provider_change' AND l.decision='allow' AND l.decision_source='system'
+    AND l.metadata @> jsonb_build_object('provider_event_fingerprint',v_event_fingerprint,
+      'provider_contract_fingerprint',v_contract_fingerprint,'source','stripe_future',
+      'previous_plan_version_id',v_plan_previous,'plan_version_id',v_plan_next,
       'previous_billing_cycle','monthly','billing_cycle','annual')
   )
  THEN RAISE EXCEPTION 'Missing or repeated canonical audit for the verified provider fixture'; END IF;
 END $test$;
-ROLLBACK;
+COMMIT;
 
+\ir admin-provider-subscription-attested-change-rollback.sql
 SELECT public.assert_case(
- to_regprocedure('pg_temp.apply_provider_subscription_fixture(uuid,uuid,text)') IS NULL
- AND NOT EXISTS(SELECT FROM public.authorization_audit_logs WHERE action_key='subscription_provider_fixture_change')
+ to_regprocedure('p6one_commercial.apply_verified_subscription_change(uuid,uuid,text,text,timestamptz,uuid,text,uuid,text)') IS NULL
+ AND (SELECT count(*) FROM public.authorization_audit_logs WHERE action_key='subscription_provider_change')=1
  AND EXISTS(SELECT FROM public.platform_subscriptions WHERE organization_id='d3600000-0000-4000-8010-000000000008'
-   AND is_current AND source='stripe' AND billing_cycle='monthly'),
- 'isolated rollback restores the original contract and removes its mock attestation and audit');
+   AND is_current AND source='stripe_future' AND billing_cycle='annual' AND provider_contract_fingerprint IS NOT NULL),
+ 'rollback disables the command while retaining the provider link, contract and audit');
 \echo ADM02_PROVIDER_SUBSCRIPTION_FIXTURE_PASS
+\echo ADM02_PROVIDER_SUBSCRIPTION_ATTESTED_CHANGE_PASS

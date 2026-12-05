@@ -5,8 +5,8 @@ $source=$source.Replace('$root=Split-Path -Parent $PSCommandPath','$root='''+$ro
 $fixtureAnchor='  if($LicenceCompanyProvenance){'
 $fixture=@'
   if($LicencePermanentOffer){
-    foreach($suffix in @('.fixture.sql','.test.pg.sql')){
-      $file='admin-provider-subscription-attestation'+$suffix
+    foreach($file in @('admin-provider-subscription-attested-change.sql','admin-provider-subscription-attested-change-rollback.sql',
+      'admin-provider-subscription-attestation.test.pg.sql')){
       Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
       $sqlFiles+=$file
     }
