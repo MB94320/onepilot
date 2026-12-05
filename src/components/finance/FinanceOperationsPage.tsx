@@ -729,7 +729,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const consolidatedMoney=(value:unknown)=>collectionMoney(value,consolidatedCurrency);
   const currencyCoverageLabel=currencyCoverageText(currencyCoverage);
   const expenseSummary = mode === "expenses" ? summarizeFinanceExpenses(visible.flatMap(row => row.kind === "expense" ? [{
-    month: monthKey(row.expense.expense_month), status: txt(row.expense.status),
+    month: monthKey(row.expense.expense_month), status: txt(row.expense.status), paidAt: row.expense.paid_at,
     ...financeExpenseDeclaredAmounts(row.expense.reconciliation),
   }] : [])) : null;
   const expenseReviewRows=mode==='expenses'?visible.filter(row=>row.kind==='expense'&&row.expense.reconciliation.state!=='reconciled'):[];
@@ -862,6 +862,10 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         if(financePeriodCommandOutcomeUncertain(result)){
           setPendingFinanceConfirmation({kind:'ambiguous',command});
           setSaveError(language==='EN'?'The command outcome is uncertain. Do not submit it again; re-read the register or close this draft to review it.':'Le résultat de la commande est incertain. Ne la renvoyez pas ; relisez le registre ou fermez ce brouillon pour le contrôler.');
+          return;
+        }
+        if(result.error==='FINANCE_PERIOD_CLOSURE_LOCKED'){
+          setSaveError(language==='EN'?'The period is locked by the financial close. Reopen the close before editing it.':'La période est verrouillée par la clôture. Rouvrez la clôture avant de la modifier.');
           return;
         }
         const localizedFailure=result.status===401||result.status===403?localizedRegister?collectionsCopy.errors.revoked:isValuation?valuationCopy.errors.revoked:"Vous n’avez plus le droit d’enregistrer cette période.":

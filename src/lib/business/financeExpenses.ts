@@ -1,4 +1,4 @@
-type ExpenseSummaryInput={month:string;status:string;total:unknown;reimbursable:unknown};
+type ExpenseSummaryInput={month:string;status:string;total:unknown;reimbursable:unknown;paidAt?:unknown};
 type ExpenseBucket={month:string;count:number;inReview:number;approved:number;rejected:number;total:number|null;paid:number|null};
 
 type ExpenseReconciliationReport={total_amount?:unknown;reimbursable_amount?:unknown};
@@ -73,7 +73,8 @@ export function summarizeFinanceExpenses(rows:readonly ExpenseSummaryInput[]){
   const monthly=byMonth.get(row.month)??emptyBucket(row.month);
   byMonth.set(row.month,monthly);
   const declared=amount(row.total);
-  const paid=row.status==="paid"?amount(row.reimbursable):0;
+  const hasPaymentDate=typeof row.paidAt==='string' && Number.isFinite(Date.parse(row.paidAt));
+  const paid=row.status==='paid'?(hasPaymentDate?amount(row.reimbursable):null):0;
   for(const bucket of [totals,monthly]){
    bucket.count++;
    if(row.status==="submitted"||row.status==="manager_approved")bucket.inReview++;

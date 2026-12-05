@@ -5,7 +5,7 @@ import {getFinanceExpenseCopy} from '../../src/components/finance/financeExpense
 import {confirmFinanceExpenseWrite, financeExpenseDeclaredAmounts, financeExpenseEditorTotal, financeExpenseLineValues, financeExpenseObservationMatches, financeExpenseReconciliation, summarizeFinanceExpenseReconciliations, summarizeFinanceExpenses} from '../../src/lib/business/financeExpenses.ts';
 test('les montants et volumes des frais proviennent des notes du périmètre',()=>{
  const result=summarizeFinanceExpenses([
-  {month:'2026-10',status:'paid',total:120,reimbursable:115},
+  {month:'2026-10',status:'paid',total:120,reimbursable:115,paidAt:'2026-10-25T13:00:00Z'},
   {month:'2026-10',status:'submitted',total:'30',reimbursable:30},
   {month:'2026-11',status:'finance_approved',total:45,reimbursable:45},
  ]);
@@ -17,6 +17,17 @@ test('absence de notes et montant inconnu restent distincts',()=>{
  assert.deepEqual(summarizeFinanceExpenses([]).months,[]);
  const result=summarizeFinanceExpenses([{month:'2026-10',status:'paid',total:null,reimbursable:''}]);
  assert.equal(result.total,null);assert.equal(result.paid,null);
+});
+
+test('la synthèse des remboursements exige une date attestée',()=>{
+ const report={month:'2026-10',status:'paid',total:30,reimbursable:25};
+ for(const paidAt of [null,'','non renseignée']){
+  const summary=summarizeFinanceExpenses([{...report,paidAt}]);
+  assert.equal(summary.total,30);
+  assert.equal(summary.paid,null);
+  assert.equal(summary.months[0].paid,null);
+ }
+ assert.equal(summarizeFinanceExpenses([{...report,paidAt:'2026-10-05T13:00:00Z'}]).paid,25);
 });
 
 test('l’édition d’une ligne ne remplace pas son mode de paiement historique', () => {
