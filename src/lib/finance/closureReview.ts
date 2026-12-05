@@ -128,6 +128,7 @@ export function financeExpectedReceipts(
   }
 
   const scheduled = [];
+  const dueWithoutForecast: {id: string; projectCode: string; reference: string; currency: string; amount: number; dueDate: string; expectedDate: null}[] = [];
   let unavailable = 0;
   let unscheduled = 0;
   for (const {row, reference, referenceKey} of sources) {
@@ -148,14 +149,16 @@ export function financeExpectedReceipts(
       unavailable++;
       continue;
     }
+    const receipt = {id: row.id, projectCode: row.projectCode, reference, currency, amount: outstanding};
     if (expectedDate === null) {
       unscheduled++;
+      if (dueDate) dueWithoutForecast.push({...receipt, dueDate, expectedDate});
       continue;
     }
-    scheduled.push({id: row.id, projectCode: row.projectCode, reference, currency, amount: outstanding, dueDate, expectedDate});
+    scheduled.push({...receipt, dueDate, expectedDate});
   }
   scheduled.sort((left, right) => left.expectedDate.localeCompare(right.expectedDate) || left.reference.localeCompare(right.reference));
-  return {scheduled, unavailable, unscheduled};
+  return {scheduled, unavailable, unscheduled, dueWithoutForecast};
 }
 
 /** Group only dated, reconciled forecast rows. Currency amounts never cross a

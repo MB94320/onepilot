@@ -34,6 +34,8 @@ const copy = {
     workingCapitalDescription: "Les indicateurs du cycle client sont disponibles dans leur propre périmètre.",
     customerBalance: "Créances du registre client",
     forecastTitle: "Encaissements prévus sur les créances ouvertes",
+    contractSchedule: "Échéancier des créances ouvertes", contractEmpty: "Aucune créance ouverte datée dans ce périmètre.",
+    contractDescription: "L’échéance contractuelle et la date d’encaissement prévue restent distinctes. Une créance peut figurer ici sans prévision enregistrée.",
     forecastDescription: "Chaque ligne présente un solde ouvert rapproché et une date prévisionnelle enregistrée. L’échéance contractuelle est affichée séparément.",
     forecastCoverage: (planned: number, unscheduled: number, unavailable: number) =>
       `${planned} prévision(s), ${unscheduled} créance(s) sans date prévisionnelle, ${unavailable} source(s) à vérifier.`,
@@ -67,6 +69,8 @@ const copy = {
     workingCapitalDescription: "Customer cycle indicators remain available within their own scope.",
     customerBalance: "Customer register receivables",
     forecastTitle: "Expected receipts on open invoices",
+    contractSchedule: "Open receivables schedule", contractEmpty: "No dated open receivables in this scope.",
+    contractDescription: "Contractual due dates and expected receipt dates are separate. A receivable may appear here without a recorded forecast.",
     forecastDescription: "Each row uses a reconciled open amount and a recorded expected date. The contractual due date is displayed separately.",
     forecastCoverage: (planned: number, unscheduled: number, unavailable: number) =>
       `${planned} planned receipt(s), ${unscheduled} receivable(s) without an expected date, ${unavailable} source(s) to verify.`,
@@ -92,6 +96,8 @@ type Props = {
   onOpenPeriod?: (id: string) => void;
   showCutOff?: boolean;
   showCashCoverage?: boolean;
+  cashReceiptsView?: "forecast" | "schedule";
+  cashReportingDate?: string;
   workingCapitalScope?: FinanceWorkingCapitalScope;
   receivables?: string | null;
   canCopy?: boolean;
@@ -100,14 +106,18 @@ type Props = {
 
 export function FinanceClosureReview({
   language, organizationId, rows, contextRows, onOpenPeriod, showCutOff = true, showCashCoverage = false,
-  receivables, workingCapitalScope, canCopy = false, canExport = false,
+  receivables, workingCapitalScope, cashReceiptsView, cashReportingDate, canCopy = false, canExport = false,
 }: Props) {
   const labels = copy[language];
   const [reportOpen, setReportOpen] = useState(false);
   const locale = language === "EN" ? "en" : "fr";
-  const expectedReceipts = showCashCoverage ? financeExpectedReceipts(rows, contextRows) : null;
-  const forecastDate = workingCapitalScope?.reportingDate;
+  const expectedReceipts = showCashCoverage || cashReceiptsView ? financeExpectedReceipts(rows, contextRows) : null;
+  const forecastDate = cashReportingDate ?? workingCapitalScope?.reportingDate;
   const receiptSchedule = expectedReceipts ? financeExpectedReceiptSchedule(expectedReceipts.scheduled, forecastDate) : [];
+  const detailedReceipts = cashReceiptsView === "schedule" && expectedReceipts
+    ? [...expectedReceipts.scheduled, ...expectedReceipts.dueWithoutForecast].sort((a, b) =>
+      (a.dueDate ?? a.expectedDate ?? "").localeCompare(b.dueDate ?? b.expectedDate ?? "") || a.reference.localeCompare(b.reference))
+    : expectedReceipts?.scheduled ?? [];
   const allReviewRows = showCutOff ? financeClosureReview(rows, contextRows) : [];
   const reviewRows = allReviewRows.filter(row => row.status !== "indicative");
   const coverage = showCutOff ? financeClosurePeriodCoverage(allReviewRows) : null;
@@ -119,6 +129,47 @@ export function FinanceClosureReview({
     ].join(" · ")),
     ...(row.candidates.length > 3 ? [labels.more(row.candidates.length - 3)] : []),
   ];
+
+  const receiptTables = expectedReceipts && <>
+    <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{cashReceiptsView === "schedule" ? labels.contractDescription : labels.forecastDescription}</p>
+    <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+      {labels.forecastCoverage(expectedReceipts.scheduled.length, expectedReceipts.unscheduled, expectedReceipts.unavailable)}
+    </p>
+    {cashReceiptsView === "forecast" && receiptSchedule.length === 0 && <p className="mt-2 text-sm">{labels.forecastEmpty}</p>}
+    {cashReceiptsView !== "schedule" && receiptSchedule.length > 0 && <div className="mt-3 space-y-2">
+      <p className="text-xs text-slate-600 dark:text-slate-300">{labels.forecastScheduleHelp}
+        {forecastDate && <> {labels.forecastReviewHelp(formatP6Date(forecastDate, {locale}))}</>}
+      </p>
+      {receiptSchedule.some(row => row.amount === null) && <p className="text-xs">{labels.forecastAmountsUnavailable}</p>}
+      <P6DataTable contextKey="finance-expected-receipt-schedule" label={labels.forecastSchedule}
+        rows={receiptSchedule} initialDensity="compact" canCopy={canCopy} canExport={canExport}
+        exportConfig={{fileName: "onepilot-finance-expected-receipt-schedule"}}
+        columns={[
+          {key: "month", label: labels.period, value: row => row.month,
+            displayValue: row => formatP6Month(row.month + "-01", {locale})},
+          {key: "currency", label: labels.currency, value: row => row.currency},
+          {key: "amount", label: labels.openBalance, value: row => row.amount,
+            displayValue: row => money(row.amount, row.currency)},
+          {key: "count", label: labels.forecastItemCount, value: row => row.count},
+          ...(forecastDate ? [{key: "review", label: labels.forecastReview, value: (row: typeof receiptSchedule[number]) => row.reviewCount}] : []),
+        ]} />
+    </div>}
+
+    {cashReceiptsView !== "forecast" && (detailedReceipts.length ? <div className="mt-3">
+      <P6DataTable contextKey="finance-expected-receipts" label={cashReceiptsView === "schedule" ? labels.contractSchedule : labels.forecastTitle}
+        rows={detailedReceipts} initialDensity="compact" canCopy={canCopy} canExport={canExport}
+        exportConfig={{fileName: "onepilot-finance-expected-receipts"}}
+        actions={onOpenPeriod ? row => <P6Button onClick={() => onOpenPeriod(row.id)}>{labels.open}</P6Button> : undefined}
+        columns={[
+          {key: "project", label: labels.project, value: row => row.projectCode},
+          {key: "invoice", label: labels.invoiceReference, value: row => row.reference},
+          {key: "expectedDate", label: labels.expectedDate, value: row => row.expectedDate, displayValue: row => formatP6Date(row.expectedDate, {locale, fallback: "—"})},
+          {key: "dueDate", label: labels.dueDate, value: row => row.dueDate, displayValue: row => formatP6Date(row.dueDate, {locale, fallback: "—"})},
+          {key: "currency", label: labels.currency, value: row => row.currency},
+          {key: "amount", label: labels.openBalance, value: row => row.amount, displayValue: row => money(row.amount, row.currency)},
+        ]} />
+    </div> : <p className="mt-2 text-sm">{cashReceiptsView === "schedule" ? labels.contractEmpty : labels.forecastEmpty}</p>)}
+  </>;
 
   return <div className="space-y-4">
     {showCutOff && <P6SectionCard icon={ClipboardCheck} title={labels.review} description={labels.scope}>
@@ -205,48 +256,16 @@ export function FinanceClosureReview({
       <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">{labels.missingBalances}</p>
       {workingCapitalScope && <FinanceWorkingCapitalPreview key={[workingCapitalScope.organizationId, workingCapitalScope.reportingDate,
         ...workingCapitalScope.currencies].join(":")} language={language} scope={workingCapitalScope} />}
-      {expectedReceipts && <details className="group mt-3 border-t border-slate-200 pt-2 dark:border-slate-700">
+      {receiptTables && <details className="group mt-3 border-t border-slate-200 pt-2 dark:border-slate-700">
         <summary className="flex cursor-pointer list-none items-center gap-2 rounded py-1 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">
           <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />{labels.forecastTitle}
         </summary>
-        <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{labels.forecastDescription}</p>
-        <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-          {labels.forecastCoverage(expectedReceipts.scheduled.length, expectedReceipts.unscheduled, expectedReceipts.unavailable)}
-        </p>
-        {receiptSchedule.length > 0 && <div className="mt-3 space-y-2">
-          <p className="text-xs text-slate-600 dark:text-slate-300">{labels.forecastScheduleHelp}
-            {forecastDate && <> {labels.forecastReviewHelp(formatP6Date(forecastDate, {locale}))}</>}
-          </p>
-          {receiptSchedule.some(row => row.amount === null) && <p className="text-xs">{labels.forecastAmountsUnavailable}</p>}
-          <P6DataTable contextKey="finance-expected-receipt-schedule" label={labels.forecastSchedule}
-            rows={receiptSchedule} initialDensity="compact" canCopy={canCopy} canExport={canExport}
-            exportConfig={{fileName: "onepilot-finance-expected-receipt-schedule"}}
-            columns={[
-              {key: "month", label: labels.period, value: row => row.month,
-                displayValue: row => formatP6Month(row.month + "-01", {locale})},
-              {key: "currency", label: labels.currency, value: row => row.currency},
-              {key: "amount", label: labels.openBalance, value: row => row.amount,
-                displayValue: row => money(row.amount, row.currency)},
-              {key: "count", label: labels.forecastItemCount, value: row => row.count},
-              ...(forecastDate ? [{key: "review", label: labels.forecastReview, value: (row: typeof receiptSchedule[number]) => row.reviewCount}] : []),
-            ]} />
-        </div>}
-
-        {expectedReceipts.scheduled.length ? <div className="mt-3">
-          <P6DataTable contextKey="finance-expected-receipts" label={labels.forecastTitle}
-            rows={expectedReceipts.scheduled} initialDensity="compact" canCopy={canCopy} canExport={canExport}
-            exportConfig={{fileName: "onepilot-finance-expected-receipts"}}
-            actions={onOpenPeriod ? row => <P6Button onClick={() => onOpenPeriod(row.id)}>{labels.open}</P6Button> : undefined}
-            columns={[
-              {key: "project", label: labels.project, value: row => row.projectCode},
-              {key: "invoice", label: labels.invoiceReference, value: row => row.reference},
-              {key: "expectedDate", label: labels.expectedDate, value: row => row.expectedDate, displayValue: row => formatP6Date(row.expectedDate, {locale})},
-              {key: "dueDate", label: labels.dueDate, value: row => row.dueDate, displayValue: row => formatP6Date(row.dueDate, {locale, fallback: "—"})},
-              {key: "currency", label: labels.currency, value: row => row.currency},
-              {key: "amount", label: labels.openBalance, value: row => row.amount, displayValue: row => money(row.amount, row.currency)},
-            ]} />
-        </div> : <p className="mt-2 text-sm">{labels.forecastEmpty}</p>}
+        {receiptTables}
       </details>}
+    </P6SectionCard>}
+    {cashReceiptsView && receiptTables && <P6SectionCard icon={Scale}
+      title={cashReceiptsView === "schedule" ? labels.contractSchedule : labels.forecastSchedule}>
+      {receiptTables}
     </P6SectionCard>}
   </div>;
 }

@@ -80,6 +80,8 @@ test("expected receipts use reconciled open amount and keep due date distinct fr
     ["FAC-01", 300, "EUR", "2026-12-10", "2026-12-15"],
   ]);
   assert.equal(projection.unscheduled, 1);
+  assert.deepEqual(projection.dueWithoutForecast.map(({reference, dueDate, expectedDate}) => [reference, dueDate, expectedDate]),
+    [["FAC-03", "2026-12-10", null]]);
   assert.equal(projection.unavailable, 0);
 });
 
@@ -93,7 +95,7 @@ test("incomplete or duplicated invoice evidence cannot establish a collection fo
     {...cashSource, id: "p6", period: {...cashSource.period, invoice_reference: "FAC-06", collection_status: "written_off",
       dispute_reason: "Written-off customer balance", forecast_collection_date: "2026-12-20"}},
   ]);
-  assert.deepEqual(projection, {scheduled: [], unavailable: 5, unscheduled: 0});
+  assert.deepEqual(projection, {scheduled: [], unavailable: 5, unscheduled: 0, dueWithoutForecast: []});
 });
 
 test("cash forecast flags a duplicate reference outside the selected period", () => {
@@ -101,7 +103,7 @@ test("cash forecast flags a duplicate reference outside the selected period", ()
     ...cashSource, id: "p0", period: {...cashSource.period, period_start: "2026-10-01", invoice_reference: " fac-01 "},
   };
   assert.deepEqual(financeExpectedReceipts([cashSource], [priorPeriod, cashSource]), {
-    scheduled: [], unavailable: 1, unscheduled: 0,
+    scheduled: [], unavailable: 1, unscheduled: 0, dueWithoutForecast: [],
   });
 });
 

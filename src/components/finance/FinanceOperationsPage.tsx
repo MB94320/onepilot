@@ -742,7 +742,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const legacyCutOff = !workspace.finance_section && inOperations && tab === "analyses" && (mode === "overview" || isValuation);
   const showClosureReview = inCutOff && (tab === "summary" || tab === "alerts") || legacyCutOff;
   const showCashCoverage = inOperations && (tab === "pilotage" || tab === "summary") && (isCash || mode === "overview");
-  const showClosure = showClosureReview || showCashCoverage;
+  const cashReceiptsView = isCash && section === 'cash-projection' ? 'forecast'
+    : isCash && section === 'cash-schedule' ? 'schedule' : undefined;
+  const showClosure = showClosureReview || showCashCoverage || Boolean(cashReceiptsView);
   const productionReference = (inProduction && tab === "summary" || inPerformanceSummary)
     ? financeProductionReferenceMonth(asOf, monthFilter || (yearFilter && yearFilter !== asOf.slice(0, 4) ? yearFilter + "-12" : ""))
     : null;
@@ -756,10 +758,10 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     productionScope.flatMap(row=>row.kind==="period"&&row.project_id?[{projectId:row.project_id,period:row.period,currency:row.currency}]:[]),
     productionProjects, productionReference, requestedProject?.id??null,
   ) : [];
-  const closureRows = showClosure ? visible.flatMap(toClosureSourceRow) : [];
+  const closureRows = showClosure ? (cashReceiptsView ? scopedRows : visible).flatMap(toClosureSourceRow) : [];
   // Only the date window is widened. Projects and currencies come from the active result set.
   const closureProjectCurrencies = new Set(closureRows.map(row => JSON.stringify([row.projectId, row.currency])));
-  const closureContextRows = showCashCoverage ? periods.flatMap(toClosureSourceRow) : showClosureReview ? periods.filter(row =>
+  const closureContextRows = showCashCoverage || cashReceiptsView ? periods.flatMap(toClosureSourceRow) : showClosureReview ? periods.filter(row =>
     closureProjectCurrencies.has(JSON.stringify([row.project_id, row.currency]))
     && matchesRequestedInvoice(row) && matchesNonDateFilters(row)
     && columns.every(column => column.key === "period" || !columnFilters[column.key]?.length
@@ -1654,13 +1656,15 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       contextRows={closureContextRows}
       showCutOff={showClosureReview}
       showCashCoverage={showCashCoverage}
+      cashReceiptsView={cashReceiptsView}
+      cashReportingDate={asOf}
       workingCapitalScope={showCashCoverage && data?.organization ? {
         organizationId, organizationName: data.organization.name, reportingDate: asOf,
         currencies: financeCollectionCurrencyCoverage(periods.map(row => row.currency)).currencies,
       } : undefined}
       receivables={consolidatedCurrency && totals.outstanding !== null ? consolidatedMoney(totals.outstanding) : null}
       onOpenPeriod={id => {
-        const source = visible.find(row => row.id === id);
+        const source = (cashReceiptsView ? scopedRows : visible).find(row => row.id === id);
         if (source) setSelected(source);
       }}
       canCopy={activeFinanceScope && exportAuthority.data?.canRead === true}
