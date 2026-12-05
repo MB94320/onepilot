@@ -79,6 +79,21 @@ export function canOperateProjectRecord(
 export type ProjectRecordVersionReference = Readonly<{
  id:string;document_id:string;kind:ProjectRecordKind;version:number;revision:number;
 }>;
+export const projectGovernanceVersionKey='governance_version';
+type GovernedVersion = ProjectRecordVersionReference&{organization_id:string;project_id:string;status:string};
+
+/** Resolve an addressable version exclusively inside the already-authorized project projection. */
+export function projectGovernanceVersion<T extends GovernedVersion>(
+ requested:readonly string[],versions:readonly T[],organizationId:string,projectId:string,
+):T|null {
+ if(requested.length!==1||!uuid.test(requested[0]))return null;
+ const matches=versions.filter(version=>version.id.toLowerCase()===requested[0].toLowerCase());
+ if(matches.length!==1)return null;
+ const [version]=matches;
+ return version.organization_id===organizationId&&version.project_id===projectId&&
+  version.status==='VALIDATED'&&uuid.test(version.document_id)&&projectRecordKinds.includes(version.kind)?version:null;
+}
+
 export type ProjectRecordIntent = Readonly<{
  command:ReturnType<typeof validateProjectRecordRequest>;
  organizationId:string;actorId:string;projectId:string;kind:ProjectRecordKind;source:ProjectRecordVersionReference|null;

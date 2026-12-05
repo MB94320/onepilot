@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
-import {projectRecordFields, projectRecordTargetMatches, validateProjectRecordRequest} from '../../src/lib/business/projectGovernance.ts';
+import {projectGovernanceVersion, projectRecordFields, projectRecordTargetMatches, validateProjectRecordRequest} from '../../src/lib/business/projectGovernance.ts';
 const projectId = '7414c12d-a00e-4450-821f-7f09455b868e';
 const recordId = '00000000-0000-4000-8000-000000000001';
 const base = {operation:'CREATE_PROJECT_RECORD',targetId:projectId,requestId:recordId,payload:{kind:'KOM',content:{}},reason:'QA'};
@@ -40,4 +40,21 @@ test('governance exports inherit the existing server capability and expose Frenc
  assert.match(detail,/<ProjectGovernancePanel[^>]*canExport=\{canExport\}/);
  assert.match(detail,/label="Réserves de clôture — objets canoniques" canExport=\{false\} canCopy=\{false\}/);
  assert.equal((panel.match(/<ProjectBaselineSnapshot[^>]*canExport=\{canExport\}/g)??[]).length,2);
+});
+
+test('an addressable governance record is the exact validated document version of the active tenant and project',()=>{
+ const organization='17e05132-3e91-44d0-87e1-2293e5874d3e';
+ const document='7de74263-5000-4842-af90-76aa4dc847e5';
+ const published={id:recordId,document_id:document,kind:'RETEX' as const,version:2,revision:3,status:'VALIDATED',
+  organization_id:organization,project_id:projectId};
+ assert.equal(projectGovernanceVersion([recordId],[published],organization,projectId),published);
+ for (const [ids,rows] of [
+  [[document],[published]],
+  [[recordId,recordId],[published]],
+  [[recordId],[published,published]],
+  [[recordId],[{...published,status:'DRAFT'}]],
+  [[recordId],[{...published,organization_id:document}]],
+  [[recordId],[{...published,project_id:document}]],
+  [[recordId],[{...published,document_id:'unconfirmed'}]],
+ ] as const)assert.equal(projectGovernanceVersion(ids,rows,organization,projectId),null);
 });
