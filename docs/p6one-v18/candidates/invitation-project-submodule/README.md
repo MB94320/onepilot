@@ -1,0 +1,12 @@
+# Recette intermodules du Chef de projet
+
+Sur DEMO, utiliser uniquement l’organisation NEXA et le projet synthétique PRJ‑2026‑001, id `7fdf2ecd-818e-498c-89c1-123f42bbd7da`. Les preuves conservées couvrent les six affectations du 16 au 20 novembre 2026 et l’indicateur collectif publié pour novembre. Vérifier la capacité du plan avant de préparer un rattachement.
+
+1. Reprendre ASTERIA writer AAL2, reconnu comme membre ASTERIA actif par l’audit d’invitation 853. Vérifier que son rattachement NEXA est absent avant l’essai. Rattacher en Membre par l’invitation canonique partielle Projets, avec transmission locale du code et échéance serveur de recette, si les confirmations imposées sont acquises. Vérifier l’activation et conserver le reçu.
+2. Sous cette même session, vérifier que le projet ou la vue exacte de Planification reste inaccessible sans READ du projet, et que la navigation RH et l’indicateur Absences sont refusés. Conserver le SHA servi.
+3. Attribuer par les commandes SaaS canoniques les lectures nécessaires au projet et à Planification, le rôle additionnel Chef de projet, puis READ Staffing et Absences exacts. Plafonner chaque échéance par celle de l’adhésion et du prérequis READ Projet. Aucune délégation par représentation.
+4. Sous la même session, vérifier la navigation Planification et l’accès à une représentation WBS ou Gantt. Dans Staffing, demander la période des six affectations via la restitution agrégée. Ouvrir `/nexa-conseil/projects/staffing/7fdf2ecd-818e-498c-89c1-123f42bbd7da?view=absence-impact&month=2026-11`, vérifier le signal collectif et sa persistance après rechargement.
+5. Contrôler sous le même acteur le refus du READ RH au périmètre tenant, de la consultation d’une autre cible et d’une action d’écriture non attribuée. La RPC Absences restitue seulement `projectId`, `periodMonth` et `status`, et la sélection nominative RH reste refusée par ses règles RLS. Relever les événements d’audit des seules règles temporaires.
+6. Révoquer les attributions temporaires avant le seul rattachement NEXA. Vérifier la disparition de l’accès et conserver l’adhésion ASTERIA d’origine.
+
+Le banc local utilise les fonctions exactes capturées sur DEMO et une base synthétique. Le verdict hébergé et son rendu restent distincts.
