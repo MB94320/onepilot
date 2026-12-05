@@ -9,8 +9,9 @@ import {resourcePagedCollection, type ResourcePage} from "@/lib/hr/resourcePaged
 import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, readFinanceProjectScope, financePeriodSourceHref, financeCashReconciliation, readFinanceRecordRequest, readFinancePeriodOrigin, readFinanceInvoiceScope, financeInvoiceScopeMatches, financeReceivable, financeReceivableStatus, financePeriodCashOutflow, financePeriodNetCash, financeCashOutflowNeedsReconciliation, financePeriodEconomics, financePeriodForecast, financeLatestProjectPeriods, financeLatestPortfolioForecast, financeReceivableAgeDetail, financeReceivableAgeBands, summarizeFinanceReceivableAge} from "@/lib/business/financePeriods";
 import {formatP6Currency,formatP6Date,formatP6Month,formatP6Number,formatP6Percent,p6MeasuredNumber} from "@/lib/p6-ui/formatters";
 import {financialMarginRate} from "@/lib/business/financialMargin";
-import { use, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import {decimalString} from "@/lib/business/decimal";
+import { use, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Bell, CircleDollarSign, Plus, ReceiptText, Trash2, TrendingUp, WalletCards } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, LineChart, ResponsiveContainer } from "recharts";
 import { P6ChartXAxis as XAxis, P6ChartYAxis as YAxis, P6ChartTooltip as Tooltip } from "@/components/p6/P6ChartFormatting";
@@ -58,6 +59,11 @@ import {financeCollectionFollowUpCoverage,financeCollectionFollowUpReason,financ
 import {financeCollectionPromiseReason,financeCollectionPromiseSummary} from '@/lib/finance/collectionPromise';
 import {financeReceivableNeedsReconciliation,financeReceivableReconciliation,financeReceivableReconciliationSummary,financeReceivableRegisterAlertMatches,readFinanceReceivableAlert,type FinanceReceivableAlert} from '@/lib/finance/receivableReconciliation';
 import {getFinanceExpenseCopy} from '@/components/finance/financeExpenseCopy';
+import {
+ expenseDraftAmountCents,expenseDraftContractUnavailable,expenseDraftReadArgs,expenseDraftReadbackConfirmed,
+ expenseDraftRpcName,expenseDraftSaveArgs,readExpenseDraftSnapshot,type ExpenseDraftLine,type ExpenseDraftReport,
+ type ExpenseDraftLineInput,type ExpenseDraftScope,type ExpenseDraftSnapshot,
+} from '@/lib/finance/expenseDraftCommand';
 import {financeDecisionCopy} from "@/components/finance/financeDecisionCopy";
 import {FinanceProfitability} from "@/components/finance/FinanceProfitability";
 import {readFinanceWorkspace,type FinanceSection,type FinancePresentation} from "@/lib/finance/financeWorkspaceNavigation";
@@ -80,8 +86,11 @@ import {financeCollectionPaymentCapacity,financeCollectionPaymentProposal,financ
 
 type FinanceProject = Tables<"project_projects"> & { title?: string | null };
 type FinancialPeriod = Tables<"project_financial_periods"> & { client_name?: string | null };
-type ExpenseReport = Tables<"finance_expense_reports">;
-type ExpenseItem = Tables<"finance_expense_items">;
+type ExpenseReport = Tables<"finance_expense_reports"> | ExpenseDraftReport;
+type ExpenseItem = Tables<"finance_expense_items"> | ExpenseDraftLine;
+type ExpenseDraftWrite = ReturnType<typeof expenseDraftSaveArgs>;
+type ExpenseDraftSource = {kind: 'legacy'} | {kind: 'atomic'; snapshot: ExpenseDraftSnapshot};
+type PendingExpenseDraft = {args: ExpenseDraftWrite; receipt?: ExpenseDraftSnapshot};
 type ProjectedPeriod = FinancialPeriod & {
   totalCost: number | null;
   cashOutflow: number | null;
@@ -252,7 +261,19 @@ const delta = (left:unknown,right:unknown) => {
  return a===null||b===null?null:a-b;
 };
 const monthKey = (value: unknown) => txt(value).slice(0, 7);
-const newLine = (): ExpenseLine => ({ editorKey: crypto.randomUUID(), currency: 'EUR', expense_date: new Date().toISOString().slice(0, 10), nature: "Repas", justification: "", supplier_name: "", project_id: "", amount_excluding_tax: "", vat_amount: "", amount_including_tax: "", receipt_status: "missing" });
+function expenseLineAmounts(line: ExpenseLine) {
+  const netCents=expenseDraftAmountCents(line.amount_excluding_tax);
+  const vatCents=expenseDraftAmountCents(line.vat_amount||'0');
+  if (netCents===null||vatCents===null||!Number.isSafeInteger(netCents+vatCents)) return null;
+  return {netCents,vatCents,totalCents:netCents+vatCents};
+}
+function expenseLineInput(line:ExpenseLine,month:string): ExpenseDraftLineInput | null {
+  const amounts=expenseLineAmounts(line);
+  if (!amounts||amounts.totalCents<=0||line.currency!=='EUR'||!line.expense_date.startsWith(month+'-')||!line.nature.trim()) return null;
+  return {id:line.id??line.editorKey,expenseDate:line.expense_date,nature:line.nature,justification:line.justification||null,
+    supplierName:line.supplier_name||null,projectId:line.project_id||null,netCents:amounts.netCents,vatCents:amounts.vatCents};
+}
+const newLine = (expenseDate = new Date().toISOString().slice(0, 10)): ExpenseLine => ({ editorKey: crypto.randomUUID(), currency: 'EUR', expense_date: expenseDate, nature: "Repas", justification: "", supplier_name: "", project_id: "", amount_excluding_tax: "", vat_amount: "", amount_including_tax: "", receipt_status: "missing" });
 const config: Record<FinanceOperationsMode, { title: string; subtitle: string; singular: string }> = {
   overview: { title: "Vue financière", subtitle: "Synthèse consolidée, sans formulaire ni double saisie, de la production à l’encaissement.", singular: "période" },
   margins: { title: "Valorisation & marges", subtitle: "Production et coûts par période ; marge, PCA et production non facturée calculés.", singular: "valorisation" },
@@ -311,6 +332,24 @@ async function readFinanceWrite(organizationId:string) {
  return decision.data === true;
 }
 
+class ExpenseDraftRpcError extends Error {
+  constructor(readonly code: string, message: string) { super(message); }
+}
+
+async function getExpenseDraft(scope: ExpenseDraftScope, signal?: AbortSignal): Promise<ExpenseDraftSource> {
+  const request = supabase.rpc(expenseDraftRpcName as never, expenseDraftReadArgs(scope) as never);
+  const {data, error} = await (signal ? request.abortSignal(signal) : request);
+  if (expenseDraftContractUnavailable(error)) return {kind: 'legacy'};
+  if (error) throw new ExpenseDraftRpcError(error.code,error.message);
+  return {kind: 'atomic',snapshot: readExpenseDraftSnapshot(data,scope)};
+}
+
+async function writeExpenseDraft(args: ExpenseDraftWrite) {
+  const {data, error} = await supabase.rpc(expenseDraftRpcName as never,args as never);
+  if (error) throw new ExpenseDraftRpcError(error.code,error.message);
+  return readExpenseDraftSnapshot(data,{organizationId:args.p_tenant,month:args.p_month});
+}
+
 export default function FinanceOperationsPage({ params, mode }: { params: Promise<{ orgId: string }>; mode: FinanceOperationsMode }) {
   const { orgId } = use(params);
   const language=useP6SelectorLanguage();
@@ -324,6 +363,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const expensesOnly=mode==='expenses';
   const cashCopy=financeCashCopy[language==='EN'?'EN':'FR'];
   const expenseCopy=getFinanceExpenseCopy(language==='EN'?'EN':'FR');
+  const {rawUser: expenseActor}=useAuth();
+  const expenseActorId=expenseActor?.id;
+  const queryClient=useQueryClient();
   const valuationCopy=financeValuationCopy[language==='EN'?'EN':'FR'];
   const overviewCopy=financeOverviewCopy[language==='EN'?'EN':'FR'];
   const cutOff=overviewCopy.cutOff;
@@ -390,7 +432,13 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     expected: FinanceExpenseObservation;
     state: 'pending' | 'unavailable' | 'different' | 'observed';
   } | null>(null);
-  const expenseSaveNeedsReview = expenseReadback !== null;
+  const [atomicExpense, setAtomicExpense] = useState<{snapshot:ExpenseDraftSnapshot; scopeKey:string} | null>(null);
+  const [pendingExpenseDraft,setPendingExpenseDraft]=useState<PendingExpenseDraft|null>(null);
+  const [expenseOpening,setExpenseOpening]=useState(false);
+  const [expenseEntryError,setExpenseEntryError]=useState<{scopeKey:string; message:string}|null>(null);
+  const openingExpenseRequest=useRef<AbortController|null>(null);
+  const [expenseEditorScope,setExpenseEditorScope]=useState("");
+  const currentExpenseScope=useRef("");
   const editingExpense = useRef<{ id: string; organizationId: string; updatedAt: string; items: ReadonlyMap<string, string> } | null>(null);
   const [formBaseline, setFormBaseline] = useState("");
   const editingPeriod = useRef<{id:string;organizationId:string;projectId:string;periodStart:string;updatedAt:string;amounts:Partial<PeriodDraft>;forecastToComplete:string} | null>(null);
@@ -407,6 +455,23 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
    retry:false,staleTime:0,
   });
   const activeFinanceScope=Boolean(organizationId && active?.id===organizationId && allowedModules.includes("finance"));
+  const expenseScopeKey=activeFinanceScope&&expenseActorId?organizationId+":"+expenseActorId:"";
+  const expenseSaveNeedsReview=Boolean(expenseScopeKey&&expenseEditorScope===expenseScopeKey&&(expenseReadback||pendingExpenseDraft));
+  const expenseOpenMessage=expenseEntryError?.scopeKey===expenseScopeKey?expenseEntryError.message:"";
+  const expenseToday=new Date().toISOString().slice(0,10);
+  const displayedExpenseMonth=monthFilter||monthKey(expenseToday);
+  const monthlyDraftKey=["finance-personal-expense-draft",expenseScopeKey,displayedExpenseMonth] as const;
+  const monthlyExpenseDraft=useQuery({
+    queryKey:monthlyDraftKey,
+    queryFn:({signal})=>getExpenseDraft({organizationId,month:displayedExpenseMonth+"-01"},signal),
+    enabled:expensesOnly&&Boolean(expenseScopeKey),retry:false,staleTime:0,
+  });
+  const monthlyDraftSource=!monthlyExpenseDraft.isError&&expenseScopeKey?monthlyExpenseDraft.data:undefined;
+  const monthlyAtomicDraft=monthlyDraftSource?.kind==='atomic'?monthlyDraftSource.snapshot:null;
+  useEffect(()=>{
+    currentExpenseScope.current=expenseScopeKey;
+    return ()=>{openingExpenseRequest.current?.abort();};
+  },[expenseScopeKey]);
   const exportAuthority=useQuery({
     queryKey:["finance-artifact-authority",organizationId,mode],
     queryFn:()=>requestFinanceArtifactAuthority(orgId,mode),
@@ -427,16 +492,24 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     throw new Error(language==="EN"?"Finance permissions could not authorize this action in the current scope.":"Les droits Finance n’ont pas permis d’autoriser cette action dans le périmètre courant.");
    }
   }
-  const canWrite=mode!=="overview"&&writePermission.data===true&&(mode!=="expenses"||(activeFinanceScope&&!expenseSaveNeedsReview));
+  const canWrite=expensesOnly
+    ? Boolean(activeFinanceScope&&!expenseSaveNeedsReview&&!monthlyExpenseDraft.isFetching&&(
+      monthlyDraftSource?.kind==='legacy'?writePermission.data===true:monthlyAtomicDraft?.canWrite===true))
+    : mode!=="overview"&&writePermission.data===true;
   const canPrepareCollectionPayment=canWrite&&collectionPaymentAuthority.data===true&&!collectionPaymentAuthority.error;
   const projects: FinanceProject[] = data?.projects ?? emptyProjects;
   const projectMap = useMemo(() => new Map(projects.map(row => [row.id, row])), [projects]);
   const focusedProject = projectMap.get(projectFilter);
   const itemMap = useMemo(() => {
     const map = new Map<string, ExpenseItem[]>();
-    for (const item of data?.items ?? []) map.set(item.report_id, [...(map.get(item.report_id) ?? []), item]);
+    for (const item of data?.items ?? []) {
+      const current=map.get(item.report_id);
+      if (current) current.push(item);
+      else map.set(item.report_id, [item]);
+    }
+    if (monthlyAtomicDraft?.report) map.set(monthlyAtomicDraft.report.id,monthlyAtomicDraft.lines);
     return map;
-  }, [data?.items]);
+  }, [data?.items,monthlyAtomicDraft]);
 
   const periods = useMemo<RegisterRow[]>(() => (data?.periods ?? []).map(row => {
     const project = projectMap.get(row.project_id);
@@ -464,14 +537,20 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       period: { ...row, totalCost:economics.costs, cashOutflow, marginAmount:economics.margin, marginRate:economics.marginRate, outstanding, receivableAge:financeReceivableAgeDetail(row,asOf), receivableDueDate, receivableDueState, netCash, etc:forecast.etc, eac:forecast.eac },
     };
   }), [asOf,cashCopy,data?.periods,language,mode,projectMap,valuationCopy.columns.project,valuationCopy.status]);
-  const expenses = useMemo<RegisterRow[]>(() => (data?.reports ?? []).map(row => ({
+  const storedExpenseReports=data?.reports;
+  const personalExpenseReport=monthlyAtomicDraft?.report;
+  const expenseReports=useMemo<ExpenseReport[]>(()=>{
+    if (!personalExpenseReport) return storedExpenseReports??[];
+    return [personalExpenseReport,...(storedExpenseReports??[]).filter(row=>row.id!==personalExpenseReport.id)];
+  },[storedExpenseReports,personalExpenseReport]);
+  const expenses = useMemo<RegisterRow[]>(() => expenseReports.map(row => ({
     kind: "expense", id: row.id, project_id: row.project_id,
     currency:financeCollectionCurrencyCode(projectMap.get(row.project_id ?? "")?.currency),
     displayCode: row.report_number, displayName: row.employee_name, displayDate: row.expense_month,
     displayStatus: keyedLabel(expenseCopy.editor.statuses,row.status)??row.status, displayStatusKey:row.status,
     expense: { ...row, projectCode: projectMap.get(row.project_id ?? "")?.code||expenseCopy.register.outsideProject, itemCount: itemMap.get(row.id)?.length || 0,
       reconciliation:financeExpenseReconciliation(row,itemMap.get(row.id) ?? []) },
-  })), [data?.reports, expenseCopy, itemMap, projectMap]);
+  })), [expenseReports, expenseCopy, itemMap, projectMap]);
   const sourceRows = mode === "expenses" ? expenses : periods;
   const matchesRequestedInvoice=(row:RegisterRow)=>!requestedInvoice||row.kind==='period'&&financeInvoiceScopeMatches(requestedInvoice,{
     id:row.id,projectId:row.project_id,periodStart:row.period.period_start,reference:row.period.invoice_reference,
@@ -729,7 +808,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const consolidatedMoney=(value:unknown)=>collectionMoney(value,consolidatedCurrency);
   const currencyCoverageLabel=currencyCoverageText(currencyCoverage);
   const expenseSummary = mode === "expenses" ? summarizeFinanceExpenses(visible.flatMap(row => row.kind === "expense" ? [{
-    month: monthKey(row.expense.expense_month), status: txt(row.expense.status), paidAt: row.expense.paid_at,
+    month: monthKey(row.expense.expense_month), status: txt(row.expense.status), paidAt: 'paid_at' in row.expense ? row.expense.paid_at : null,
     ...financeExpenseDeclaredAmounts(row.expense.reconciliation),
   }] : [])) : null;
   const expenseReviewRows=mode==='expenses'?visible.filter(row=>row.kind==='expense'&&row.expense.reconciliation.state!=='reconciled'):[];
@@ -783,30 +862,88 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     setSaveError("");
     return true;
   }
-  function editExpense(row?: ExpenseReport) {
-    if(!canWrite)return;
-    const draft = { id: row?.id, employee_id: row?.employee_id || "", employee_name: row?.employee_name || "", employee_number: row?.employee_number || "", expense_month: monthKey(row?.expense_month) || new Date().toISOString().slice(0, 7), company_name: row?.company_name || data?.organization.name || "", agency_name: row?.agency_name || "", project_id: row ? row.project_id || "" : focusedProject?.id ?? "", client_name: row?.client_name || "", billable_to_client: Boolean(row?.billable_to_client), status: row?.status || "draft", manager_comment: row?.manager_comment || "", finance_comment: row?.finance_comment || "" };
-    const current = row ? itemMap.get(row.id) || [] : [];
-    const draftLines: ExpenseLine[] = current.length ? current.map(line => ({ editorKey: String(line.id), id: line.id, currency: line.currency, expense_date: line.expense_date, nature: line.nature, justification: line.justification || "", supplier_name: line.supplier_name || "", project_id: line.project_id || "", amount_excluding_tax: String(line.amount_excluding_tax ?? ""), vat_amount: String(line.vat_amount ?? ""), amount_including_tax: String(line.amount_including_tax ?? ""), receipt_status: line.receipt_status || "missing" })) : [newLine()];
+  function hydrateExpenseEditor(row:ExpenseReport|undefined,current:readonly ExpenseItem[],month:string,snapshot?:ExpenseDraftSnapshot) {
+    const draft:ExpenseDraft={
+      id:row?.id,employee_id:snapshot?.employeeId??row?.employee_id??"",
+      employee_name:snapshot?.employeeName??row?.employee_name??"",employee_number:row?.employee_number??"",
+      expense_month:month,company_name:(row&&'company_name' in row?row.company_name:null)??data?.organization.name??"",
+      agency_name:(row&&'agency_name' in row?row.agency_name:null)??"",
+      project_id:row?row.project_id??"":focusedProject?.id??"",client_name:row?.client_name??"",
+      billable_to_client:Boolean(row?.billable_to_client),status:row?.status??"draft",
+      manager_comment:(row&&'manager_comment' in row?row.manager_comment:null)??"",
+      finance_comment:(row&&'finance_comment' in row?row.finance_comment:null)??"",
+    };
+    const expenseDate=snapshot&&monthKey(expenseToday)!==month?month+"-01":expenseToday;
+    const draftLines:ExpenseLine[]=current.length?current.map(line=>({
+      editorKey:line.id,id:line.id,currency:line.currency,expense_date:line.expense_date,nature:line.nature,
+      justification:line.justification??"",supplier_name:line.supplier_name??"",project_id:line.project_id??"",
+      amount_excluding_tax:String(line.amount_excluding_tax??""),vat_amount:String(line.vat_amount??""),
+      amount_including_tax:String(line.amount_including_tax??""),receipt_status:line.receipt_status||"missing",
+    })):[newLine(expenseDate)];
     editingExpense.current = row ? {
       id: row.id,
       organizationId: row.organization_id,
       updatedAt: row.updated_at,
       items: new Map(current.map(line => [line.id, line.updated_at])),
     } : null;
+    setExpenseEditorScope(expenseScopeKey);
+    setPendingExpenseDraft(null);
+    setExpenseReadback(null);
+    setAtomicExpense(snapshot?{snapshot,scopeKey:expenseScopeKey}:null);
     setFormBaseline(JSON.stringify({draft,lines:draftLines}));
     setExpenseForm(draft);
     setLines(draftLines);
     setSaveError("");
   }
+
+  async function editExpense(row?:ExpenseReport,month=monthKey(row?.expense_month)||displayedExpenseMonth,onlyAtomic=false) {
+    if (!expenseScopeKey||openingExpenseRequest.current||expenseSaveNeedsReview||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return;
+    if (!onlyAtomic&&!canWrite) return;
+    const request=new AbortController();
+    openingExpenseRequest.current=request;
+    setExpenseOpening(true);
+    setExpenseEntryError(null);
+    setSaveError("");
+    const blocked=(message:string)=>expenseForm?setSaveError(message):setExpenseEntryError({scopeKey:expenseScopeKey,message});
+    try {
+      const source=await getExpenseDraft({organizationId,month:month+"-01"},request.signal);
+      if (request.signal.aborted||currentExpenseScope.current!==expenseScopeKey) return;
+      if (source.kind==='legacy') {
+        if (onlyAtomic||writePermission.data!==true) return blocked(expenseCopy.personal.unavailable);
+        hydrateExpenseEditor(row,row?itemMap.get(row.id)??[]:[],month);
+        return;
+      }
+      const {snapshot}=source;
+      if (!snapshot.canWrite||(row&&row.id!==snapshot.report?.id)) return blocked(expenseCopy.personal.unavailableDraft);
+      hydrateExpenseEditor(snapshot.report??undefined,snapshot.lines,month,snapshot);
+    } catch (reason) {
+      if (!request.signal.aborted) blocked(reason instanceof ExpenseDraftRpcError&&reason.code==='42501'
+        ?expenseCopy.personal.denied:expenseCopy.personal.unavailable);
+    } finally {
+      if (openingExpenseRequest.current===request) {
+        openingExpenseRequest.current=null;
+        setExpenseOpening(false);
+      }
+    }
+  }
+
   function editRegisterRow(row: RegisterRow) {
-    if (row.kind === "expense") editExpense(row.expense);
+    if (row.kind === "expense") void editExpense(row.expense);
     else editFinance(row.period);
   }
 
   async function closeExpense() {
+    openingExpenseRequest.current?.abort();
+    openingExpenseRequest.current=null;
+    setExpenseOpening(false);
     setExpenseForm(null);
-    if (expenseSaveNeedsReview && (await query.refetch()).isSuccess) setExpenseReadback(null);
+    setAtomicExpense(null);
+    setExpenseEditorScope("");
+    if (pendingExpenseDraft) {
+      setPendingExpenseDraft(null);
+      void monthlyExpenseDraft.refetch();
+    }
+    if (expenseReadback && (await query.refetch()).isSuccess) setExpenseReadback(null);
   }
   async function saveFinance() {
     if (saving || pendingFinanceConfirmation || !financeForm || !data) return;
@@ -927,12 +1064,26 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     void query.refetch();
   }
   function updateExpenseLine(editorKey:string,patch:Partial<ExpenseLine>) {
-    setLines(current=>current.map(line=>line.editorKey===editorKey?{...line,...patch}:line));
+    setLines(current=>current.map(line=>{
+      if (line.editorKey!==editorKey) return line;
+      const next={...line,...patch};
+      if (!atomicExpense||(!Object.hasOwn(patch,'amount_excluding_tax')&&!Object.hasOwn(patch,'vat_amount'))) return next;
+      const amounts=expenseLineAmounts(next);
+      return {...next,amount_including_tax:amounts?decimalString(BigInt(amounts.totalCents),2):""};
+    }));
   }
   const expenseFormCopy=expenseCopy.editor;
+  const expenseDirty=Boolean(expenseForm&&JSON.stringify({draft:expenseForm,lines})!==formBaseline);
   const expenseDraftTotal=financeExpenseEditorTotal(lines);
+  const atomicExpenseInputs=atomicExpense&&expenseForm?lines.map(line=>expenseLineInput(line,expenseForm.expense_month)):null;
   const expenseValidation=expenseSaveNeedsReview
     ? expenseFormCopy.verify
+    : atomicExpense&&expenseForm
+      ? atomicExpense.scopeKey!==expenseScopeKey||!atomicExpense.snapshot.canWrite
+        ? expenseCopy.personal.denied
+        : expenseForm.billable_to_client&&!expenseForm.project_id
+          ? expenseCopy.personal.projectRequired
+          : !atomicExpenseInputs?.length||atomicExpenseInputs.some(line=>line===null)?expenseCopy.personal.amountInvalid:""
     : expenseForm
     ? (!expenseForm.employee_id&&!txt(expenseForm.employee_name))||!expenseForm.expense_month||!lines.length
       ? expenseFormCopy.required
@@ -969,14 +1120,70 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     setSaveError("");
   }
 
+  async function runAtomicExpense(pending:PendingExpenseDraft) {
+    if(saving||!atomicExpense||atomicExpense.scopeKey!==expenseScopeKey) return;
+    const {args}=pending;
+    const scope={organizationId:args.p_tenant,month:args.p_month};
+    if(scope.organizationId!==atomicExpense.snapshot.organizationId||scope.month!==atomicExpense.snapshot.month) return;
+    let receipt=pending.receipt;
+    setSaving(true);
+    setSaveError("");
+    try {
+      if (!receipt) receipt=await writeExpenseDraft(args);
+      if (currentExpenseScope.current!==expenseScopeKey) return;
+      const fresh=await getExpenseDraft(scope);
+      if (currentExpenseScope.current!==expenseScopeKey) return;
+      if(fresh.kind!=='atomic'||!expenseDraftReadbackConfirmed(receipt,fresh.snapshot)||!fresh.snapshot.report) {
+        setPendingExpenseDraft({args,receipt});
+        return;
+      }
+      const month=scope.month.slice(0,7);
+      queryClient.setQueryData(["finance-personal-expense-draft",expenseScopeKey,month],fresh);
+      setWorkspace({finance_month:month,finance_year:scope.month.slice(0,4),finance_record:fresh.snapshot.report.id});
+      setPendingExpenseDraft(null);
+      setAtomicExpense(null);
+      setExpenseForm(null);
+      void query.refetch();
+    } catch (reason) {
+      if (currentExpenseScope.current!==expenseScopeKey) return;
+      if (receipt) {
+        setPendingExpenseDraft({args,receipt});
+        return;
+      }
+      if (reason instanceof ExpenseDraftRpcError) {
+        if (reason.code==='42501'||reason.code==='PGRST301') return setSaveError(expenseCopy.personal.denied);
+        if (reason.code==='PT409'||reason.code==='40001') return setSaveError(expenseCopy.personal.stale);
+        if (reason.code==='22023'||reason.code==='23505') return setSaveError(expenseFormCopy.invalidLine);
+        if (reason.code==='PGRST202'||reason.code==='42883') return setSaveError(expenseCopy.personal.unavailable);
+      }
+      setPendingExpenseDraft({args});
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function saveExpense() {
-    if(saving||!expenseForm||!organizationId)return;
+    if(saving||!expenseForm||!organizationId||expenseEditorScope!==expenseScopeKey)return;
     if(!activeFinanceScope)return setSaveError(expenseFormCopy.denied);
     if(expenseValidation)return setSaveError(expenseValidation);
+    if(atomicExpense) {
+      if (!atomicExpenseInputs?.length||atomicExpenseInputs.some(line=>line===null)) return;
+      const args=expenseDraftSaveArgs(atomicExpense.snapshot,{
+        commandId:crypto.randomUUID(),expectedRevision:atomicExpense.snapshot.report?.updated_at??null,
+        projectId:expenseForm.project_id||null,billable:expenseForm.billable_to_client,
+        items:atomicExpenseInputs.filter((line):line is ExpenseDraftLineInput=>line!==null),
+      });
+      return runAtomicExpense({args});
+    }
     setSaving(true); setSaveError("");
+    const legacy=await getExpenseDraft({organizationId,month:expenseForm.expense_month+"-01"}).catch(()=>null);
+    if(legacy?.kind!=='legacy'||currentExpenseScope.current!==expenseScopeKey) {
+      setSaving(false);
+      return setSaveError(legacy?.kind==='atomic'?expenseCopy.personal.reopen:expenseCopy.personal.unavailable);
+    }
     const authorized=await readFinanceWrite(organizationId).catch(()=>null);
-    if(authorized!==true){
-      setSaveError(authorized===false?expenseFormCopy.denied:expenseFormCopy.authorityUnavailable);
+    if(authorized!==true||currentExpenseScope.current!==expenseScopeKey){
+      setSaveError(authorized===false||currentExpenseScope.current!==expenseScopeKey?expenseFormCopy.denied:expenseFormCopy.authorityUnavailable);
       setSaving(false);
       return;
     }
@@ -1019,12 +1226,14 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
 
       const lineTable = () => supabase.from("finance_expense_items");
       for (const line of updates) {
+        if (currentExpenseScope.current!==expenseScopeKey) throw new Error("EXPENSE_LINE_CONTEXT_CHANGED");
         const result = await lineTable().update(line.patch)
           .eq("organization_id", organizationId).eq("report_id", reportId).eq("id", line.id)
           .eq("updated_at", line.previousRevision).is("archived_at", null).select("id");
         confirmFinanceExpenseWrite([line.id], result);
       }
       if (additions.length) {
+        if (currentExpenseScope.current!==expenseScopeKey) throw new Error("EXPENSE_LINE_CONTEXT_CHANGED");
         const result = await lineTable().insert(additions).select("id");
         confirmFinanceExpenseWrite(additions.map(line => line.id), result);
       }
@@ -1032,6 +1241,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       const keptIds = new Set(lineIds);
       for (const [id, updatedAt] of original?.items ?? []) {
         if (keptIds.has(id)) continue;
+        if (currentExpenseScope.current!==expenseScopeKey) throw new Error("EXPENSE_LINE_CONTEXT_CHANGED");
         const result = await lineTable().update({ archived_at: new Date().toISOString() })
           .eq("organization_id", organizationId).eq("report_id", reportId).eq("id", id)
           .eq("updated_at", updatedAt).is("archived_at", null).select("id");
@@ -1122,6 +1332,13 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   if (requestedProject && !focusedProject) return <P6PageShell composition={{
     header:<P6PageHeader title={page.title} description={page.subtitle} helpAction={helpAction}/>,
   }}>
+    {expensesOnly&&expenseScopeKey&&(expenseOpenMessage||monthlyExpenseDraft.isError)&&<P6CoverageNotice
+      title={expenseCopy.personal.title} tone="warning"
+      action={monthlyExpenseDraft.isError?<P6Button disabled={monthlyExpenseDraft.isFetching}
+        onClick={()=>void monthlyExpenseDraft.refetch()}>{expenseCopy.retry}</P6Button>:undefined}>
+      {expenseOpenMessage||(monthlyExpenseDraft.error instanceof ExpenseDraftRpcError&&monthlyExpenseDraft.error.code==='42501'
+        ?expenseCopy.personal.denied:expenseCopy.personal.unavailable)}
+    </P6CoverageNotice>}
     <P6EmptyState title={localizedRegister?collectionsCopy.states.projectUnavailable:valuationCopy.states.projectUnavailable} description={localizedRegister?collectionsCopy.states.projectUnavailableDescription:valuationCopy.states.projectUnavailableDescription}
       action={<P6Button variant="secondary" onClick={resetFilters}>{localizedRegister?collectionsCopy.states.showRegister:valuationCopy.states.showRegister}</P6Button>}/>
   </P6PageShell>;
@@ -1225,7 +1442,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     &&active?.id===organizationId&&allowedModules.includes('projects')
     ?financeValuationProjectHref(orgId,selected.project_id,selected.period.period_start,selected.period.period_end)
     :null;
-  const createButton = !canWrite ? null : <P6Button variant="primary" onClick={() => mode === "expenses" ? editExpense() : editFinance()}><Plus className="h-4 w-4" aria-hidden/>{isBilling?billingCopy.create:localizedRegister?collectionsCopy.actions.newPeriod:expensesOnly?expenseCopy.editor.create : isValuation ? valuationCopy.create : "Nouvelle période"}</P6Button>;
+  const createButton = !canWrite ? null : <P6Button variant="primary" disabled={expensesOnly&&expenseOpening}
+    onClick={()=>expensesOnly?void editExpense():editFinance()}><Plus className="h-4 w-4" aria-hidden/>{isBilling?billingCopy.create:localizedRegister?collectionsCopy.actions.newPeriod:expensesOnly?expenseCopy.editor.create : isValuation ? valuationCopy.create : "Nouvelle période"}</P6Button>;
   const isCollection = mode === "collections";
 
   const isReceivables = isBilling || isCollection;
@@ -1348,7 +1566,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     ? expenseCopy.register.empty : language === 'EN' ? 'No data in this scope.' : 'Aucune donnée dans ce périmètre.';
   const filterCopy = localizedRegister || expensesOnly ? collectionsCopy.filters : valuationCopy.filters;
   const registerActions = (row:RegisterRow) => <HrActionMenu labels={registerActionLabels}
-    onView={()=>setSelected(row)} onEdit={canWrite?()=>editRegisterRow(row):undefined}/>;
+    onView={()=>setSelected(row)} onEdit={canWrite&&(!expensesOnly||monthlyDraftSource?.kind==='legacy'||
+      Boolean(row.expense?.status==='draft'&&row.expense.employee_id===monthlyAtomicDraft?.employeeId))
+      ?()=>editRegisterRow(row):undefined}/>;
   const registerStatus = (row:RegisterRow) => <P6SemanticBadge tone={financeRegisterBadgeTone(row.displayStatusKey)}
     semanticValue={row.displayStatusKey} label={row.displayStatus}/>;
   function registerColumns():GoldenColumn<RegisterRow>[] {
@@ -1420,12 +1640,17 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
 {collectionMode&&<label className="text-xs font-bold text-slate-700">{collectionsCopy.form.expectedCollection}<P6DateInput aria-label={collectionsCopy.form.expectedCollection} value={financeForm.forecast_collection_date} onValueChange={value=>setFinanceForm(current=>current?{...current,forecast_collection_date:value}:current)}/></label>}
 <label className="text-xs font-bold text-slate-700">{localizedRegister?collectionsCopy.form.owner:isValuation?valuationCopy.form.owner:'Responsable recouvrement'}<input className={`${hrInputClassName} mt-1 w-full`} value={financeForm.collection_owner_name} onChange={(event) => setFinanceForm({ ...financeForm, collection_owner_name: event.target.value })} /></label>
 <label className="text-xs font-bold text-slate-700 md:col-span-2 xl:col-span-3">{localizedRegister?collectionsCopy.form.comment:isValuation?valuationCopy.form.comment:'Commentaire / litige'}<textarea className={`${hrInputClassName} mt-1 h-24 w-full py-3`} value={financeForm.comment} onChange={(event) => setFinanceForm({ ...financeForm, comment: event.target.value })} /></label></div>{saveError && <div role="alert" className="mx-5 mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-700">{saveError}</div>}
-    </ResourceFormShell> : expenseForm ? <ResourceFormShell
+    </ResourceFormShell> : expenseForm&&expenseEditorScope===expenseScopeKey ? <ResourceFormShell
       title={expenseForm.id?expenseFormCopy.edit:expenseFormCopy.create}
-      description={expenseFormCopy.description} dirty={JSON.stringify({draft:expenseForm,lines})!==formBaseline}
-      busy={saving} valid={!expenseValidation} disabledReason={expenseValidation}
+      description={atomicExpense?expenseCopy.personal.description:expenseFormCopy.description} dirty={expenseDirty}
+      busy={saving||expenseOpening} readOnly={expenseSaveNeedsReview} valid={!expenseValidation} disabledReason={expenseValidation}
       submitLabel={expenseFormCopy.save} onClose={closeExpense} onSubmit={event=>{event.preventDefault();return saveExpense();}}
-      afterForm={expenseReadback && <div className="p-5"><P6CoverageNotice
+      afterForm={pendingExpenseDraft?<div className="p-5"><P6CoverageNotice title={expenseCopy.readback.title} tone="warning"
+        action={<P6Button disabled={saving} onClick={()=>void runAtomicExpense(pendingExpenseDraft)}>
+          {pendingExpenseDraft.receipt?expenseCopy.readback.verify:expenseCopy.personal.retryExact}
+        </P6Button>}>
+        {pendingExpenseDraft.receipt?expenseCopy.personal.receiptPending:expenseCopy.personal.savePending}
+      </P6CoverageNotice></div>:expenseReadback&&<div className="p-5"><P6CoverageNotice
         title={expenseCopy.readback.title} tone={expenseReadback.state === 'observed' ? 'info' : 'warning'}
         action={expenseReadback.state === 'observed' && scopedSourceRows.some(row=>row.id===expenseReadback.expected.reportId)
           ? <P6Button disabled={saving} onClick={openObservedExpense}>{expenseCopy.readback.open}</P6Button>
@@ -1435,45 +1660,53 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       <fieldset disabled={expenseSaveNeedsReview} className="min-w-0">
       <div className="grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-4">
         <label className="block text-sm">{expenseFormCopy.fields.employee_id}
-          <select className={hrSelectClassName} value={expenseForm.employee_id}
+          <select className={hrSelectClassName} value={expenseForm.employee_id} disabled={Boolean(atomicExpense)}
             onChange={event=>setExpenseForm({...expenseForm,employee_id:event.target.value})}>
-            <option value="">{expenseFormCopy.select}</option>
-            {(data?.employees??[]).map(row=><option key={row.id} value={row.id}>{row.first_name} {row.last_name}</option>)}
+            {atomicExpense?<option value={expenseForm.employee_id}>{expenseForm.employee_name}</option>:<>
+              <option value="">{expenseFormCopy.select}</option>
+              {(data?.employees??[]).map(row=><option key={row.id} value={row.id}>{row.first_name} {row.last_name}</option>)}
+            </>}
           </select>
         </label>
-        <label className="block text-sm">{expenseFormCopy.fields.employee_name}
+        {!atomicExpense&&<label className="block text-sm">{expenseFormCopy.fields.employee_name}
           <input className={hrInputClassName} value={expenseForm.employee_name}
             onChange={event=>setExpenseForm({...expenseForm,employee_name:event.target.value,employee_id:""})}/>
-        </label>
+        </label>}
         <label className="block text-sm">{expenseFormCopy.fields.expense_month}
           <P6MonthInput label={expenseFormCopy.fields.expense_month} value={expenseForm.expense_month}
-            onValueChange={value=>setExpenseForm(current=>current?{...current,expense_month:value}:current)}/>
+            disabled={Boolean(atomicExpense&&(expenseForm.id||expenseDirty||expenseOpening))}
+            onValueChange={value=>{
+              if(atomicExpense) {
+                if(value!==expenseForm.expense_month) void editExpense(undefined,value,true);
+              } else setExpenseForm(current=>current?{...current,expense_month:value}:current);
+            }}/>
         </label>
         <label className="block text-sm">{expenseFormCopy.fields.project_id}
           <select className={hrSelectClassName} value={expenseForm.project_id}
-            onChange={event=>setExpenseForm({...expenseForm,project_id:event.target.value})}>
+            onChange={event=>setExpenseForm({...expenseForm,project_id:event.target.value,
+              billable_to_client:atomicExpense&&!event.target.value?false:expenseForm.billable_to_client})}>
             <option value="">{expenseFormCopy.outsideProject}</option>
             {projects.map(row=><option key={row.id} value={row.id}>{row.code} · {row.name||row.title}</option>)}
           </select>
         </label>
-        {(['employee_number','company_name','agency_name','client_name'] as const).map(field=>
+        {!atomicExpense&&(['employee_number','company_name','agency_name','client_name'] as const).map(field=>
           <label key={field} className="block text-sm">{expenseFormCopy.fields[field]}
             <input className={hrInputClassName} value={expenseForm[field]}
               onChange={event=>setExpenseForm({...expenseForm,[field]:event.target.value})}/>
           </label>)}
-        {(['manager_comment','finance_comment'] as const).map(field=>
+        {!atomicExpense&&(['manager_comment','finance_comment'] as const).map(field=>
           <label key={field} className="block text-sm md:col-span-2">{expenseFormCopy.fields[field]}
             <textarea rows={2} className={hrInputClassName} value={expenseForm[field]}
               onChange={event=>setExpenseForm({...expenseForm,[field]:event.target.value})}/>
           </label>)}
         <label className="block text-sm">{expenseFormCopy.fields.status}
-          <select className={hrSelectClassName} value={expenseForm.status}
+          <select className={hrSelectClassName} value={expenseForm.status} disabled={Boolean(atomicExpense)}
             onChange={event=>setExpenseForm({...expenseForm,status:event.target.value})}>
             {Object.entries(expenseFormCopy.statuses).map(([key,label])=><option key={key} value={key}>{label}</option>)}
           </select>
         </label>
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={expenseForm.billable_to_client}
+          <input type="checkbox" checked={expenseForm.billable_to_client} disabled={Boolean(atomicExpense&&!expenseForm.project_id)}
             onChange={event=>setExpenseForm({...expenseForm,billable_to_client:event.target.checked})}/>
           {expenseFormCopy.fields.billable_to_client}
         </label>
@@ -1481,7 +1714,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       <div className="space-y-4 px-5 pb-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">{expenseFormCopy.lineTitle}</h3>
-          <P6Button type="button" onClick={()=>setLines(current=>[...current,newLine()])}>{expenseFormCopy.add}</P6Button>
+          <P6Button type="button" onClick={()=>setLines(current=>[...current,newLine(
+            atomicExpense&&monthKey(expenseToday)!==expenseForm.expense_month?expenseForm.expense_month+"-01":expenseToday
+          )])}>{expenseFormCopy.add}</P6Button>
         </div>
         {lines.map((line,index)=><section key={line.editorKey} className="grid gap-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700 md:grid-cols-2 xl:grid-cols-4">
           <label className="block text-sm">{expenseFormCopy.date(index+1)}
@@ -1512,11 +1747,12 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
           </label>
           {(['amount_excluding_tax','vat_amount','amount_including_tax'] as const).map(field=>
             <label className="block text-sm" key={field}>{expenseFormCopy[field]}
-              <input type="number" step="any" className={hrInputClassName} value={line[field]} readOnly={line.currency!=='EUR'}
+              <input type="number" step={atomicExpense?"0.01":"any"} className={hrInputClassName} value={line[field]}
+                readOnly={line.currency!=='EUR'||Boolean(atomicExpense&&field==='amount_including_tax')}
                 onChange={event=>updateExpenseLine(line.editorKey,{[field]:event.target.value})}/>
             </label>)}
           <label className="block text-sm">{expenseFormCopy.receipt}
-            <select className={hrSelectClassName} value={line.receipt_status}
+            <select className={hrSelectClassName} value={line.receipt_status} disabled={Boolean(atomicExpense)}
               onChange={event=>updateExpenseLine(line.editorKey,{receipt_status:event.target.value})}>
               {Object.entries(expenseFormCopy.receipts).map(([key,label])=><option key={key} value={key}>{label}</option>)}
             </select>
@@ -1577,10 +1813,12 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
           <option value="">{filterCopy.allYears}</option>
           {years.map((year) => <option key={year}>{year}</option>)}
         </select>
-        <select aria-label={workflowCopy.month} className={hrSelectClassName} value={monthFilter} onChange={event=>setWorkspace({finance_month:event.target.value})}>
-          <option value="">{workflowCopy.allMonths}</option>
-          {[...new Set([...months,...(monthFilter?[monthFilter]:[])])].map(month=><option key={month} value={month}>{collectionMonth(month+"-01")}</option>)}
-        </select>
+        {expensesOnly&&monthlyDraftSource?.kind==='atomic'
+          ? <P6MonthInput label={workflowCopy.month} value={monthFilter} onValueChange={month=>setWorkspace({finance_month:month})}/>
+          : <select aria-label={workflowCopy.month} className={hrSelectClassName} value={monthFilter} onChange={event=>setWorkspace({finance_month:event.target.value})}>
+            <option value="">{workflowCopy.allMonths}</option>
+            {[...new Set([...months,...(monthFilter?[monthFilter]:[])])].map(month=><option key={month} value={month}>{collectionMonth(month+"-01")}</option>)}
+          </select>}
         {(clients.length>0||clientFilter)&&<select aria-label={workflowCopy.client} className={hrSelectClassName} value={clientFilter} onChange={event=>setWorkspace({finance_client:event.target.value})}>
           <option value="">{workflowCopy.allClients}</option>
           {clients.map(([id,label])=><option key={id} value={id}>{label}</option>)}

@@ -4,6 +4,15 @@ import {readDecimal} from "../business/decimal.ts";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const monthDate = /^(19|20|21)\d{2}-(0[1-9]|1[0-2])-01$/u;
 
+export const expenseDraftRpcName = "p6one_finance_expense_draft";
+
+export function expenseDraftContractUnavailable(error: {code: string; message: string} | null) {
+  // A missing dependency inside an installed RPC is an operational failure.
+  // Only an explicit missing-function result for this endpoint permits the legacy path.
+  return Boolean(error && (error.code === "PGRST202" || error.code === "42883") &&
+    /(?:^|\b)function (?:public\.)?p6one_finance_expense_draft\s*\(/iu.test(error.message));
+}
+
 export type ExpenseDraftScope = {organizationId: string; month: string};
 export type ExpenseDraftLineInput = {
   id: string;

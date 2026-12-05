@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  expenseDraftAmountCents, expenseDraftReadArgs, expenseDraftReadbackConfirmed, expenseDraftSaveArgs, readExpenseDraftSnapshot,
+  expenseDraftAmountCents, expenseDraftContractUnavailable, expenseDraftReadArgs, expenseDraftReadbackConfirmed, expenseDraftSaveArgs, readExpenseDraftSnapshot,
 } from "../../src/lib/finance/expenseDraftCommand.ts";
 
 const scope = {organizationId: "00000000-0000-0000-0000-000000000001", month: "2026-01-01"};
@@ -51,4 +51,15 @@ test("F5 confirmation needs matching audit, employee, header and actual line val
   assert.throws(() => readExpenseDraftSnapshot({...persisted, lines: [{...row, expense_date: "2026-01-99"}]}, scope), /UNCONFIRMED/);
   assert.throws(() => readExpenseDraftSnapshot({...persisted, lines: [row, row]}, scope), /UNCONFIRMED/);
   assert.throws(() => readExpenseDraftSnapshot({...persisted, month: "2026-02-01"}, scope), /UNCONFIRMED/);
+});
+
+test("only an absent expense RPC permits the historical editor, never a denial or missing dependency", () => {
+  const absent="Could not find the function public.p6one_finance_expense_draft(p_action, p_month, p_tenant) in the schema cache";
+  assert.equal(expenseDraftContractUnavailable({code:"PGRST202",message:absent}),true);
+  assert.equal(expenseDraftContractUnavailable({code:"42883",message:"function public.p6one_finance_expense_draft(uuid, date, text) does not exist"}),true);
+  for (const code of ["42501","PGRST301","PGRST203","PT409",""]) {
+    assert.equal(expenseDraftContractUnavailable({code,message:absent}),false);
+  }
+  assert.equal(expenseDraftContractUnavailable({code:"42883",message:"function public.next_project_code(uuid, integer, text) does not exist"}),false);
+  assert.equal(expenseDraftContractUnavailable(null),false);
 });
