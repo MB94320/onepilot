@@ -90,7 +90,7 @@ function renderRegister(language:'FR'|'EN',queryError?:string,activeTenant=tenan
        return {isSuccess:options.supervisionAvailable===true};
      }
      if(queryKey[0]==='finance-billing-ordinary-restitution') {
-       if (options.supervision) assert.equal(enabled,false);
+       assert.equal(queryKey[4],options.supervision?'supervision':'authored');
        return enabled?{data:ordinary,isFetching:options.fetching}:{};
      }
      queryCount++;
@@ -152,14 +152,16 @@ test('ordinary restitution is opt-in and an explicit denial cannot fall back to 
  assert.match(renderRegister('EN',undefined,tenantId,'denied').html,/data-copy="false" data-export="false"/);
 });
 
-test('COPIL uses its own reader and does not offer author restitution or unprojected columns',()=>{
+test('COPIL uses its own guarded restitution and excludes unprojected columns',()=>{
  const opts={supervision:true};
  const {html,queryCount}=renderRegister('FR',undefined,tenantId,'allowed',opts);
  assert.equal(queryCount,1);
  assert.match(html,/Documents émis · COPIL/);
  assert.match(html,/N° BL BL-2026-001/);
- assert.match(html,/data-copy="false" data-export="false"/);
+ assert.match(html,/data-copy="true" data-export="true"/);
  assert.doesNotMatch(html,/Commentaire|N° commande|Prochaine action/);
+ assert.match(renderRegister('FR',undefined,tenantId,'denied',opts).html,/data-copy="false" data-export="false"/);
+ assert.match(renderRegister('FR',undefined,tenantId,'legacy',opts).html,/data-copy="false" data-export="false"/);
  assert.match(renderRegister('FR','PGRST202',tenantId,'allowed',opts).html,/Le registre COPIL est indisponible/);
  assert.match(renderRegister('EN','42501',tenantId,'allowed',opts).html,/Finance access to the issued documents/);
 });

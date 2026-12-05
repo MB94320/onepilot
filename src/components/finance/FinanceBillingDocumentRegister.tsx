@@ -35,12 +35,12 @@ async function readRegister(organizationId:string, kind:BillingDraftKind, after:
   return view==='supervision'?readBillingSupervisionPage(data,kind,limit,after):readBillingRegisterPage(data,kind,limit,after);
 }
 
-async function checkOrdinaryRestitution(organizationId:string,kind:BillingDraftKind,after:string|null,expected:{id:string;version:number}[],signal?:AbortSignal) {
+async function checkOrdinaryRestitution(organizationId:string,kind:BillingDraftKind,after:string|null,expected:{id:string;version:number}[],view:RegisterView,signal?:AbortSignal) {
   const request=createClient().rpc('p6one_billing_document_ordinary_restitution' as never,{
-    p_tenant:organizationId,p_kind:kind,p_after:after,p_expected:expected,
+    p_tenant:organizationId,p_kind:kind,p_after:after,p_expected:expected, ...(view==="supervision"?{p_view:view}:{}),
   } as never);
   const {data,error}=await (signal?request.abortSignal(signal):request);
-  if (error?.code==='PGRST202') return 'legacy' as const;
+  if (error?.code==='PGRST202'&&view==='authored') return 'legacy' as const;
   if (error) return 'denied' as const;
   return data===true?'allowed' as const:'denied' as const;
 }
@@ -107,17 +107,17 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
   const rows=(query.data?.rows??[]).filter(row=>matchesBillingRegisterScope(row,{projectId,month,year}));
   const expected=rows.map(({id,version})=>({id,version}));
   const ordinary=useQuery({
-    queryKey:['finance-billing-ordinary-restitution',actorId,organizationId,kind,after,expected],
-    queryFn:({signal})=>checkOrdinaryRestitution(organizationId,kind,after,expected,signal),
-    enabled:!supervision&&expected.length>0,gcTime:0,staleTime:0,retry:false,
+    queryKey:['finance-billing-ordinary-restitution',actorId,organizationId,kind,view,after,expected],
+    queryFn:({signal})=>checkOrdinaryRestitution(organizationId,kind,after,expected,view,signal),
+    enabled:expected.length>0,gcTime:0,staleTime:0,retry:false,
   });
   const authorizeOrdinary=async()=>{
-    if(await checkOrdinaryRestitution(organizationId,kind,after,expected)!=='allowed') {
+    if(await checkOrdinaryRestitution(organizationId,kind,after,expected,view)!=='allowed') {
       throw Error(text('La restitution est indisponible ou les droits ont changé.','Restitution is unavailable or your permissions have changed.'));
     }
   };
-  const currentRestitution=!supervision&&!query.isFetching&&!query.isError&&!ordinary.isFetching&&!ordinary.isError&&rows.length>0;
-  const legacy=currentRestitution&&ordinary.data==='legacy';
+  const currentRestitution=!query.isFetching&&!query.isError&&!ordinary.isFetching&&!ordinary.isError&&rows.length>0;
+  const legacy=!supervision&&currentRestitution&&ordinary.data==='legacy';
   const allowed=currentRestitution&&ordinary.data==='allowed';
   const tablePolicy=legacy?policy:{allowed,authorize:authorizeOrdinary,copy:{allowed,authorize:authorizeOrdinary}};
   const title=supervision
@@ -170,8 +170,8 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
       emptyTitle={text('Aucun document visible sur cette page','No visible documents on this page')}
       emptyDescription={text('Vérifiez les filtres de projet et de période de prestation, ou changez de page.','Check the project and service-period filters, or change page.')}
       legend={supervision
-        ?text('Synthèses des documents émis autorisés. Le filtre Projet porte sur le projet d’en-tête. La copie et l’export ne sont pas disponibles sur cette vue.',
-          'Summaries of authorised issued documents. The project filter applies to the header project. Copy and export are unavailable in this view.')
+        ?text('Synthèses des documents émis autorisés. Le filtre Projet porte sur le projet d’en-tête. Les restitutions autorisées portent sur la page chargée.',
+          'Summaries of authorised issued documents. The project filter applies to the header project. Authorised exports cover the loaded page.')
         :text('Recherche, filtres, copie et export portent sur la page chargée. Les champs non publiés par la source sont indiqués par un tiret.',
           'Search, filters, copy and export apply to the loaded page. A dash indicates a field the source does not publish.')}
       canCopy={tablePolicy?.copy?.allowed===true} canExport={tablePolicy?.allowed===true}
