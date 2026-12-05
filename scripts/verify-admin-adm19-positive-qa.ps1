@@ -20,12 +20,10 @@ if($Tenant.ToString() -notin $tenantIds -or $ForeignTenant.ToString() -notin $te
  throw 'La recette utilise uniquement les tenants synthétiques DEMO référencés.'
 }
 
-$actorDirectory=@{
- admin=@('orion-freelance','reader','actors-orion-totp.dpapi.json')
- dg=@('nexa-conseil','approver','actors-nexa-conseil-workflow-totp.dpapi.json')
- daf=@('asteria-industries','approver','actors-asteria-industries-workflow-totp.dpapi.json')
+if($Profile -ne 'admin'){
+ throw "ADM19_AUTHORITY_UNAVAILABLE. Le profil $Profile requiert un rôle métier canonique distinct."
 }
-$slug,$actor,$factorFile=$actorDirectory[$Profile]
+$slug,$actor,$factorFile='orion-freelance','reader','actors-orion-totp.dpapi.json'
 $email="$slug.$actor@demo360.example.test"
 $vault=Join-Path $env:LOCALAPPDATA "P6ONE/demo360-free-$ref"
 $actors=Get-Content -Raw -LiteralPath (Join-Path $vault 'actors.dpapi.json') | ConvertFrom-Json

@@ -12,8 +12,8 @@ const tenants={
 };
 const profiles={
  admin:{role:"admin",page:"admin/utilisateurs",section:"admin"},
- dg:{role:"direction",page:"pilotage",section:"pilotage"},
- daf:{role:"direction",page:"finance",section:"finance"},
+ dg:{role:null,page:"pilotage",section:"pilotage"},
+ daf:{role:null,page:"finance",section:"finance"},
 };
 
 export function adm19Scenario([build,profile,tenant,foreign,email,...extra]){
@@ -23,6 +23,12 @@ export function adm19Scenario([build,profile,tenant,foreign,email,...extra]){
   throw Error("Usage: node verify-admin-adm19-positive-qa-browser.mjs <build> <admin|dg|daf> <tenant UUID> <foreign tenant UUID> <synthetic email>");
  }
  return {build,profile,tenant,foreign,email,slug:tenants[tenant],...profiles[profile]};
+}
+
+export function assertAdm19RecipeAvailable(scenario){
+ // The two navigation personas share legacy "direction". A selected persona is
+ // no evidence of a distinct, persisted business role in the canonical catalogue.
+ if(!scenario.role)throw Error(`ADM19_AUTHORITY_UNAVAILABLE: ${scenario.profile} requires a distinct canonical business role.`);
 }
 
 export function assertAdm19Profile(self){
@@ -35,6 +41,7 @@ export function assertAdm19Profile(self){
 }
 
 export function assertAdm19Authority(context,authority,foreign,scenario){
+ assertAdm19RecipeAvailable(scenario);
  assert.equal(context?.status,200,"The exact tenant's UI context is unavailable.");
  assert.equal(context.exactTenant,true,"The canonical context did not identify the expected tenant.");
  assert.equal(context.isFounder,false,"The expected authority is tenant-only.");
@@ -139,6 +146,7 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const useVault=args.at(-1)==="--synthetic-vault-stdin";
  if(useVault)args.pop();
  const scenario=adm19Scenario(args);
+ assertAdm19RecipeAvailable(scenario);
  if(useVault&&(origin!=="https://demo.p6one.com"||!/^[a-f0-9]{40}$/.test(scenario.build)))
   throw new Error("The vault ADM-19 recipe requires the exact public DEMO release.");
  const credential=useVault?await readVaultCredential(scenario.email):null;
