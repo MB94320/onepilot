@@ -1,9 +1,10 @@
-param()
+param([switch]$Consumer)
 Push-Location (Split-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) -Parent)
 try {
 $ErrorActionPreference='Stop'
 $stage=Join-Path ([IO.Path]::GetTempPath()) ('p6-absences-'+[guid]::NewGuid().ToString('N'))
 $env:P6ONE_ABSENCE_FIXTURE_STAGE=$stage
+$env:P6ONE_ABSENCE_FIXTURE_CONSUMER=if($Consumer){'1'}else{'0'}
 $container='p6-absences-'+[guid]::NewGuid().ToString('N')
 $started=$false
 try {
@@ -27,6 +28,14 @@ for(const m of v2.matchAll(/\(\d+,'p6one_project_capacity_private\.staffing_capa
 if(edits!==3)throw Error('staffing fixture exact v2 edit count');
 for(const f of fs.readdirSync(root).filter(n=>n.startsWith('admin-project-absence-signal-private')))fs.writeFileSync(out+'/'+f,read(f));
 fs.writeFileSync(out+'/staffing-capacity-definition.fixture.sql',def+'\n');
+if(process.env.P6ONE_ABSENCE_FIXTURE_CONSUMER==='1'){
+  const test='admin-project-absence-signal-private.test.pg.sql';
+  const source=read(test);
+  const match=" 'a positive booking on one day and a zero-hour booking on the absent day cannot create a third impacted contributor');\nROLLBACK;";
+  if(source.split(match).length!==2)throw Error('missing exact positive private signal fixture');
+  for(const name of fs.readdirSync(root).filter(n=>n.startsWith('admin-project-absence-signal-consumer')||n.startsWith('admin-project-absence-signal-publication')))fs.writeFileSync(out+'/'+name,read(name));
+  fs.writeFileSync(out+'/'+test,source.replace(match,match+'\n\\ir admin-project-absence-signal-consumer.test.pg.sql'));
+}
 
 '@ | node -
 if($LASTEXITCODE -ne 0){throw 'Fixture staging failed'}

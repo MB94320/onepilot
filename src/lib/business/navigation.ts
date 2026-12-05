@@ -2,6 +2,7 @@ import {businessLabel} from './labels.ts';
 import {delegatedPlanningRequest,delegatedWbsRelativePath} from '../projects/planningWorkspaceNavigation.ts';
 import {staffingWorkspaceQuery} from '../projects/staffingWorkspaceNavigation.ts';
 import {scopedWorkspaceRoutes} from './scopedWorkspaceRoutes.ts';
+import {projectAbsenceMonth,projectAbsenceMonths,projectAbsenceView} from '../projects/projectAbsenceSignal.ts';
 /** Compact shell destinations. This registry never grants an entitlement or permission. */
 export const BusinessNavigationRegistry=[
  {key:'home',label:'Accueil',module:'pilotage',href:'/dashboard',local:['Vue personnelle']},
@@ -21,10 +22,17 @@ type ScopedProjectDestination<S extends string>={scope:S;project_id:string;code:
 export type ScopedProjectNavigation={organization_id:string;project_scope_only:boolean;complete:boolean;
  destinations: ScopedProjectDestination<typeof scopedWorkspaceRoutes.planning.scope>[];
  staffing_destinations?:ScopedProjectDestination<typeof scopedWorkspaceRoutes.staffing.scope>[];
- staffing_complete?:boolean};
+ staffing_complete?:boolean;
+ absence_destinations?:ScopedProjectDestination<typeof scopedWorkspaceRoutes.absences.scope>[];
+ absence_complete?:boolean};
 
 export function delegatedStaffingRelativePath(projectId:string){
  return delegatedWbsRelativePath(projectId)?`${scopedWorkspaceRoutes.staffing.path}/${projectId.toLowerCase()}`:null;
+}
+
+export function delegatedAbsencesRelativePath(projectId:string){
+ const path=delegatedStaffingRelativePath(projectId);
+ return path?path+"?"+new URLSearchParams({view:projectAbsenceView}):null;
 }
 
 function readProjectDestinations<S extends string>(value:unknown,expectedScope:S):ScopedProjectDestination<S>[]|null{
@@ -48,10 +56,19 @@ export function readScopedProjectNavigation(value:unknown,tenantId:string):Scope
  const destinations=readProjectDestinations(data.destinations,scopedWorkspaceRoutes.planning.scope);
  if(!destinations)return null;
  const result:ScopedProjectNavigation={organization_id:tenantId,project_scope_only:data.project_scope_only,complete:data.complete,destinations};
- if(data.staffing_destinations===undefined&&data.staffing_complete===undefined)return result;
- const staffing_destinations=readProjectDestinations(data.staffing_destinations,scopedWorkspaceRoutes.staffing.scope);
- if(!staffing_destinations||typeof data.staffing_complete!=="boolean")return null;
- return {...result,staffing_destinations,staffing_complete:data.staffing_complete};
+ if(data.staffing_destinations!==undefined||data.staffing_complete!==undefined){
+  const staffing=readProjectDestinations(data.staffing_destinations,scopedWorkspaceRoutes.staffing.scope);
+  if(!staffing||typeof data.staffing_complete!=="boolean")return null;
+  result.staffing_destinations=staffing;
+  result.staffing_complete=data.staffing_complete;
+ }
+ if(data.absence_destinations!==undefined||data.absence_complete!==undefined){
+  const absences=readProjectDestinations(data.absence_destinations,scopedWorkspaceRoutes.absences.scope);
+  if(!absences||typeof data.absence_complete!=="boolean")return null;
+  result.absence_destinations=absences;
+  result.absence_complete=data.absence_complete;
+ }
+ return result;
 }
 
 export type ScopedBusinessDestination={module:"projects"|"pilotage"|"admin";href:string;label:string};
@@ -65,6 +82,10 @@ export function scopedBusinessDestinations(canAccessPilotageRegistry:boolean,pro
  for(const item of project?.staffing_destinations??[]){
   const href=delegatedStaffingRelativePath(item.project_id);
   if(href)links.push({module:scopedWorkspaceRoutes.staffing.module,href,label:[item.code,item.name,"Staffing"].filter(Boolean).join(" · ")});
+ }
+ for(const item of project?.absence_destinations??[]){
+  const href=delegatedAbsencesRelativePath(item.project_id);
+  if(href)links.push({module:scopedWorkspaceRoutes.absences.module,href,label:[item.code,item.name,"Absences"].filter(Boolean).join(" · ")});
  }
  const auditLink=audit&&delegatedAuditDestination(audit.canRead,audit.english);
  if(auditLink)links.push(auditLink);
@@ -114,6 +135,16 @@ export function recentBusinessRoute(path:string,search:Pick<URLSearchParams,"get
 export function scopedProjectRouteNavigation(path:string,search:Pick<URLSearchParams,"getAll">,project:ScopedProjectNavigation|null){
  const staffingPath=scopedWorkspaceRoutes.staffing.path;
  if(path===staffingPath||path.startsWith(staffingPath+"/")){
+  const views=search.getAll("view");
+  if(views.includes(projectAbsenceView)){
+   const item=project?.absence_destinations?.find(destination=>delegatedStaffingRelativePath(destination.project_id)===path);
+   if(views.length!==1||!item)return {kind:"denied"} as const;
+   const months=search.getAll("month");
+   const month=projectAbsenceMonth(months.length>1?months:months[0],projectAbsenceMonths());
+   const badgeHref=delegatedAbsencesRelativePath(item.project_id);
+   const href=badgeHref&&month?(months.length?badgeHref+"&"+new URLSearchParams({month}):badgeHref):null;
+   return {kind:"scoped",badgeHref,href,label:[item.code,item.name,"Absences"].filter(Boolean).join(" · ")} as const;
+  }
   const item=project?.staffing_destinations?.find(destination=>delegatedStaffingRelativePath(destination.project_id)===path);
   if(!item)return {kind:"denied"} as const;
   const {view,period,query}=staffingWorkspaceQuery(search);

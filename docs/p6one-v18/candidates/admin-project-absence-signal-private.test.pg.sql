@@ -95,6 +95,14 @@ SELECT public.fixture_assert(p6one_project_capacity_private.staffing_capacity(:'
  'existing full Staffing calculation is identical after extraction');
 SELECT public.fixture_assert(p6one_project_capacity_private.project_absence_signal(:'tenant',:'project',:'month')->>'status'='unavailable',
  'two contributors, neighbor, other tenant and unbooked date do not make a releasable signal');
+BEGIN;
+INSERT INTO public.project_staffing_assignments
+ SELECT gen_random_uuid(),id,:'project',:'tenant',NULL,0,'active',:'month'::date+1,:'month'::date+1
+ FROM test_workers WHERE n=3;
+SELECT public.fixture_assert(p6one_project_capacity_private.project_absence_signal(:'tenant',:'project',:'month')->>'status'='unavailable',
+ 'a positive booking on one day and a zero-hour booking on the absent day cannot create a third impacted contributor');
+ROLLBACK;
+
 INSERT INTO public.hr_absence_requests
  SELECT :'tenant',id,:'absence_type',:'month',:'month','full_day','full_day','manager_approved','private-third'
  FROM test_workers WHERE n=3;

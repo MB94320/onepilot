@@ -479,19 +479,33 @@ SET fixture.session = '30000000-0000-4000-8000-000000000057';
   if($ProjectAbsences){
     $files=@('admin-project-absence-scope.sql','admin-project-absence-scope-rollback.sql','admin-project-absence-scope.test.pg.sql',
       'admin-project-absence-signal-publication.sql','admin-project-absence-signal-publication-rollback.sql',
-      'admin-project-absence-signal-consumer.sql','admin-project-absence-signal-consumer-rollback.sql')
+      'admin-project-absence-signal-consumer.sql','admin-project-absence-signal-consumer-rollback.sql',
+      'admin-access-delegation-finance-overview.sql','admin-access-delegation-finance-overview-rollback.sql',
+      'admin-access-delegation-finance-overview.test.pg.sql','admin-access-delegation-ged-audience.sql',
+      'admin-access-delegation-ged-audience-rollback.sql','admin-access-delegation-ged-audience.test.pg.sql',
+      'admin-daf-audited-project-authority.sql','admin-daf-audited-project-authority-rollback.sql',
+      'admin-daf-audited-project-authority.test.pg.sql')
     foreach($file in $files){
       Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
       $sqlFiles+=$file
     }
-    $fixture=Join-Path $stage 'admin-access-delegation-project-objects.test.pg.sql'
-    $scopeSql=[IO.File]::ReadAllText($fixture)
-    $scopeAnchor='\ir admin-access-delegation-project-objects-rollback.sql'
-    if(!$scopeSql.Contains($scopeAnchor)){throw 'Missing project object baseline for Absences'}
-    [IO.File]::WriteAllText($fixture,$scopeSql.Replace($scopeAnchor,
-      ('\ir admin-project-absence-scope.test.pg.sql' + [char]10 + $scopeAnchor)),$utf)
+    # Keep DAF and GED installed while exercising the Absences contract.
+    $absencesChain=@(
+      @{parent='admin-access-delegation-project-objects'; child='admin-access-delegation-finance-overview'},
+      @{parent='admin-access-delegation-finance-overview'; child='admin-access-delegation-ged-audience'},
+      @{parent='admin-access-delegation-ged-audience'; child='admin-daf-audited-project-authority'},
+      @{parent='admin-daf-audited-project-authority'; child='admin-project-absence-scope'}
+    )
+    foreach($step in $absencesChain){
+      $fixture=Join-Path $stage ($step.parent+'.test.pg.sql')
+      $scopeSql=[IO.File]::ReadAllText($fixture)
+      $scopeAnchor='\ir '+$step.parent+'-rollback.sql'
+      if(!$scopeSql.Contains($scopeAnchor)){throw ('Missing Absences fixture dependency '+$step.parent)}
+      $childTest='\ir '+$step.child+'.test.pg.sql'
+      [IO.File]::WriteAllText($fixture,$scopeSql.Replace($scopeAnchor,($childTest+[char]10+$scopeAnchor)),$utf)
+    }
   }
-  if($GedAudience){
+  if($GedAudience -and !$ProjectAbsences){
     $files=@('admin-access-delegation-ged-audience.sql','admin-access-delegation-ged-audience-rollback.sql','admin-access-delegation-ged-audience.test.pg.sql')
     foreach($file in $files){
       Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
