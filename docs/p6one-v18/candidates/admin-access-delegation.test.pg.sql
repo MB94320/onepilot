@@ -158,6 +158,11 @@ SELECT public.assert_case(NOT EXISTS(SELECT FROM public.fixture_finance_event WH
 SELECT public.assert_case(public.p6one_authorize(:'org','projects','READ','project',:'project'),'effective temporary grant');
 RESET ROLE;
 SELECT public.assert_case((SELECT count(*) FROM public.canonical_audit_events)=4,'audit records');
+SELECT public.assert_case(EXISTS(SELECT FROM public.canonical_audit_events
+ WHERE target_id=:'temporary_id' AND actor_user_id=:'admin' AND organization_id=:'org'
+   AND action_key='admin.access_delegation.create' AND result='success'
+   AND metadata->>'authority_source'='tenant_admin'),
+ 'the tenant administrator signs the bounded delegation under their own identity');
 
 \ir admin-access-delegation-rollback.sql
 SELECT public.assert_case(to_regprocedure('public.p6_admin_access_delegation_options(uuid)') IS NULL
