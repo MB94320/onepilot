@@ -1,5 +1,5 @@
-param([switch]$AcceptanceOnly, [switch]$ReferenceWidth, [switch]$TenantMode, [switch]$EvidenceReview, [switch]$EvidenceObjectReview, [switch]$EvidenceObjectGrant, [switch]$EvidenceCanonicalNumber)
-if (@($AcceptanceOnly,$ReferenceWidth,$TenantMode,$EvidenceReview,$EvidenceObjectReview,$EvidenceObjectGrant,$EvidenceCanonicalNumber).Where({$_}).Count -gt 1) {
+param([switch]$AcceptanceOnly, [switch]$ReferenceWidth, [switch]$TenantMode, [switch]$EvidenceReview, [switch]$EvidenceObjectReview, [switch]$EvidenceObjectGrant, [switch]$EvidenceCanonicalNumber, [switch]$EvidenceStorageInsert)
+if (@($AcceptanceOnly,$ReferenceWidth,$TenantMode,$EvidenceReview,$EvidenceObjectReview,$EvidenceObjectGrant,$EvidenceCanonicalNumber,$EvidenceStorageInsert).Where({$_}).Count -gt 1) {
   throw 'Select exactly one specialty on the full BL/BdF chain'
 }
 
@@ -59,7 +59,7 @@ try {
       'docs/p6one-v18/candidates/founder-v51-canonical-authority-rollback.sql'
     )
   }
-  if ($EvidenceReview -or $EvidenceObjectReview -or $EvidenceCanonicalNumber) {
+  if ($EvidenceReview -or $EvidenceObjectReview -or $EvidenceCanonicalNumber -or $EvidenceStorageInsert) {
     $paths += @(
       "$candidates/finance-billing-bl-evidence-intake.test.pg.sql",
       "$candidates/finance-billing-bl-evidence-intake.sql",
@@ -90,6 +90,13 @@ try {
       "$candidates/finance-billing-bl-evidence-canonical-number.sql",
       "$candidates/finance-billing-bl-evidence-canonical-number-rollback.sql",
       "$candidates/finance-billing-bl-evidence-canonical-number.test.pg.sql"
+    )
+  }
+  if ($EvidenceStorageInsert) {
+    $paths += @(
+      "$candidates/finance-billing-bl-evidence-storage-insert.sql",
+      "$candidates/finance-billing-bl-evidence-storage-insert-rollback.sql",
+      "$candidates/finance-billing-bl-evidence-storage-insert.test.pg.sql"
     )
   }
   foreach ($path in $paths) {
@@ -125,7 +132,8 @@ try {
     if (!$LASTEXITCODE) { break }
     Start-Sleep -Seconds 1
   }
-  $suite = if ($EvidenceCanonicalNumber) { "$candidates/finance-billing-bl-evidence-canonical-number.test.pg.sql" }
+  $suite = if ($EvidenceStorageInsert) { "$candidates/finance-billing-bl-evidence-storage-insert.test.pg.sql" }
+    elseif ($EvidenceCanonicalNumber) { "$candidates/finance-billing-bl-evidence-canonical-number.test.pg.sql" }
     elseif ($EvidenceObjectGrant) { "$candidates/finance-billing-bl-evidence-object-grant.test.pg.sql" }
     elseif ($EvidenceObjectReview) { "$candidates/finance-billing-bl-evidence-object-review.test.pg.sql" }
     elseif ($EvidenceReview) { "$candidates/finance-billing-bl-evidence-review.test.pg.sql" }
