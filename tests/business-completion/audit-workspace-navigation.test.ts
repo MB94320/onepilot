@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import type {ReactElement} from 'react';
 import ts from 'typescript';
+import {auditRegistryReadAuthority} from '../../src/lib/server/auditRegistryReadAuthority.ts';
 import {readAuditScope,auditScopeChange,auditWorkspaceQuery,clearAuditScope,auditProjectOrigin,auditRecordHref,auditProjectHref,auditActionsHref,auditNonconformitiesHref,auditEvidenceRegisterHref,auditEvidenceReturnHref,auditRegisterHref,auditReturnProjectId,auditUnavailableRegistryDetail,projectAuditRegisterHref,projectAuditResponseHref} from '../../src/lib/projects/auditWorkspaceNavigation.ts';
 test('Audit scope survives view/cursor changes and complete URL reconstruction',()=>{
  let query=new URLSearchParams('pageView=register&auditId=a1&themeId=t1&questionId=q1&projectId=p1');
@@ -158,6 +159,7 @@ test('Audit registry READ and audit feature READ are independent of the exact Pr
  assert.equal(calls.length,2);
  const api=compile('src/app/api/organizations/[orgId]/quality/audits/route.ts',{
   'next/server':{NextResponse:Response},
+  '@/lib/server/auditRegistryReadAuthority':{auditRegistryReadAuthority},
   '@/lib/server/auth/uiContext':{getUiContext:async()=>({tenants:[{id:tenant,slug:orgId}]})},
   '@/lib/projects/auditPublicReadModel':{auditSummaryColumns:'id',auditThemeColumns:'id',auditQuestionColumns:'id'},
   '@/lib/supabase/server':{createClient:async()=>({
