@@ -5,7 +5,10 @@ GRANT USAGE ON SCHEMA p6one_demo_ged TO authenticated;
 ALTER TABLE public.platform_access_grants ADD COLUMN IF NOT EXISTS can_export boolean;
 ALTER TABLE public.platform_document_catalog ADD COLUMN IF NOT EXISTS archived_at timestamptz, ADD COLUMN IF NOT EXISTS download_url text;
 ALTER TABLE public.document_versions ADD COLUMN IF NOT EXISTS status text, ADD COLUMN IF NOT EXISTS classification text, ADD COLUMN IF NOT EXISTS metadata jsonb;
--- Exact previously deployed Storage and download definitions, used as the drift baseline.
+-- Exact deployed definitions. Rebuild the two space-only lines that contribute to pg_proc.prosrc.
+DO $storage_fixture$
+BEGIN
+ EXECUTE replace(replace($definition$
 CREATE OR REPLACE FUNCTION p6one_demo_ged.object_allowed(p_name text, p_write boolean)
  RETURNS boolean
  LANGUAGE plpgsql
@@ -51,7 +54,7 @@ BEGIN
       AND CASE WHEN jsonb_typeof(to_jsonb(g)->'action_keys')='array' AND to_jsonb(g)->'action_keys'<>'[]'::jsonb
         THEN (to_jsonb(g)->'action_keys') ? 'export' ELSE g.can_export END
   ) qualifying;
-
+-- fixture-source-two-spaces
   IF p_name='d3600000-0000-4000-8003-000000000000/886085a3-3921-475b-9f0d-8b12394494d7/3d3e6995-c908-4890-8fae-02b2d4f718f7/restitution-orion-v2.pdf' AND actor IN ('4ddde8a0-fd6e-44fe-87bf-44dcf49a0ad2'::uuid,'e7af808c-d543-4085-9f55-9279840bb5a0'::uuid,'206336aa-ad97-4f15-ba3e-0de7cd64ab13'::uuid)
     AND EXISTS (SELECT FROM public.canonical_access_grants g WHERE g.organization_id=tenant AND g.user_id=actor
       AND g.module_key='documents' AND g.permission_key='EXPORT' AND g.scope_key='document' AND g.scope_id='3d3e6995-c908-4890-8fae-02b2d4f718f7'::uuid
@@ -78,7 +81,7 @@ BEGIN
                 THEN (to_jsonb(g)->'action_keys') ? 'export' ELSE g.can_export END)
     THEN RETURN false; END IF;
   ELSIF export_allowed IS NOT TRUE THEN RETURN false; END IF;
-
+-- fixture-source-one-space
   IF cardinality(parts)=3 THEN
     RETURN EXISTS (SELECT FROM public.platform_document_catalog d WHERE d.id=document AND d.organization_id=tenant
       AND d.archived_at IS NULL AND btrim(d.download_url)=bound_reference);
@@ -92,6 +95,9 @@ BEGIN
       AND v.metadata->>'privateFileReference'=bound_reference
   );
 END $function$;
+$definition$, '-- fixture-source-two-spaces', repeat(chr(32),2)),
+ '-- fixture-source-one-space', chr(32));
+END $storage_fixture$;
 
 CREATE OR REPLACE FUNCTION public.p6_ged_exact_version_export(p_tenant uuid, p_document uuid, p_version uuid)
  RETURNS boolean
