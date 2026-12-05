@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
+import {financeValuationCopy} from '../../src/components/finance/financeValuationCopy.ts';
 import {financeLatestPortfolioForecast,financePeriodForecast,summarizeFinancePeriods} from '../../src/lib/business/financePeriods.ts';
 
 test('Atlas keeps its canonical cost and derives ETC and EAC without double counting the breakdown',()=>{
@@ -27,10 +28,28 @@ test('portfolio forecast uses only the latest dated snapshot of each project',()
 test('Finance exposes and validates the explicit ETC while EAC remains derived',()=>{
  const source=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
  assert.match(source,/financePeriodForecast\(row\)/);
- assert.match(source,/label: isValuation\?valuationCopy\.columns\.etc:"ETC · reste à dépenser"/);
- assert.match(source,/label: isValuation\?valuationCopy\.columns\.eac:"EAC · coût à terminaison"/);
+ for(const field of ['etc','eac'] as const){
+  assert.match(source,new RegExp('key: "'+field+'", label: valuationCopy\\.columns\\.'+field));
+  assert.match(financeValuationCopy.FR.columns[field],new RegExp('^'+field.toUpperCase()+' · '));
+  assert.match(financeValuationCopy.EN.columns[field],new RegExp('^'+field.toUpperCase()+' · '));
+  assert.notEqual(financeValuationCopy.FR.columns[field],financeValuationCopy.EN.columns[field]);
+ }
  assert.match(source,/forecast_to_complete:forecastToComplete/);
  assert.match(source,/forecastToComplete===null\|\|forecastToComplete<0/);
  assert.match(source,/ETC\) est obligatoire et ne peut pas être négatif, y compris lorsqu’il vaut zéro/);
  assert.doesNotMatch(source,/forecast_cost_amount\s*\+\s*forecast_to_complete/);
+});
+
+
+test('portfolio forecast leaves a duplicated latest snapshot unresolved regardless of input order',()=>{
+ const older={project_id:'p1',period_start:'2026-09-01',actual_cost:50,forecast_to_complete:200};
+ const current={project_id:'p1',period_start:'2026-10-01',actual_cost:80,forecast_to_complete:150};
+ const duplicate={...current,project_id:'P1',forecast_to_complete:500};
+ const other={project_id:'p2',period_start:'2026-10-01',actual_cost:20,forecast_to_complete:30};
+ const expected={etc:null,eac:null,projectCount:1,incompleteProjectCount:0,excludedPeriodCount:2};
+ assert.deepEqual(financeLatestPortfolioForecast([older,current,duplicate,other]),expected);
+ assert.deepEqual(financeLatestPortfolioForecast([other,duplicate,current,older]),expected);
+ const later={...current,period_start:'2026-11-01'};
+ assert.deepEqual(financeLatestPortfolioForecast([current,duplicate,later,other]),
+  {etc:180,eac:280,projectCount:2,incompleteProjectCount:0,excludedPeriodCount:0});
 });

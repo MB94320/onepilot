@@ -1059,7 +1059,12 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const english=language==='EN';
   const workflowBusinessSections: Record<FinanceOperationsMode,{key:FinanceSection;label:string}[]> = {
     overview: [],
-    margins: [...(canShowTimeCosts||inTimeCosts?[{key:'time-costs' as const,label:workflowCopy.timeCosts}]:[]),{key:'cutoff',label:workflowCopy.cutOffAndClose}],
+    margins: [
+      {key:'forecast',label:workflowCopy.forecast},
+      {key:'profitability',label:workflowCopy.profitability.title},
+      ...(canShowTimeCosts||inTimeCosts?[{key:'time-costs' as const,label:workflowCopy.timeCosts}]:[]),
+      {key:'cutoff',label:workflowCopy.cutOffAndClose},
+    ],
     billing: [{key:'delivery',label:english?'Delivery notes':'Bons de livraison'},{key:'billing-requests',label:english?'Billing requests':'Bons de facturation'},{key:'billing-invoices',label:english?'Invoices':'Factures'}],
     cash: [{key:'cash-projection',label:english?'Forecasts':'Prévisions'},{key:'cash-schedule',label:english?'Payment schedule':'Échéancier'}],
     collections: [{key:'aging',label:workflowCopy.aging},{key:'follow-ups',label:english?'Follow-ups':'Relances'}],
@@ -1263,7 +1268,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     {key:"forecast",label:workflowCopy.predictedCosts,color:p6ChartMetrics.revenue},
     {key:"actual",label:workflowCopy.actualPeriodCosts,color:p6ChartMetrics.cost},
   ];
-  const costTrajectory=(forecastRows.length===1?filteredForecastPeriods:[])
+  const costTrajectory=(forecastRows.length===1&&forecastPeriods?.excludedPeriodCount===0?filteredForecastPeriods:[])
     .filter(period=>/^\d{4}-(?:0[1-9]|1[0-2])-\d{2}$/.test(period.period_start))
     .map(period=>({month:collectionMonth(period.period_start),etc:period.etc,eac:period.eac}));
   const trajectorySeries=[

@@ -43,23 +43,28 @@ export function financePeriodForecast(row:FinancePeriod){
 
 /** Portfolio ETC/EAC uses one latest dated snapshot per project, never every historical period. */
 export function financeLatestProjectPeriods<T extends FinancePeriod>(rows:readonly T[]){
- const latest=new Map<string,{date:string;row:T}>();
+ const latest=new Map<string,{date:string;row:T;count:number}>();
  let excludedPeriodCount=0;
  for(const row of rows){
   const projectId=typeof row.project_id==='string'?row.project_id.trim().toLowerCase():'';
   const date=financeDate(row.period_start);
   if(!projectId||date===null){excludedPeriodCount++;continue;}
   const previous=latest.get(projectId);
-  if(!previous||date>=previous.date)latest.set(projectId,{date,row});
+  if(!previous||date>previous.date)latest.set(projectId,{date,row,count:1});
+  else if(date===previous.date)previous.count++;
  }
- return {periods:[...latest.values()].map(({row})=>row),excludedPeriodCount};
+ const periods:T[]=[];
+ for(const {row,count} of latest.values()){
+  if(count===1)periods.push(row);
+  else excludedPeriodCount+=count;
+ }
+ return {periods,excludedPeriodCount};
 }
 
 export function financeLatestPortfolioForecast(rows:readonly FinancePeriod[]){
  const {periods,excludedPeriodCount}=financeLatestProjectPeriods(rows);
  const forecasts=periods.map(financePeriodForecast);
- // An undated/unlinked row may be the latest record or an otherwise absent
- // project. Report the coverage gap without asserting an exhaustive total.
+ // An ambiguous latest snapshot or an unlinked period leaves portfolio coverage incomplete.
  return {
   etc:excludedPeriodCount?null:sum(forecasts.map(row=>row.etc)),
   eac:excludedPeriodCount?null:sum(forecasts.map(row=>row.eac)),
