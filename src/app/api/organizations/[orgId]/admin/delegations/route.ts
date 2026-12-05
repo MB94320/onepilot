@@ -1,8 +1,8 @@
 import {NextResponse} from "next/server";
 import {getAdminContext} from "@/lib/server/admin/context";
-import {readAdminBusinessObjectDelegationOffers,readAdminPilotageDelegationOffers,readAdminProjectDelegationOffers,readManagedAdminAccess} from "@/lib/server/admin/accessDelegation";
+import {readAdminBusinessObjectDelegationOffers,readAdminTenantDelegationOffers,readAdminProjectDelegationOffers,readManagedAdminAccess} from "@/lib/server/admin/accessDelegation";
 import {AdminDenied} from "@/lib/admin/adminContext";
-import {adminDelegationObjectId,isAdminBusinessObjectDelegationScope,isAdminProjectDelegationScope,PILOTAGE_ACCESS_SHARING_SCOPE} from "@/lib/admin/adminAccessDelegation";
+import {adminDelegationObjectId,isAdminBusinessObjectDelegationScope,isAdminProjectDelegationScope,isAdminTenantDelegationScope} from "@/lib/admin/adminAccessDelegation";
 import {createClient} from "@/lib/supabase/server";
 
 const headers={"Cache-Control":"private, no-store"};
@@ -14,10 +14,10 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
  const objects=query.getAll("object");
  const scopes=query.getAll("scope");
  const scope=scopes[0]??"project";
- const personal=scope===PILOTAGE_ACCESS_SHARING_SCOPE;
+ const tenantScope=isAdminTenantDelegationScope(scope);
  const businessObject=isAdminBusinessObjectDelegationScope(scope);
  const validScope=businessObject ? projects.length===0&&objects.length===1&&adminDelegationObjectId(objects[0])
-  : objects.length===0&&(personal ? projects.length===0
+  : objects.length===0&&(tenantScope ? projects.length===0
     : isAdminProjectDelegationScope(scope)&&(projects.length===1&&adminDelegationObjectId(projects[0])||projects.length===0&&scopes.length===0));
  if(values.length!==1||!adminDelegationObjectId(values[0])||scopes.length>1||!validScope)
   return NextResponse.json({error:"VALIDATION_ERROR"},{status:400,headers});
@@ -34,8 +34,8 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
    return NextResponse.json({organization_id:context.activeTenantId,user_id:recipient,scope_key:scope,
     scope_id:objectId,checked_at:result.checked_at,options:result.options},{headers});
   }
-  if(personal){
-   const result=await readAdminPilotageDelegationOffers(db,context.activeTenantId,recipient);
+  if(tenantScope){
+   const result=await readAdminTenantDelegationOffers(db,context.activeTenantId,recipient,scope);
    if(!result.ok)return NextResponse.json({error:result.status===403?"FORBIDDEN":"SOURCE_OF_TRUTH_UNAVAILABLE"},{status:result.status,headers});
    return NextResponse.json({organization_id:context.activeTenantId,user_id:recipient,scope_key:scope,
     scope_id:context.activeTenantId,checked_at:result.checked_at,options:result.options},{headers});

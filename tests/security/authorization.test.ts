@@ -510,3 +510,25 @@ test("an executive role requires the canonical decision and the same exact legac
     simulation:{organizationId:"org-a",role:"finance_director",sessionId:"sim"},
   }),"INVALID_ROLE",403);
 });
+
+
+test("the DAF delegation authorizes only Vue financière READ while preserving independent vetoes", async () => {
+  const request = {orgId:"tenant-a", module:"finance", submodule:"finance.overview", action:"view", authorizeMembershipRoles:false} as const;
+  const {port} = makePort({
+    getMembership:async tenant => tenant==="org-a" ? {role:"finance_director",status:"active"} : null,
+    getCanonicalTenantDecision:async tenant => tenant==="org-a",
+    getGrants:async () => [],
+    getFinanceOverviewDelegation:async tenant => tenant==="org-a" ? "allow" : "none",
+  });
+  assert.equal((await createOrganizationAccessGuard(port)(request)).decisionSource,"canonical_tenant");
+  for (const change of [{action:"export" as const},{action:"edit" as const},{submodule:"finance.billing"}]) {
+    await expectError(createOrganizationAccessGuard(port)({...request,...change}),"GRANT_DENIED",403);
+  }
+  await expectError(createOrganizationAccessGuard(port)({...request,orgId:"tenant-b"}),"NO_MEMBERSHIP",403);
+  await expectError(createOrganizationAccessGuard({...port,getFinanceOverviewDelegation:async()=>"none"})(request),"GRANT_DENIED",403);
+  await expectError(createOrganizationAccessGuard({...port,getFinanceOverviewDelegation:async()=>"deny"})(request),"EXPLICIT_DENY",403);
+  await expectError(createOrganizationAccessGuard({...port,getCanonicalTenantDecision:async()=>false})(request),"GRANT_DENIED",403);
+  await expectError(createOrganizationAccessGuard({...port,getGrants:async()=>[
+    {...baseGrant,moduleKey:"finance",submoduleKeys:["finance.overview"],effect:"deny"},
+  ]})(request),"EXPLICIT_DENY",403);
+});

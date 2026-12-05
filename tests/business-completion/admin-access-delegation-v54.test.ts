@@ -240,8 +240,8 @@ test("the Pilotage offer and write stay on the exact tenant scope and expiry",as
   assert.equal(denied.calls.length,expectedReads);
  }
  const dialog=readFileSync("src/components/admin/AdminAccessDelegationDialog.tsx","utf8");
- assert.match(dialog,/const scopeId=personal\?tenantId:/);
- assert.match(dialog,/adminPilotageDelegationOffers\(data,tenantId,recipientId\)/);
+ assert.match(dialog,/const scopeId=tenantScope\?tenantId:/);
+ assert.match(dialog,/adminTenantDelegationOffers\(data,tenantId,recipientId,scope\)/);
 });
 
 test("draft delegation cannot fall back to permanent access when an expiry is missing or invalid",()=>{
@@ -393,4 +393,63 @@ test("external recipient receives only the explicitly returned WBS read option",
  assert.deepEqual(contract.adminDelegationOptionsForRecipient([projectRead,option],"external"),[]);
  assert.deepEqual(contract.adminDelegationOptionsForRecipient(options,"member"),options);
  assert.deepEqual(contract.adminDelegationOptionsForRecipient(options,"owner"),[]);
+});
+
+test("one timed Absences consultation cannot grant Staffing, RH parent or external access",()=>{
+ const absence={module_key:"resources",permission_key:"READ",scope_key:"resources.absences"};
+ assert.equal(contract.isAdminProjectDelegationOption(absence),true);
+ assert.equal(contract.isAdminProjectDelegationOption({...absence,permission_key:"WRITE"}),false);
+ assert.equal(contract.isAdminProjectDelegationOption({...absence,module_key:"projects"}),false);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([absence],"external"),[]);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...absence,scope_id:project,ends_at:null}),false);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...absence,scope_id:project,ends_at:end}),true);
+ const offer={organization_id:tenant,user_id:user,scope_key:absence.scope_key,scope_id:project,checked_at:start};
+ assert.deepEqual(contract.adminProjectDelegationOffers({...offer,options:[{...absence,max_ends_at:end}]},tenant,user,project,"resources.absences"),[{...absence,max_ends_at:end}]);
+ assert.equal(contract.adminProjectDelegationOffers({...offer,options:[{...absence,max_ends_at:null}]},tenant,user,project,"resources.absences"),null);
+});
+
+test("the GED audience offer binds a timed EXPORT to a single internal actor and version",()=>{
+ const option={module_key:"documents",permission_key:"EXPORT",scope_key:"document"};
+ const offer={organization_id:tenant,user_id:user,scope_key:"document",scope_id:project,checked_at:start,
+  options:[{...option,max_ends_at:end}]};
+ assert.deepEqual(contract.adminBusinessObjectDelegationOffers(offer,tenant,user,project,"document"),offer.options);
+ assert.equal(contract.adminBusinessObjectDelegationOffers(offer,tenant,other,project,"document"),null);
+ assert.equal(contract.adminBusinessObjectDelegationOffers({...offer,scope_id:other},tenant,user,project,"document"),null);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([option],"external"),[]);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...option,scope_id:project,ends_at:end}),true);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...option,scope_id:project,ends_at:null}),false);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...option,scope_id:project,permission_key:"WRITE",ends_at:end}),false);
+});
+
+test("the finance overview offer is tenant-bound, timed and limited to the DAF profile",()=>{
+ const option={module_key:"finance",permission_key:"READ",scope_key:"finance.overview"};
+ const projectOption={module_key:"finance",permission_key:"READ",scope_key:"project"};
+ const offer={organization_id:tenant,user_id:user,scope_key:option.scope_key,scope_id:tenant,checked_at:start,
+  options:[{...option,max_ends_at:end}]};
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([option,projectOption],"finance_director"),[option]);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([option,projectOption],"manager"),[projectOption]);
+ assert.deepEqual(contract.adminTenantDelegationOffers(offer,tenant,user,"finance.overview"),offer.options);
+ assert.equal(contract.adminTenantDelegationOffers({...offer,scope_id:other},tenant,user,"finance.overview"),null);
+ assert.equal(contract.adminTenantDelegationOffers({...offer,options:[{...option,max_ends_at:null}]},tenant,user,"finance.overview"),null);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...option,scope_id:tenant,ends_at:end}),true);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...option,scope_id:tenant,ends_at:null}),false);
+});
+
+test("the server rechecks the dated DAF offer using the exact tenant before saving",async()=>{
+ const finance={module_key:"finance",permission_key:"READ",scope_key:"finance.overview"};
+ const payload={...finance,scope_id:tenant,starts_at:null,ends_at:end};
+ const offer={organization_id:tenant,user_id:user,scope_key:finance.scope_key,scope_id:tenant,
+  checked_at:start,options:[{...finance,max_ends_at:end}]};
+ const saved={...record,...finance,scope_id:tenant};
+ const eligible=fixture({offers:offer,rpc:saved,read:{...saved,effect:"allow"}});
+ assert.deepEqual(await port.manageAdminAccess(eligible.db,"create_access_delegation",tenant,user,reason,payload,[finance]),{receipt:saved});
+ assert.deepEqual(eligible.calls[0],{name:"p6_admin_access_delegation_options_for_object",
+  args:{p_tenant:tenant,p_recipient:user,p_scope:"finance.overview",p_scope_id:tenant}});
+ for (const [changes,reply,expectedReads] of [
+  [{scope_id:other},offer,0],[{ends_at:null},offer,1],[{},projectOptions,1],[{},{...offer,user_id:other},1],
+ ] as const) {
+  const denied=fixture({offers:reply});
+  assert.deepEqual(await port.manageAdminAccess(denied.db,"create_access_delegation",tenant,user,reason,{...payload,...changes},[finance]),{error:"ROLE_DENIED"});
+  assert.equal(denied.calls.length,expectedReads);
+ }
 });

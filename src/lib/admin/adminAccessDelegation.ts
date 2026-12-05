@@ -7,12 +7,17 @@ export const ADMIN_ACCESS_DELEGATION_ACTIONS = [
 export type AdminAccessDelegationAction = (typeof ADMIN_ACCESS_DELEGATION_ACTIONS)[number];
 export type AdminAccessDelegationOption = {module_key:string;permission_key:string;scope_key:string};
 export type AdminProjectDelegationOffer = AdminAccessDelegationOption & {max_ends_at:string|null};
-export type AdminProjectDelegationScope = "project" | "projects.planning" | "projects.governance" | "resources.staffing";
+export type AdminProjectDelegationScope = "project" | "projects.planning" | "projects.governance" | "resources.staffing" | "resources.absences";
 export const PILOTAGE_ACCESS_SHARING_SCOPE = "pilotage.access_sharing";
+export const FINANCE_OVERVIEW_DELEGATION_SCOPE = "finance.overview";
+export type AdminTenantDelegationScope = typeof PILOTAGE_ACCESS_SHARING_SCOPE | typeof FINANCE_OVERVIEW_DELEGATION_SCOPE;
+export function isAdminTenantDelegationScope(value:unknown):value is AdminTenantDelegationScope{
+ return value===PILOTAGE_ACCESS_SHARING_SCOPE||value===FINANCE_OVERVIEW_DELEGATION_SCOPE;
+}
 export const PUBLISHED_ORDER_DELEGATION_SCOPE = "contract";
-export type AdminBusinessObjectDelegationScope = "contract" | "client" | "supplier" | ProjectObjectScope;
+export type AdminBusinessObjectDelegationScope = "contract" | "client" | "supplier" | "document" | ProjectObjectScope;
 export function isAdminBusinessObjectDelegationScope(value:unknown):value is AdminBusinessObjectDelegationScope {
- return value===PUBLISHED_ORDER_DELEGATION_SCOPE||value==="client"||value==="supplier"||isProjectObjectScope(value);
+ return value===PUBLISHED_ORDER_DELEGATION_SCOPE||value==="client"||value==="supplier"||value==="document"||isProjectObjectScope(value);
 }
 export type AdminAccessDelegationRule = AdminAccessDelegationOption & {
  id:string; organization_id:string; user_id:string; scope_id:string;
@@ -44,13 +49,17 @@ export const adminAccessDelegationTimestamp=(value:unknown):value is string=>typ
 export const sameDelegationOption=(a:AdminAccessDelegationOption,b:AdminAccessDelegationOption)=>
  a.module_key===b.module_key&&a.permission_key===b.permission_key&&a.scope_key===b.scope_key;
 
+function isTimedProjectResourceScope(value:unknown){
+ return value==="resources.staffing"||value==="resources.absences";
+}
+
 export function isAdminProjectDelegationScope(value:unknown):value is AdminProjectDelegationScope{
- return value==="project"||value==="projects.planning"||value==="projects.governance"||value==="resources.staffing";
+ return value==="project"||value==="projects.planning"||value==="projects.governance"||isTimedProjectResourceScope(value);
 }
 
 export function isAdminProjectDelegationOption(value:AdminAccessDelegationOption){
  if(value.scope_key==="projects.planning")return value.module_key==="projects"&&value.permission_key==="READ";
- if(value.scope_key==="resources.staffing")return value.module_key==="resources"&&value.permission_key==="READ";
+ if(isTimedProjectResourceScope(value.scope_key))return value.module_key==="resources"&&value.permission_key==="READ";
  if(value.scope_key==="projects.governance")return value.module_key==="projects"&&
   (value.permission_key==="WRITE"||value.permission_key==="APPROVE");
  if(value.scope_key!=="project")return false;
@@ -60,20 +69,29 @@ export function isAdminProjectDelegationOption(value:AdminAccessDelegationOption
 export function isAdminPilotageDelegationOption(value:AdminAccessDelegationOption){
  return value.module_key==="pilotage"&&value.permission_key==="READ"&&value.scope_key===PILOTAGE_ACCESS_SHARING_SCOPE;
 }
+export function isAdminFinanceOverviewDelegationOption(value:AdminAccessDelegationOption){
+ return value.module_key==="finance"&&value.permission_key==="READ"&&value.scope_key===FINANCE_OVERVIEW_DELEGATION_SCOPE;
+}
+export function isAdminTenantDelegationOption(value:AdminAccessDelegationOption){
+ return isAdminPilotageDelegationOption(value)||isAdminFinanceOverviewDelegationOption(value);
+}
 export function isAdminPublishedOrderDelegationOption(value:AdminAccessDelegationOption){
  return value.module_key==="commerce"&&value.permission_key==="READ"&&value.scope_key===PUBLISHED_ORDER_DELEGATION_SCOPE;
 }
 
 export function isAdminBusinessObjectDelegationOption(value:AdminAccessDelegationOption){
+ if(value.scope_key==="document")return value.module_key==="documents"&&value.permission_key==="EXPORT";
  return value.permission_key==="READ"&&isAdminBusinessObjectDelegationScope(value.scope_key)
   &&value.module_key===(isProjectObjectScope(value.scope_key)?"projects":"commerce");
 }
 export function adminDelegationOptionsForRecipient(
  options:readonly AdminAccessDelegationOption[],role:string,
 ):readonly AdminAccessDelegationOption[] {
- if(role==="external")return options.filter(option=>isAdminPilotageDelegationOption(option)||isAdminBusinessObjectDelegationOption(option)||
+ if(role==="external")return options.filter(option=>isAdminPilotageDelegationOption(option)||
+   (option.scope_key!=="document"&&isAdminBusinessObjectDelegationOption(option))||
    ((option.scope_key==="projects.planning"||option.scope_key==="resources.staffing")&&isAdminProjectDelegationOption(option)));
- return ["manager","member","user"].includes(role)?options:[];
+ if(role==="finance_director")return options.filter(isAdminFinanceOverviewDelegationOption);
+ return ["manager","member","user"].includes(role)?options.filter(option=>!isAdminFinanceOverviewDelegationOption(option)):[];
 }
 export function isAdminAccessDelegationAction(action:string):action is AdminAccessDelegationAction {
  return (ADMIN_ACCESS_DELEGATION_ACTIONS as readonly string[]).includes(action);
@@ -98,7 +116,7 @@ export function adminAccessDelegationOptions(value:unknown,tenant:string):AdminA
  return options;
 }
 function adminScopedDelegationOffers(value:unknown,tenant:string,recipient:string,scopeId:string,
- scope:AdminProjectDelegationScope|typeof PILOTAGE_ACCESS_SHARING_SCOPE|AdminBusinessObjectDelegationScope):AdminProjectDelegationOffer[]|null {
+ scope:AdminProjectDelegationScope|AdminTenantDelegationScope|AdminBusinessObjectDelegationScope):AdminProjectDelegationOffer[]|null {
  const row=object(value);
  if(!row||row.user_id!==recipient||row.scope_key!==scope||row.scope_id!==scopeId
    ||!adminAccessDelegationTimestamp(row.checked_at))return null;
@@ -108,10 +126,10 @@ function adminScopedDelegationOffers(value:unknown,tenant:string,recipient:strin
  const rawOptions=row.options as Record<string,unknown>[];
  for(const [index,parsed] of options.entries()){
   const end=rawOptions[index].max_ends_at;
-  const validate = scope===PILOTAGE_ACCESS_SHARING_SCOPE ? isAdminPilotageDelegationOption
+  const validate = isAdminTenantDelegationScope(scope) ? isAdminTenantDelegationOption
    : isAdminBusinessObjectDelegationScope(scope) ? isAdminBusinessObjectDelegationOption : isAdminProjectDelegationOption;
   if(parsed.scope_key!==scope||!validate(parsed)
-    ||((scope===PILOTAGE_ACCESS_SHARING_SCOPE||isAdminBusinessObjectDelegationScope(scope)||scope==="resources.staffing")&&end===null)
+    ||((isAdminTenantDelegationScope(scope)||isAdminBusinessObjectDelegationScope(scope)||isTimedProjectResourceScope(scope))&&end===null)
     ||(end!==null&&(!adminAccessDelegationTimestamp(end)||Date.parse(end)<=Date.parse(row.checked_at))))return null;
   offers.push({...parsed,max_ends_at:end});
  }
@@ -120,8 +138,11 @@ function adminScopedDelegationOffers(value:unknown,tenant:string,recipient:strin
 export function adminProjectDelegationOffers(value:unknown,tenant:string,recipient:string,project:string,scope:AdminProjectDelegationScope="project"){
  return adminScopedDelegationOffers(value,tenant,recipient,project,scope);
 }
+export function adminTenantDelegationOffers(value:unknown,tenant:string,recipient:string,scope:AdminTenantDelegationScope){
+ return adminScopedDelegationOffers(value,tenant,recipient,tenant,scope);
+}
 export function adminPilotageDelegationOffers(value:unknown,tenant:string,recipient:string){
- return adminScopedDelegationOffers(value,tenant,recipient,tenant,PILOTAGE_ACCESS_SHARING_SCOPE);
+ return adminTenantDelegationOffers(value,tenant,recipient,PILOTAGE_ACCESS_SHARING_SCOPE);
 }
 export function adminPublishedOrderDelegationOffers(value:unknown,tenant:string,recipient:string,order:string){
  return adminBusinessObjectDelegationOffers(value,tenant,recipient,order,PUBLISHED_ORDER_DELEGATION_SCOPE);
@@ -164,7 +185,7 @@ export function adminDelegationExpiry(
 }
 
 export function canShortenDelegation(rule:AdminAccessDelegationRule,now:number) {
- return (isAdminProjectDelegationOption(rule)||isAdminPilotageDelegationOption(rule)||isAdminBusinessObjectDelegationOption(rule))&&rule.revoked_at===null&&
+ return (isAdminProjectDelegationOption(rule)||isAdminTenantDelegationOption(rule)||isAdminBusinessObjectDelegationOption(rule))&&rule.revoked_at===null&&
   !rule.suspension&&Date.parse(rule.starts_at)<=now&&(rule.ends_at===null||Date.parse(rule.ends_at)>now);
 }
 
@@ -185,8 +206,8 @@ export function validAdminAccessDelegationPayload(action:AdminAccessDelegationAc
  if(action==="extend_access_delegation"||action==="shorten_access_delegation")
   return Object.keys(patch).length===1&&adminAccessDelegationTimestamp(patch.ends_at);
  const selected=option(patch);
- return selected!==null&&(selected.scope_key!=="resources.staffing"||adminAccessDelegationTimestamp(patch.ends_at))&&(isAdminProjectDelegationOption(selected)||
-  ((isAdminPilotageDelegationOption(selected)||isAdminBusinessObjectDelegationOption(selected))&&adminAccessDelegationTimestamp(patch.ends_at)))&&uuid(patch.scope_id)&&
+ return selected!==null&&(!isTimedProjectResourceScope(selected.scope_key)||adminAccessDelegationTimestamp(patch.ends_at))&&(isAdminProjectDelegationOption(selected)||
+  ((isAdminTenantDelegationOption(selected)||isAdminBusinessObjectDelegationOption(selected))&&adminAccessDelegationTimestamp(patch.ends_at)))&&uuid(patch.scope_id)&&
   (patch.starts_at==null||adminAccessDelegationTimestamp(patch.starts_at))&&
   (patch.ends_at==null||adminAccessDelegationTimestamp(patch.ends_at))&&
   (typeof patch.starts_at!=="string"||typeof patch.ends_at!=="string"||Date.parse(patch.ends_at)>Date.parse(patch.starts_at));

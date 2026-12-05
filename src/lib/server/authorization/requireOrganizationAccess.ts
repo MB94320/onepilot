@@ -126,6 +126,21 @@ export async function requireOrganizationAccess(request: OrganizationAccessReque
       if (decision === null) throw new Error("CANONICAL_TENANT_DECISION_UNAVAILABLE");
       return decision;
     },
+    async getFinanceOverviewDelegation(organizationId) {
+      if (!tenant || tenant.id !== organizationId || membership?.role !== "finance_director"
+        || cookieStore.has(ROLE_SIMULATION_COOKIE)) return "none";
+      const result = await supabase.rpc("p6one_authorization_decision" as never, {
+        p_organization_id: organizationId, p_module_key: "finance", p_permission_key: "READ",
+        p_scope_key: "finance.overview", p_scope_id: organizationId,
+      } as never);
+      if (result.error) throw result.error;
+      const decision = founderDemoTenantPermission(result.data);
+      if (decision === null) throw new Error("CANONICAL_TENANT_DECISION_UNAVAILABLE");
+      const source = (result.data as {source:string}).source;
+      if (decision && source === "exact_delegation") return "allow";
+      if (!decision && (source === "explicit_deny" || source === "consumer_guard")) return "deny";
+      return "none";
+    },
     async getGrants(organizationId, userId) {
       const { data: employee } = await supabase.from("hr_employees").select("id")
         .eq("organization_id", organizationId).eq("user_id", userId).maybeSingle();

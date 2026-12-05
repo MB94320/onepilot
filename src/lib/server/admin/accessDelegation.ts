@@ -1,5 +1,5 @@
 import "server-only";
-import {adminAccessDelegationGrantIds,adminAccessDelegationRule,adminBusinessObjectDelegationOffers,adminDelegationObjectId,adminPilotageDelegationOffers,adminProjectDelegationOffers,isAdminBusinessObjectDelegationOption,isAdminBusinessObjectDelegationScope,isAdminPilotageDelegationOption,PILOTAGE_ACCESS_SHARING_SCOPE,sameDelegationOption,type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminBusinessObjectDelegationScope,type AdminProjectDelegationScope} from "@/lib/admin/adminAccessDelegation";
+import {adminAccessDelegationGrantIds,adminAccessDelegationRule,adminBusinessObjectDelegationOffers,adminDelegationObjectId,adminTenantDelegationOffers,adminProjectDelegationOffers,isAdminBusinessObjectDelegationOption,isAdminBusinessObjectDelegationScope,isAdminTenantDelegationOption,isAdminTenantDelegationScope,sameDelegationOption,type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminBusinessObjectDelegationScope,type AdminProjectDelegationScope,type AdminTenantDelegationScope} from "@/lib/admin/adminAccessDelegation";
 import type {createClient} from "@/lib/supabase/server";
 
 type Database=Awaited<ReturnType<typeof createClient>>;
@@ -18,12 +18,12 @@ export async function readAdminProjectDelegationOffers(db:Database,tenantId:stri
  return {ok:true,options,checked_at:(projection.data as {checked_at:string}).checked_at} as const;
 }
 
-export async function readAdminPilotageDelegationOffers(db:Database,tenantId:string,recipientId:string){
+export async function readAdminTenantDelegationOffers(db:Database,tenantId:string,recipientId:string,scope:AdminTenantDelegationScope){
  const projection=await db.rpc("p6_admin_access_delegation_options_for_object" as never,{
-  p_tenant:tenantId,p_recipient:recipientId,p_scope:PILOTAGE_ACCESS_SHARING_SCOPE,p_scope_id:tenantId,
+  p_tenant:tenantId,p_recipient:recipientId,p_scope:scope,p_scope_id:tenantId,
  } as never);
  if(projection.error)return {ok:false,status:projection.error.code==="42501"?403:503} as const;
- const options=adminPilotageDelegationOffers(projection.data,tenantId,recipientId);
+ const options=adminTenantDelegationOffers(projection.data,tenantId,recipientId,scope);
  if(!options)return {ok:false,status:503} as const;
  return {ok:true,options,checked_at:(projection.data as {checked_at:string}).checked_at} as const;
 }
@@ -66,11 +66,12 @@ export async function manageAdminAccess(
  if(creating&&!options.some(candidate=>sameDelegationOption(candidate,option)))return {error:"ROLE_DENIED"} as const;
  const objectScope=isAdminBusinessObjectDelegationScope(option.scope_key)&&isAdminBusinessObjectDelegationOption(option)
   ? option.scope_key : null;
- if(creating&&(isAdminPilotageDelegationOption(option)||objectScope)){
+ const tenantScope=isAdminTenantDelegationScope(option.scope_key)&&isAdminTenantDelegationOption(option) ? option.scope_key : null;
+ if(creating&&(tenantScope||objectScope)){
   if(!adminDelegationObjectId(patch.scope_id)||(!objectScope&&patch.scope_id!==tenantId))return {error:"ROLE_DENIED"} as const;
   const offered=objectScope ? await readAdminBusinessObjectDelegationOffers(db,tenantId,target,objectScope,patch.scope_id)
-   : await readAdminPilotageDelegationOffers(db,tenantId,target);
-  if(!offered.ok)return {error:"ROLE_DENIED"} as const;
+   : tenantScope ? await readAdminTenantDelegationOffers(db,tenantId,target,tenantScope) : null;
+  if(!offered?.ok)return {error:"ROLE_DENIED"} as const;
   const maxEnd=offered.options.find(candidate=>sameDelegationOption(candidate,option))?.max_ends_at;
   const requestedEnd=Date.parse(String(patch.ends_at??""));
   if(!maxEnd||!Number.isFinite(requestedEnd)||requestedEnd<=Date.parse(offered.checked_at)||requestedEnd>Date.parse(maxEnd))

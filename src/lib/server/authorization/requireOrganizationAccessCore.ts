@@ -126,6 +126,7 @@ export type AuthorizationPort = {
   getInvitationModuleVeto: (organizationId: string, request: Pick<OrganizationAccessRequest,"module"|"submodule">) => Promise<boolean>;
   getGrants: (organizationId: string, userId: string) => Promise<readonly PlatformAccessGrant[]>;
   getCanonicalTenantDecision?: (organizationId: string, request: OrganizationAccessRequest) => Promise<boolean | null>;
+  getFinanceOverviewDelegation?: (organizationId: string) => Promise<"allow" | "deny" | "none">;
   getCanonicalProjectRead?: (organizationId: string, projectId: string) => Promise<boolean>;
   resourceBelongsToOrganization: (input: { organizationId: string; type: OrganizationResourceType; id: string }) => Promise<boolean>;
   audit: (event: AuthorizationAuditEvent) => Promise<void>;
@@ -337,6 +338,16 @@ export function createOrganizationAccessGuard(port: AuthorizationPort) {
       const scoped = (await port.getGrants(organizationId, userId)).filter((grant) => grantMatchesScope(grant, request, submodule));
       const active = scoped.filter((grant) => isActiveRecord(grant, now));
       if (active.some((grant) => normalize(grant.effect || "allow") === "deny")) return deny("EXPLICIT_DENY", 403);
+      if (role === "finance_director" && request.module === "finance" && submodule === "finance.overview"
+        && request.action === "view" && !request.resource && port.getFinanceOverviewDelegation) {
+        const delegated = await port.getFinanceOverviewDelegation(organizationId);
+        if (delegated === "deny") return deny("EXPLICIT_DENY", 403);
+        if (delegated === "allow") {
+          try { await audit("allow", "ALLOWED"); } catch { throw new OrganizationAuthorizationError("AUDIT_UNAVAILABLE", 503); }
+          return { userId, organizationId, organizationReference, role, platformSuperadmin: false, module: request.module,
+            submodule, action: request.action, decisionSource: "canonical_tenant" };
+        }
+      }
       if (request.authorizeMembershipRoles && role && request.allowedRoles?.includes(role)) {
         if (!executive) await requireLegacyModule(organizationId);
         try { await audit("allow", "ALLOWED"); } catch { throw new OrganizationAuthorizationError("AUDIT_UNAVAILABLE", 503); }
