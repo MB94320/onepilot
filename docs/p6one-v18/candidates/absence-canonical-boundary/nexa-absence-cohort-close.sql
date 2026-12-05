@@ -1,0 +1,18 @@
+BEGIN;
+SET LOCAL search_path=pg_catalog;
+SET LOCAL lock_timeout='3s';
+SELECT pg_advisory_xact_lock(hashtextextended('p6one-nexa-absence-policy',0));
+DROP POLICY IF EXISTS p6qaa_2f10af87fd5438f919_emp ON public.hr_employees;
+DROP POLICY IF EXISTS p6qaa_2f10af87fd5438f919_contract ON public.hr_employee_contracts;
+DROP POLICY IF EXISTS p6qaa_2f10af87fd5438f919_site ON public.hr_sites;
+DROP POLICY IF EXISTS p6qaa_2f10af87fd5438f919_calendar ON public.hr_holiday_calendars;
+DROP POLICY IF EXISTS p6qaa_2f10af87fd5438f919_calendar_days ON public.hr_holidays;
+DROP POLICY IF EXISTS p6qaa_2f10af87fd5438f919_type ON public.hr_absence_types;
+DROP POLICY IF EXISTS p6qaa_2f10af87fd5438f919_request_read ON public.hr_absence_requests;
+DROP POLICY IF EXISTS p6qaa_2f10af87fd5438f919_request_create ON public.hr_absence_requests;
+DROP POLICY IF EXISTS p6qaa_2f10af87fd5438f919_request_submit ON public.hr_absence_requests;
+DROP POLICY IF EXISTS p6qaa_2f10af87fd5438f919_request_manage ON public.hr_absence_requests;
+DROP POLICY IF EXISTS p6qaa_2f10af87fd5438f919_request_review ON public.hr_absence_requests;
+DROP POLICY IF EXISTS p6qaa_2f10af87fd5438f919_request_cancel ON public.hr_absence_requests;
+DROP POLICY IF EXISTS p6qaa_2f10af87fd5438f919_audit_read ON public.hr_absence_approvals;
+COMMIT;
