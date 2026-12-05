@@ -316,6 +316,11 @@ async function loadProjectSources(
     auditQuestions,
     projectAudits,
     auditResponses,
+    skillLibraryResult,
+    employeeSkillsResult,
+    staffingResult,
+    requirementResult,
+    canonicalClients,
   ] = await Promise.all([
     table("project_clients"),
     table("hr_employee_overview"),
@@ -353,6 +358,15 @@ async function loadProjectSources(
       .eq("project_id", projectId)
       .order("audit_date", { ascending: false })),
     table("project_audit_responses").eq("project_id", projectId),
+    table("hr_skill_catalog")
+      .is("archived_at", null)
+      .order("family")
+      .order("category")
+      .order("code"),
+    table("hr_employee_skills").is("archived_at", null),
+    (supabase.from("project_staffing_assignments") as unknown as DynamicValue).select("id,employee_id,task_id,assignment_status").eq("organization_id", organization.id).eq("project_id", projectId).in("assignment_status", ["planned", "confirmed", "active"]),
+    supabase.rpc('p6_project_requirement_detail' as never,{p_tenant:organization.id,p_project:projectId} as never),
+    supabase.from('external_organizations').select('id,legal_name').eq('organization_id',organization.id).eq('id',String(project.client_organization_id??'00000000-0000-0000-0000-000000000000')),
   ]);
   const results = [
     clients,
@@ -377,17 +391,6 @@ async function loadProjectSources(
   ];
   const failure = results.find((result) => result.error)?.error;
   if (failure) throw new Error(failure.message);
-  const [skillLibraryResult, employeeSkillsResult, staffingResult,requirementResult,canonicalClients] = await Promise.all([
-    table("hr_skill_catalog")
-      .is("archived_at", null)
-      .order("family")
-      .order("category")
-      .order("code"),
-    table("hr_employee_skills").is("archived_at", null),
-    (supabase.from("project_staffing_assignments") as unknown as DynamicValue).select("id,employee_id,task_id,assignment_status").eq("organization_id", organization.id).eq("project_id", projectId).in("assignment_status", ["planned", "confirmed", "active"]),
-    supabase.rpc('p6_project_requirement_detail' as never,{p_tenant:organization.id,p_project:projectId} as never),
-    supabase.from('external_organizations').select('id,legal_name').eq('organization_id',organization.id).eq('id',String(project.client_organization_id??'00000000-0000-0000-0000-000000000000')),
-  ]);
   if (staffingResult.error) throw new Error("Lecture de l’équipe affectée indisponible.");
   const employeeMap = new Map<string, AnyRow>(
     (employees.data || []).map((row: AnyRow) => [String(row.id), row]),
