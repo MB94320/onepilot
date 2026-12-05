@@ -11,6 +11,7 @@ on:
       - 'docs/p6one-v18/candidates/admin-additional-project-role*.sql'
       - 'docs/p6one-v18/candidates/admin-licence-*.sql'
       - 'docs/p6one-v18/candidates/admin-platform-company-support-provenance.sql'
+      - 'docs/p6one-v18/candidates/admin-platform-company-slug*.sql'
       - 'docs/p6one-v18/candidates/project-staffing-capacity-before.fixture.sql'
       - 'docs/p6one-v18/candidates/quality-commercial-feature-guard.fixture.sql'
 
@@ -40,3 +41,26 @@ jobs:
           } else {
             & $candidate -LicenceCompanyProvenance
           }
+  company:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify the synthetic company, support audit and rollback
+        run: |
+          container="p6one-company-${GITHUB_RUN_ID}"
+          docker run --detach --network none --name "$container" \
+            -e POSTGRES_PASSWORD="$(openssl rand -hex 24)" \
+            -v "$PWD/docs/p6one-v18/candidates:/cases:ro" postgres:17.6
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          for attempt in {1..30}; do
+            if docker exec "$container" pg_isready -q -U postgres -h 127.0.0.1; then
+              docker exec "$container" psql -X -U postgres -v ON_ERROR_STOP=1 \
+                -f /cases/admin-platform-company-slug.test.pg.sql
+              exit
+            fi
+            sleep 1
+          done
+          exit 1

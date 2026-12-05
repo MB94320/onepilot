@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {adm19Scenario,assertAdm19Profile,assertAdm19Authority} from "../../scripts/verify-admin-adm19-positive-qa-browser.mjs";
+import {adm19Scenario,assertAdm19Profile,assertAdm19Authority,adm19VaultCredential} from "../../scripts/verify-admin-adm19-positive-qa-browser.mjs";
 
 const tenant="7c6d9571-76da-45e1-a5e4-0ec651404afd",foreign="d3600000-0000-4000-8002-000000000000";
 const testAccount="qa-company.fixture@demo360.example.test";
@@ -38,4 +38,13 @@ test("a positive case requires the exact tenant, an authorized feature and a def
  assert.throws(()=>assertAdm19Authority({...context,exactTenant:false},read,403,example("daf")),/tenant/);
  assert.throws(()=>assertAdm19Authority(context,read,503,example("daf")),/foreign tenant/);
  assert.throws(()=>assertAdm19Authority(context,read,200,example("daf")),/foreign tenant/);
+});
+
+test("the DEMO vault input is bound to the exact synthetic actor and rejects malformed factors",()=>{
+ const fixture={ref:"rstazhtzkfftspusooqc",email:testAccount,password:"synthetic-password-for-test",totp:"AAAAAAAAAAAAAAAA"};
+ assert.deepEqual(adm19VaultCredential(JSON.stringify(fixture),testAccount),fixture);
+ for(const change of [{ref:"different"},{email:"other.account@demo360.example.test"},{password:"short"},{totp:"invalid"}]){
+  assert.throws(()=>adm19VaultCredential(JSON.stringify({...fixture,...change}),testAccount),/^Error: Invalid ADM-19 synthetic credential input\.$/);
+ }
+ assert.throws(()=>adm19VaultCredential("invalid JSON",testAccount),/Invalid ADM-19 synthetic credential input/);
 });

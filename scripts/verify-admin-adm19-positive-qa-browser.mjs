@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {createRequire} from "node:module";
 import {isAbsolute,resolve} from "node:path";
 import {fileURLToPath} from "node:url";
-import {assertQaBuild,browserArgs,origin} from "./admin-qa-synthetic-browser.mjs";
+import {assertQaBuild,browserArgs,origin,signInSynthetic} from "./admin-qa-synthetic-browser.mjs";
 
 const tenants={
  "d3600000-0000-4000-8001-000000000000":"asteria-industries",
@@ -78,18 +78,41 @@ async function observeAuthority(page,scenario){
  assertAdm19Authority(result.context,result.authority,result.foreign,scenario);
 }
 
-async function run(scenario){
+export function adm19VaultCredential(input,email){
+ try{
+  const c=JSON.parse(input.replace(/^\uFEFF/,""));
+  if(c?.ref==="rstazhtzkfftspusooqc"&&c.email===email&&typeof c.password==="string"&&
+     c.password.length>=16&&c.password.length<=1024&&!/\p{Cc}/u.test(c.password)&&
+     typeof c.totp==="string"&&/^[A-Z2-7]{16,128}=*$/.test(c.totp))return c;
+ }catch{}
+ throw new Error("Invalid ADM-19 synthetic credential input.");
+}
+
+async function readVaultCredential(email){
+ if(process.stdin.isTTY)throw new Error("Synthetic ADM-19 credential input must be piped.");
+ const chunks=[];
+ let size=0;
+ for await(const chunk of process.stdin){
+  size+=chunk.length;
+  if(size>4096)throw new Error("Invalid ADM-19 synthetic credential input.");
+  chunks.push(chunk);
+ }
+ return adm19VaultCredential(Buffer.concat(chunks).toString("utf8"),email);
+}
+
+async function run(scenario,credential){
  const bundle=process.env.P6ONE_QA_PLAYWRIGHT_PATH;
  if(bundle)assert.ok(isAbsolute(bundle),"Pass a trusted absolute Playwright path.");
  const {chromium}=createRequire(import.meta.url)(bundle??"playwright");
- const browser=await chromium.launch({channel:"chrome",headless:false,args:browserArgs});
+ const browser=await chromium.launch({channel:"chrome",headless:Boolean(credential),args:browserArgs});
  try{
   // A new context starts without Founder cookies, session state or simulation preferences.
   const context=await browser.newContext({serviceWorkers:"block"});
   const page=await context.newPage();
   await page.goto(`${origin}/login?next=%2Fprofile`,{waitUntil:"domcontentloaded"});
   await assertQaBuild(page,scenario.build);
-  console.log("ADM19_WAITING_FOR_SYNTHETIC_AAL2",{profile:scenario.profile,tenant:scenario.tenant});
+  if(credential)await signInSynthetic(page,scenario.email,credential,{alreadyAtLogin:true});
+  else console.log("ADM19_WAITING_FOR_SYNTHETIC_AAL2",{profile:scenario.profile,tenant:scenario.tenant});
   await page.waitForURL(url=>url.origin===origin&&url.pathname==="/profile",{timeout:420000});
   await context.route("**/*",route=>
    ["GET","HEAD","OPTIONS"].includes(route.request().method())?route.continue():route.abort());
@@ -111,4 +134,14 @@ async function run(scenario){
  }finally{await browser.close();}
 }
 
-if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))await run(adm19Scenario(process.argv.slice(2)));
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+ const args=process.argv.slice(2);
+ const useVault=args.at(-1)==="--synthetic-vault-stdin";
+ if(useVault)args.pop();
+ const scenario=adm19Scenario(args);
+ if(useVault&&(origin!=="https://demo.p6one.com"||!/^[a-f0-9]{40}$/.test(scenario.build)))
+  throw new Error("The vault ADM-19 recipe requires the exact public DEMO release.");
+ const credential=useVault?await readVaultCredential(scenario.email):null;
+ try{await run(scenario,credential);}
+ finally{if(credential)credential.password=credential.totp="";}
+}
