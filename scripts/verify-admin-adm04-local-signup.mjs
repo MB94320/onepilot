@@ -1,7 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { docker } from './mfa-production-like-runtime.mjs';
 import { installAttachmentFixture, prepareBrowserAttachment, verifyAttachment, verifyPreAuthTransport } from './admin-adm04-local-attachment.mjs';
@@ -16,13 +18,42 @@ const target = 'adm04_signup';
 const password = () => randomBytes(32).toString('hex');
 const containers = [];
 const [mode, ...rest] = process.argv.slice(2);
-assert.ok(!rest.length && (mode === undefined || mode === "--app-callback" || mode === "--browser" || mode === "--attachment" || mode === "--browser-attachment" || mode === "--pre-auth-transport"), "Unknown recipe mode");
+assert.ok(!rest.length && (mode === undefined || mode === "--app-callback" || mode === "--browser" || mode === "--attachment" || mode === "--browser-attachment" || mode === "--pre-auth-transport" || mode === "--pre-auth-admin-transport"), "Unknown recipe mode");
 const recipeOrigin = mode ? signupFrontend : "http://p6one-local.invalid";
 const callbackSources = mode === "--app-callback" ? Object.fromEntries(
   ["app/auth/callback/route", "lib/auth/invitationSignup", "lib/auth/loginDestination", "lib/admin/adminInvitationClaim"]
     .map(path => [path, readFileSync(new URL("../src/" + path + ".ts", import.meta.url), "utf8")]),
 ) : null;
+const adminMode = mode === '--pre-auth-admin-transport';
 let networkId;
+function isolatedAdminCredential() {
+  const temporary = realpathSync(tmpdir());
+  const workdir = realpathSync(mkdtempSync(join(temporary, 'p6one-adm04-auth-')));
+  const cli = fileURLToPath(new URL('../node_modules/supabase/dist/supabase.js', import.meta.url));
+  function local(...args) {
+    const result = spawnSync(process.execPath, [cli, ...args, '--workdir', workdir], {encoding:'utf8', windowsHide:true});
+    if (result.status !== 0) throw new Error('ADM04_LOCAL_GO_TRUE_CREDENTIAL_UNAVAILABLE');
+    return result.stdout;
+  }
+  try {
+    local('init');
+    const config = join(workdir, 'supabase', 'config.toml');
+    const original = readFileSync(config,'utf8');
+    assert.match(original, /^# signing_keys_path = .*$/m);
+    const key = JSON.parse(local('gen','signing-key','--algorithm','ES256'));
+    const keys = Array.isArray(key) ? key : [key];
+    writeFileSync(join(workdir,'supabase','signing_keys.json'), JSON.stringify(keys), {mode:0o600});
+    writeFileSync(config, original.replace(/^# signing_keys_path = .*$/m,'signing_keys_path = "./signing_keys.json"'));
+    const admin = local('gen','bearer-jwt','--role','service_role','--valid-for','15m').match(/eyJ[\w-]+\.[\w-]+\.[\w-]+/)?.[0];
+    assert.ok(admin);
+    const publicKeys = keys.map(({kty,kid,use,alg,crv,x,y}) => ({kty,kid,use,alg,crv,x,y}));
+    return {admin, keys, publicKeys};
+  } finally {
+    assert.equal(dirname(workdir), temporary);
+    assert.match(basename(workdir), /^p6one-adm04-auth-[a-zA-Z0-9]+$/);
+    rmSync(workdir,{recursive:true,force:true});
+  }
+}
 let stage = 'container preflight';
 
 function run(alias, image, env, options = [], command = []) {
@@ -152,6 +183,7 @@ try {
   await waitFor(() => docker(['exec', database, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', target]));
   const authPassword = password();
   const jwtSecret = password();
+  const isolatedAuth = adminMode ? isolatedAdminCredential() : null;
   const sql = query => {
     const result = spawnSync('docker', ['exec', '-i', database, 'psql', '-X', '-w', '-q', '-At', '-U', 'postgres', '-d', target,
       '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose'], { input: query, encoding: 'utf8', windowsHide: true });
@@ -171,7 +203,9 @@ try {
     API_EXTERNAL_URL: 'http://auth:8080', GOTRUE_API_HOST: '0.0.0.0', GOTRUE_API_PORT: '8080',
     GOTRUE_DB_DRIVER: 'postgres', GOTRUE_DB_DATABASE_URL: `postgres://supabase_auth_admin:${authPassword}@db:5432/${target}?search_path=auth`,
     GOTRUE_SITE_URL: recipeOrigin, GOTRUE_URI_ALLOW_LIST: recipeOrigin + "/auth/callback",
-    GOTRUE_DISABLE_SIGNUP: 'false', GOTRUE_EXTERNAL_EMAIL_ENABLED: 'true', GOTRUE_MAILER_AUTOCONFIRM: 'false',
+    GOTRUE_DISABLE_SIGNUP: adminMode ? 'true' : 'false', GOTRUE_EXTERNAL_EMAIL_ENABLED: 'true', GOTRUE_MAILER_AUTOCONFIRM: 'false',
+    ...(isolatedAuth ? {GOTRUE_JWT_ADMIN_ROLES:'service_role', GOTRUE_JWT_KEYS:JSON.stringify(isolatedAuth.keys),
+      GOTRUE_JWT_KEY_ID:isolatedAuth.keys[0].kid} : {}),
     GOTRUE_JWT_SECRET: jwtSecret, GOTRUE_JWT_AUD: 'authenticated', GOTRUE_JWT_DEFAULT_GROUP_NAME: 'authenticated',
     GOTRUE_MFA_TOTP_ENROLL_ENABLED: 'true', GOTRUE_MFA_TOTP_VERIFY_ENABLED: 'true',
     GOTRUE_SMTP_HOST: 'mail', GOTRUE_SMTP_PORT: '1025', GOTRUE_SMTP_ADMIN_EMAIL: 'notifications@p6one.invalid',
@@ -184,20 +218,20 @@ try {
   stage = 'Auth readiness';
   await waitFor(() => docker(['exec', runner, 'node', '-e',
     'fetch("http://auth:8080/health", {signal: AbortSignal.timeout(2000)}).then(r => {if (!r.ok) process.exit(1); console.log("ready");}).catch(() => process.exit(1))']));
-  if (mode === "--attachment" || mode === "--browser-attachment" || mode === "--pre-auth-transport") {
+  if (mode === "--attachment" || mode === "--browser-attachment" || mode === "--pre-auth-transport" || adminMode) {
     stage = 'attachment schema and canonical migration installation';
     const restPassword = password();
     installAttachmentFixture((query, label) => {
       try { return sql(query); } catch (error) { stage = 'schema ' + label + ' ' + error.message; throw error; }
     }, restPassword);
-    if (mode === "--pre-auth-transport") {
+    if (mode === "--pre-auth-transport" || adminMode) {
       const file = new URL('../docs/p6one-v18/candidates/admin-tenant-invitation-pre-auth-proof.sql', import.meta.url);
       sql(readFileSync(file, 'utf8'));
       sql('UPDATE p6one_admin_invite_claim.pre_auth_control SET enabled=true WHERE singleton;');
     }
     run('rest', 'public.ecr.aws/supabase/postgrest:v14.12', {
       PGRST_DB_URI: `postgres://authenticator:${restPassword}@db:5432/${target}`, PGRST_DB_SCHEMAS: 'public',
-      PGRST_DB_ANON_ROLE: 'anon', PGRST_JWT_SECRET: jwtSecret, PGRST_JWT_AUD: 'authenticated',
+      PGRST_DB_ANON_ROLE: 'anon', PGRST_JWT_SECRET: isolatedAuth ? JSON.stringify({keys:isolatedAuth.publicKeys}) : jwtSecret, PGRST_JWT_AUD: 'authenticated',
       PGRST_SERVER_PORT: '3000', PGRST_LOG_LEVEL: 'error',
     });
     stage = 'PostgREST readiness';
@@ -214,9 +248,9 @@ try {
   stage = 'account and confirmation proof';
   const destination = invitationReferencePath('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002');
   assert.ok(destination);
-  if (mode === "--pre-auth-transport") {
+  if (mode === "--pre-auth-transport" || adminMode) {
     stage = "private pre-auth reservation and persisted provider receipt";
-    await verifyPreAuthTransport(runner, sql, recipeOrigin);
+    await verifyPreAuthTransport(runner, sql, recipeOrigin, {adminCredential:isolatedAuth?.admin});
   } else if (mode === "--attachment") {
     stage = "confirmed account attachment through canonical PostgREST commands";
     verifyAttachment(runner, sql, recipeOrigin);

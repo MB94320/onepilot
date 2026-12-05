@@ -1,3 +1,4 @@
+import { canonicalOrganizationDecision } from "../../src/lib/server/authorization/canonicalTenantTarget.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PILOT_ROUTE_POLICIES } from "../../src/lib/server/authorization/pilotRoutes.ts";
@@ -531,4 +532,12 @@ test("the DAF delegation authorizes only Vue financière READ while preserving i
   await expectError(createOrganizationAccessGuard({...port,getGrants:async()=>[
     {...baseGrant,moduleKey:"finance",submoduleKeys:["finance.overview"],effect:"deny"},
   ]})(request),"EXPLICIT_DENY",403);
+});
+
+test("canonical executive grants accept role and exact delegation sources without treating invalid decisions as allows",()=>{
+ assert.deepEqual(canonicalOrganizationDecision({allowed:true,code:"ALLOW",source:"role"}),{allowed:true,source:"role"});
+ assert.deepEqual(canonicalOrganizationDecision({allowed:true,code:"ALLOW",source:"exact_delegation"}),{allowed:true,source:"exact_delegation"});
+ assert.deepEqual(canonicalOrganizationDecision({allowed:false,code:"GRANT_DENIED",source:"explicit_deny"}),{allowed:false,source:"explicit_deny"});
+ assert.equal(canonicalOrganizationDecision({allowed:true,code:"GRANT_DENIED",source:"role"}),null);
+ assert.equal(canonicalOrganizationDecision({allowed:false,code:"ALLOW",source:"role"}),null);
 });

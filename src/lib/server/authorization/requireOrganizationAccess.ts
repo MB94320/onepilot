@@ -1,7 +1,7 @@
 import "server-only";
 
 import { cookies, headers } from "next/headers";
-import { canonicalInvitationModuleVeto, canonicalTenantModule, canonicalTenantTarget } from "./canonicalTenantTarget";
+import { canonicalInvitationModuleVeto, canonicalOrganizationDecision, canonicalTenantModule, canonicalTenantTarget } from "./canonicalTenantTarget";
 import type { AdminMembership } from "@/lib/admin/adminContext";
 import { founderDemoTenantPermission, founderDemoTenantResolution, isCanonicalFounderDemoTenant } from "@/lib/server/auth/effectiveTenantEntitlements";
 import { createClient } from "@/lib/supabase/server";
@@ -122,7 +122,7 @@ export async function requireOrganizationAccess(request: OrganizationAccessReque
         p_scope_key: scope.scope, p_scope_id: scope.objectId,
       } as never);
       if (result.error) throw result.error;
-      const decision = founderDemoTenantPermission(result.data);
+      const decision = executive ? canonicalOrganizationDecision(result.data)?.allowed ?? null : founderDemoTenantPermission(result.data);
       if (decision === null) throw new Error("CANONICAL_TENANT_DECISION_UNAVAILABLE");
       return decision;
     },
@@ -134,11 +134,10 @@ export async function requireOrganizationAccess(request: OrganizationAccessReque
         p_scope_key: "finance.overview", p_scope_id: organizationId,
       } as never);
       if (result.error) throw result.error;
-      const decision = founderDemoTenantPermission(result.data);
-      if (decision === null) throw new Error("CANONICAL_TENANT_DECISION_UNAVAILABLE");
-      const source = (result.data as {source:string}).source;
-      if (decision && source === "exact_delegation") return "allow";
-      if (!decision && (source === "explicit_deny" || source === "consumer_guard")) return "deny";
+      const decision = canonicalOrganizationDecision(result.data);
+      if (!decision) throw new Error("CANONICAL_TENANT_DECISION_UNAVAILABLE");
+      if (decision.allowed && decision.source === "exact_delegation") return "allow";
+      if (!decision.allowed && (decision.source === "explicit_deny" || decision.source === "consumer_guard")) return "deny";
       return "none";
     },
     async getGrants(organizationId, userId) {

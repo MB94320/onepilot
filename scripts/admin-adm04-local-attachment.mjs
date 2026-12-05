@@ -12,7 +12,7 @@ const recipientEmail = 'adm04-recipient@p6one.invalid';
 const modules = ['profile', 'projects'];
 const command = 'p6_admin_invitation_command';
 const publicClaim = 'p6_admin_invitation_claim_';
-const reason = 'Recette synthétique locale ADM-04';
+const reason = 'Recette synthÃƒÆ’Ã‚Â©tique locale ADM-04';
 
 export function installAttachmentFixture(sql, dbPassword) {
   assert.match(dbPassword, /^[a-f0-9]{64}$/);
@@ -25,36 +25,43 @@ export function installAttachmentFixture(sql, dbPassword) {
 
 // Runs inside the internal network; nothing about the identity or captured mail
 // is emitted by the host script. Only its eventual assertion results are printed.
-async function createActor(email, origin) {
+async function createActor(email, origin, {adminCredential, existingPassword} = {}) {
   const { strict: check } = await import('node:assert');
   const { createHmac, randomBytes } = await import('node:crypto');
   const { AuthClient } = await import('@supabase/auth-js');
   const authOrigin = 'http://auth:8080';
   const auth = new AuthClient({ url: authOrigin, flowType: 'pkce', autoRefreshToken: false,
     detectSessionInUrl: false, persistSession: true });
-  const password = randomBytes(24).toString('base64url');
-  const callback = origin + '/auth/callback';
-  const created = await auth.signUp({ email, password, options: { emailRedirectTo: callback } });
-  check.equal(created.error, null);
-  check.equal(created.data.session, null);
-  const mail = 'http://mail:8025/api/v1';
-  const inbox = await (await fetch(mail + '/messages')).json();
-  const matching = inbox.messages.filter(entry => entry.To.some(to => to.Address === email));
-  check.equal(matching.length, 1);
-  const message = await (await fetch(mail + '/message/' + encodeURIComponent(matching[0].ID))).json();
-  const link = new URL(message.HTML.match(/href="([^"]+)"/)[1].replaceAll('&amp;', '&'));
-  check.equal(link.origin, authOrigin);
-  check.equal(link.pathname, '/verify');
-  check.equal(link.searchParams.get('type'), 'signup');
-  const response = await fetch(link, { redirect: 'manual' });
-  check.ok([302, 303, 307].includes(response.status));
-  const returned = new URL(response.headers.get('location'));
-  check.equal(returned.origin + returned.pathname, callback);
-  const confirming = await auth.exchangeCodeForSession(returned.searchParams.get('code'));
-  check.equal(confirming.error, null);
-  check.equal(confirming.data.user.id, created.data.user.id);
-  check.ok(confirming.data.user.email_confirmed_at);
-  const aal1 = confirming.data.session.access_token;
+  const password = existingPassword ?? randomBytes(24).toString('base64url');
+  let confirmed;
+  if (adminCredential) await createSyntheticAccount({email, password}, adminCredential);
+  if (adminCredential || existingPassword) {
+    confirmed = await auth.signInWithPassword({email, password});
+    check.equal(confirmed.data.user?.email, email);
+  } else {
+    const callback = origin + '/auth/callback';
+    const created = await auth.signUp({ email, password, options: { emailRedirectTo: callback } });
+    check.equal(created.error, null);
+    check.equal(created.data.session, null);
+    const mail = 'http://mail:8025/api/v1';
+    const inbox = await (await fetch(mail + '/messages')).json();
+    const matching = inbox.messages.filter(entry => entry.To.some(to => to.Address === email));
+    check.equal(matching.length, 1);
+    const message = await (await fetch(mail + '/message/' + encodeURIComponent(matching[0].ID))).json();
+    const link = new URL(message.HTML.match(/href="([^"]+)"/)[1].replaceAll('&amp;', '&'));
+    check.equal(link.origin, authOrigin);
+    check.equal(link.pathname, '/verify');
+    check.equal(link.searchParams.get('type'), 'signup');
+    const response = await fetch(link, { redirect: 'manual' });
+    check.ok([302, 303, 307].includes(response.status));
+    const returned = new URL(response.headers.get('location'));
+    check.equal(returned.origin + returned.pathname, callback);
+    confirmed = await auth.exchangeCodeForSession(returned.searchParams.get('code'));
+    check.equal(confirmed.data.user?.id, created.data.user.id);
+  }
+  check.equal(confirmed.error, null);
+  check.ok(confirmed.data.user.email_confirmed_at);
+  const aal1 = confirmed.data.session.access_token;
   const factor = await auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Recette locale ADM-04' });
   check.equal(factor.error, null);
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -69,7 +76,7 @@ async function createActor(email, origin) {
   const verified = await auth.mfa.challengeAndVerify({ factorId: factor.data.id, code });
   check.equal(verified.error, null);
   check.equal((await auth.mfa.getAuthenticatorAssuranceLevel()).data.currentLevel, 'aal2');
-  return { id: created.data.user.id, aal1, aal2: verified.data.access_token };
+  return { id: confirmed.data.user.id, aal1, aal2: verified.data.access_token };
 }
 
 async function runRpcProof(recipe) {
@@ -135,7 +142,8 @@ async function runRpcProof(recipe) {
 }
 
 function runInside(runner, fn, ...args) {
-  const source = `try { const result = await (${fn})(${args.map(arg => JSON.stringify(arg)).join(',')});
+  const source = `const createSyntheticAccount = ${createSyntheticAccount};
+    try { const result = await (${fn})(${args.map(arg => JSON.stringify(arg)).join(',')});
     if (result !== undefined) console.log(JSON.stringify(result)); } catch (error) {
       const message = error instanceof Error ? error.message : "";
       if (/^RPC_[A-Z0-9_]{1,170}$/.test(message)) console.log("ADM04_ATTACHMENT_ASSERT_" + message);
@@ -146,8 +154,8 @@ function runInside(runner, fn, ...args) {
 
 const userId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 
-function prepareOwner(runner, sql, origin) {
-  const owner = JSON.parse(runInside(runner, createActor, issuerEmail, origin));
+function prepareOwner(runner, sql, origin, adminCredential) {
+  const owner = JSON.parse(runInside(runner, createActor, issuerEmail, origin, {adminCredential}));
   assert.match(owner.id, userId);
   // Seed the already confirmed owner's organization and licence. The recipient
   // never receives a seeded membership, grant, invitation, or proof row.
@@ -178,7 +186,8 @@ function readAttachmentProof(sql, id) {
   assert.match(id, userId);
   const proof = JSON.parse(sql(`SELECT jsonb_build_object(
     'audit',(SELECT jsonb_agg(action_key ORDER BY CASE action_key WHEN 'admin.create_invitation' THEN 1 WHEN 'admin.invitation_claim.prepare' THEN 2
-      WHEN 'admin.invitation_claim.verify' THEN 3 ELSE 4 END) FROM public.canonical_audit_events WHERE organization_id='${tenant}' AND target_id='${invitation}' AND result='success'),
+      WHEN 'admin.invitation_claim.verify' THEN 3 ELSE 4 END) FROM public.canonical_audit_events WHERE organization_id='${tenant}' AND target_id='${invitation}' AND result='success'
+      AND action_key IN ('admin.create_invitation','admin.invitation_claim.prepare','admin.invitation_claim.verify','admin.invitation_claim.activate')),
     'mailNotSent',(SELECT sent_at IS NULL FROM public.admin_user_invitations WHERE id='${invitation}' AND status='accepted' AND invited_user_id='${id}'),
     'seats',(SELECT jsonb_build_array(seats_used,seats_reserved,seats_available) FROM public.canonical_tenant_seats WHERE organization_id='${tenant}'),
     'membershipActive',EXISTS(SELECT FROM public.organization_members WHERE organization_id='${tenant}' AND user_id='${id}' AND role='member' AND status='active'),
@@ -204,8 +213,8 @@ async function ownerCommand({accessToken, rpc, args}) {
   return result;
 }
 
-export function prepareBrowserAttachment(runner, sql, origin, {preAuthTransport = false} = {}) {
-  const owner = prepareOwner(runner, sql, origin);
+export function prepareBrowserAttachment(runner, sql, origin, {preAuthTransport = false, adminCredential} = {}) {
+  const owner = prepareOwner(runner, sql, origin, adminCredential);
   const base = {p_tenant: tenant, p_invitation: invitation};
   function invoke(rpc, args) {
     const result = runInside(runner, ownerCommand, {accessToken: owner.aal2, rpc, args});
@@ -258,10 +267,43 @@ async function signupWithPrivateProvider({email, password}, callback) {
   return {userId: result.data.user.id};
 }
 
-export async function verifyPreAuthTransport(runner, sql, origin) {
-  const fixture = prepareBrowserAttachment(runner, sql, origin, {preAuthTransport: true});
+// The credential is issued only to the disposable GoTrue. Neither the invitation
+// proof nor passwords are returned to the browser or written to the recipe log.
+async function createSyntheticAccount({email, password}, credential) {
+  const {AuthClient} = await import('@supabase/auth-js');
+  if (!/^adm04-(issuer|recipient)@p6one\.invalid$/.test(email)) throw new Error('Synthetic local recipient required');
+  const client = new AuthClient({url: 'http://auth:8080', headers: {authorization: 'Bearer '+credential},
+    persistSession: false, autoRefreshToken: false, detectSessionInUrl: false,
+    fetch: async (input, init) => {
+      if (String(input) !== 'http://auth:8080/admin/users' || init?.method !== 'POST')
+        return new Response(null, {status:403});
+      try { return await fetch(input, {...init, redirect:'error', signal:AbortSignal.timeout(10000)}); }
+      catch { return new Response(null, {status:503}); }
+    }});
+  const result = await client.admin.createUser({email, password, email_confirm: true});
+  if (result.error || result.data.user?.email !== email || !result.data.user.email_confirmed_at)
+    throw new Error('Confirmed synthetic account receipt expected');
+  return {userId: result.data.user.id, confirmed: true};
+}
+
+async function checkPrivateAdmissionSettings({email, password}) {
+  const {strict: check} = await import('node:assert');
+  const settings = await (await fetch('http://auth:8080/settings')).json();
+  check.equal(settings.disable_signup, true);
+  const attempt = await fetch('http://auth:8080/signup', {method:'POST', headers:{'content-type':'application/json'},
+    body:JSON.stringify({email,password}), redirect:'error', signal:AbortSignal.timeout(10000)});
+  check.equal(attempt.status, 422);
+  check.equal((await attempt.json()).error_code, 'signup_disabled');
+  const inbox = await (await fetch('http://mail:8025/api/v1/messages')).json();
+  check.equal(inbox.total, 0);
+  return true;
+}
+
+export async function verifyPreAuthTransport(runner, sql, origin, {adminCredential} = {}) {
+  const fixture = prepareBrowserAttachment(runner, sql, origin, {preAuthTransport: true, adminCredential});
   const payload = {organizationId: tenant, invitationId: invitation, email: fixture.email,
     password: randomBytes(24).toString('base64url'), code: fixture.issuePreAuthProof()};
+  if (adminCredential) assert.equal(runInside(runner, checkPrivateAdmissionSettings, {email:payload.email,password:payload.password}),'true');
   const next = new URL('/invitation-rattachement', origin);
   next.searchParams.set('organization', tenant);
   next.searchParams.set('invitation', invitation);
@@ -285,7 +327,8 @@ export async function verifyPreAuthTransport(runner, sql, origin) {
     create(credentials) {
       assert.deepEqual(Object.keys(credentials).sort(), ['email', 'password']);
       providerCalls++;
-      return JSON.parse(runInside(runner, signupWithPrivateProvider, credentials, callback.href));
+      return JSON.parse(adminCredential ? runInside(runner, createSyntheticAccount, credentials, adminCredential)
+        : runInside(runner, signupWithPrivateProvider, credentials, callback.href));
     },
     reconcile({authRequestId, userId: id}) {
       assert.match(authRequestId, userId);
@@ -294,7 +337,7 @@ export async function verifyPreAuthTransport(runner, sql, origin) {
       return sql(`SELECT EXISTS(SELECT FROM p6one_admin_invite_claim.pre_auth_proofs p
         JOIN auth.users u ON u.id='${id}' AND lower(u.email)=p.recipient_email
         WHERE p.organization_id='${tenant}' AND p.invitation_id='${invitation}' AND p.auth_request_id='${authRequestId}'
-          AND u.created_at>=p.reserved_at AND u.email_confirmed_at IS NULL
+          AND u.created_at>=p.reserved_at AND u.email_confirmed_at IS ${adminCredential ? 'NOT ' : ''}NULL
           AND NOT EXISTS(SELECT FROM public.organization_members m WHERE m.user_id=u.id AND m.organization_id=p.organization_id));`) === 't';
     },
   };
@@ -304,7 +347,23 @@ export async function verifyPreAuthTransport(runner, sql, origin) {
       'memberships',(SELECT count(*) FROM public.organization_members m JOIN auth.users u ON u.id=m.user_id WHERE u.email='${recipientEmail}'),
       'reservations',(SELECT count(*) FROM p6one_admin_invite_claim.pre_auth_proofs WHERE invitation_id='${invitation}' AND reserved_at IS NOT NULL));`))};
   }
-  await verifyAdmissionTransport({payload, adapters, observe});
+  await verifyAdmissionTransport({payload, adapters, observe, confirmed: Boolean(adminCredential)});
+  if (adminCredential) {
+    const member = JSON.parse(runInside(runner, createActor, recipientEmail, origin, {existingPassword:payload.password}));
+    const token = fixture.issueCode(member.id);
+    const verify = JSON.parse(runInside(runner, ownerCommand, {accessToken:member.aal2, rpc:publicClaim+'verify',
+      args:{p_tenant:tenant,p_invitation:invitation,p_token:token}}));
+    assert.equal(verify.user_id, member.id);
+    assert.equal(verify.state, 'verified');
+    fixture.activate(member.id);
+    assert.equal(sql(`SELECT count(DISTINCT action_key) FROM public.canonical_audit_events
+      WHERE organization_id='${tenant}' AND target_id='${invitation}' AND result='success'
+        AND action_key IN ('admin.invitation_pre_auth.issue','admin.invitation_pre_auth.reserve')`),'2');
+    assert.equal(runInside(runner, checkPrivateAdmissionSettings, {email:payload.email,password:payload.password}),'true');
+    console.log('ADM04_LOCAL_GOTRUE_ADMIN_TRANSPORT_PASS', JSON.stringify({signupDisabled:true,mailCaptured:0,
+      confirmedAccountPersisted:true,assurance:'aal2',canonicalActivation:true,replayDenied:true}));
+    return;
+  }
   console.log('ADM04_LOCAL_PRE_AUTH_TRANSPORT_PASS', JSON.stringify({
     networkInternal: true, proofSentToProvider: false, externalMail: false, providerAccountPersisted: true,
     replayDenied: true, indeterminateReceiptNotRetried: true, membershipCreated: false,

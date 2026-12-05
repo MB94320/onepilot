@@ -6,6 +6,14 @@ export function canonicalTenantModule({module,submodule}: Pick<OrganizationAcces
       : module;
 }
 
+export function canonicalOrganizationDecision(value:unknown):{allowed:boolean;source:string}|null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const {allowed,code,source}=value as Record<string,unknown>;
+  if (typeof allowed!=="boolean" || typeof source!=="string" || !source.trim() || typeof code!=="string"
+    || (allowed ? code!=="ALLOW" : code==="ALLOW")) return null;
+  return {allowed,source};
+}
+
 /** Decode the restriction only. A compatible response never grants a right. */
 export function canonicalInvitationModuleVeto(value: unknown): boolean | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;

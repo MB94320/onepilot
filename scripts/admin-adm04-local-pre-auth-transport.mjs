@@ -59,7 +59,7 @@ export async function handleLocalInvitationAdmission(request, {reserve, create, 
     const receipt = await create({email: proof.email, password});
     if (typeof receipt?.userId !== 'string' || !uuid.test(receipt.userId) ||
         await reconcile({authRequestId, userId: receipt.userId}) !== true) return unavailable();
-    return Response.json({state: 'confirmation_required'}, {status: 202, headers: {
+    return Response.json({state: receipt.confirmed === true ? 'attachment_required' : 'confirmation_required'}, {status: 202, headers: {
       'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer',
     }});
   } catch { return unavailable(); }
@@ -72,12 +72,12 @@ export function localAdmissionRequest(payload, options = {}) {
   }, body: JSON.stringify(payload)});
 }
 
-export async function verifyAdmissionTransport({payload, adapters, observe}) {
+export async function verifyAdmissionTransport({payload, adapters, observe, confirmed = false}) {
   async function send(body, options) {
     const response = await handleLocalInvitationAdmission(localAdmissionRequest(body, options), adapters);
     assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
     assert.equal(response.headers.get('Referrer-Policy'), 'no-referrer');
-    const expected = response.status === 202 ? 'confirmation_required' : 'unavailable';
+    const expected = response.status === 202 ? (confirmed ? 'attachment_required' : 'confirmation_required') : 'unavailable';
     assert.deepEqual(await response.json(), {state: expected});
     return response.status;
   }
