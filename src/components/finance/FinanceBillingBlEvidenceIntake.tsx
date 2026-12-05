@@ -18,6 +18,8 @@ const labels = {
     denied: 'Vous ne disposez pas des droits nécessaires pour ce dépôt.',
     failed: 'Dépôt non confirmé. Réessayez avec le même fichier.',
     expired: 'La réservation a expiré. Sélectionnez de nouveau le PDF.',
+    numbering: 'La numérotation GED est indisponible pour ce dépôt.',
+    numberingLimit: 'Toutes les références GED de cet exercice ont été attribuées.',
   },
   EN: {
     title: 'Upload PDF evidence', file: 'Receipt PDF (up to 10 MB)', submit: 'Upload to Documents',
@@ -26,6 +28,8 @@ const labels = {
     denied: 'You do not have permission to upload this evidence.',
     failed: 'Upload not confirmed. Retry with the same file.',
     expired: 'The reservation expired. Select the PDF again.',
+    numbering: 'Document numbering is unavailable for this upload.',
+    numberingLimit: 'All document references for this year have been assigned.',
   },
 };
 
@@ -73,6 +77,8 @@ export function FinanceBillingBlEvidenceIntake({organizationId, reference, userI
   const error = upload.error;
   const code = error && 'code' in error ? error.code : null;
   const message = error?.message === 'BILLING_BL_EVIDENCE_PDF_INVALID' ? copy.invalid
+    : error?.message === 'NUMBERING_BACKEND_NOT_READY' ? copy.numbering
+    : error?.message === 'NUMBERING_LIMIT_REACHED' ? copy.numberingLimit
     : code === '42501' ? copy.denied : code === 'PT409' ? copy.expired : copy.failed;
 
   return <section className="space-y-2 text-sm" aria-label={copy.title}>
