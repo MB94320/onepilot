@@ -37,6 +37,7 @@ const verifyStaffing=flags.includes("--staffing-read-only");
 const verifyAdministrativeAudit=flags.includes("--administrative-audit-read-only");
 const verifyNexaGovernance=flags.includes("--nexa-governance-preflight");
 const measureNexaGovernance=flags.includes("--measure-nexa-governance");
+const verifyNexaDocument=flags.includes("--verify-nexa-document");
 const nexaRetexPhase=flags.find(flag=>flag.startsWith("--nexa-governance-positive="))?.split("=")[1];
 const nexaRetexRevision=flags.find(flag=>flag.startsWith("--nexa-governance-revision="))?.split("=")[1];
 const staffingPhase=flags.find(flag=>flag.startsWith("--staffing-phase="))?.slice("--staffing-phase=".length);
@@ -52,7 +53,7 @@ if(build==="--list"&&process.argv.length===3){
 }
 assert.match(build??"",/^[A-Za-z0-9_-]+$/,"Pass the exact hosted Next.js build ID.");
 assert.ok(Object.hasOwn(scenarios,scenarioKey??""),"Choose a supported scenario. Use --list to see the actors.");
-const recipeOptions=["--expect-visible","--expect-denied","--synthetic-vault-stdin","--invitation-reference","--planning-representations","--staffing-read-only","--administrative-audit-read-only","--nexa-reader-security-handoff","--nexa-reader-staffing-lifecycle","--nexa-governance-preflight","--measure-nexa-governance"];
+const recipeOptions=["--expect-visible","--expect-denied","--synthetic-vault-stdin","--invitation-reference","--planning-representations","--staffing-read-only","--administrative-audit-read-only","--nexa-reader-security-handoff","--nexa-reader-staffing-lifecycle","--nexa-governance-preflight","--measure-nexa-governance","--verify-nexa-document"];
 const planningOptions=["--planning-project", "--other-project", "--planning-task"];
 const optionNames=flags.map(flag=>flag.split("=",1)[0]);
 assert.ok(optionNames.length===new Set(optionNames).size&&flags.every((flag,index)=>recipeOptions.includes(flag)||
@@ -81,9 +82,9 @@ if(verifyStaffing){
  }else assert.ok(useVault&&["staffing-writer","external"].includes(scenarioKey)&&staffingPhase===undefined,
   "Existing Staffing controls require their dedicated synthetic actor and protected credential input.");
 }else assert.ok(scenarioKey!=="staffing-reader"&&(scenarioKey!=="staffing-writer"||verifyNexaGovernance||nexaRetexPhase),"Use the dedicated Staffing recipe.");
-if(measureNexaGovernance)assert.ok(verifyNexaGovernance&&scenarioKey==="staffing-writer","Use the exact read-only synthetic performance actor.");
+if(measureNexaGovernance||verifyNexaDocument)assert.ok(verifyNexaGovernance&&scenarioKey==="staffing-writer","Use the exact read-only synthetic governance actor.");
 if(verifyNexaGovernance){
- assert.ok(useVault&&["staffing-writer","lead"].includes(scenarioKey)&&flags.length===(measureNexaGovernance?3:2)&&
+ assert.ok(useVault&&["staffing-writer","lead"].includes(scenarioKey)&&flags.length===2+Number(measureNexaGovernance)+Number(verifyNexaDocument)&&
   origin==="https://demo.p6one.com"&&/^[a-f0-9]{40}$/.test(build),"NEXA RETEX preflight requires the two dedicated synthetic actors and the exact public DEMO commit.");
  delete process.env.DEBUG;
  delete process.env.PWDEBUG;
@@ -618,15 +619,38 @@ try{
     const governance=await measure(`/api/organizations/${organization}/projects/${project}/governance`);
     return {profile,governance};
    },nexaGovernanceTarget);
-   const started=performance.now();
-   await page.goto(origin+`/${scenario.tenant.slug}/projects/${nexaGovernanceTarget.project}`,{waitUntil:"domcontentloaded"});
-   await page.getByText("Version validée, sans GO implicite",{exact:true}).waitFor({timeout:15000});
-   const cockpitReadyMs=Math.round(performance.now()-started);
+   const cockpitUrl=origin+`/${scenario.tenant.slug}/projects/${nexaGovernanceTarget.project}`;
+   const cockpitReadySamplesMs=[];
+   for(let iteration=0;iteration<5;iteration++){
+    const started=performance.now();
+    await (iteration===0?page.goto(cockpitUrl,{waitUntil:"domcontentloaded"}):page.reload({waitUntil:"domcontentloaded"}));
+    await page.getByText("Version validée, sans GO implicite",{exact:true}).waitFor({timeout:15000});
+    cockpitReadySamplesMs.push(Math.round(performance.now()-started));
+   }
+   const cockpitReadyMs=[...cockpitReadySamplesMs].sort((a,b)=>a-b)[2];
    await assertQaBuild(page,build);
    console.log("ADM_V105_HOSTED_TIMING",JSON.stringify({
     build,aal:"aal2",actor:scenario.actor,project:nexaGovernanceTarget.project,
     conditions:"Chrome headless, desktop workstation, sequential authenticated reads, cache disabled for API",
-    apiMilliseconds:api,cockpitReadyMs,
+    apiMilliseconds:api,cockpitReadyMs,cockpitReadySamplesMs,
+   }));
+  }
+  if(verifyNexaDocument){
+   const projectUrl=origin+`/${scenario.tenant.slug}/projects/${nexaGovernanceTarget.project}`;
+   const dialog=page.locator("[data-p6-drawer]").filter({has:page.getByRole("heading",{name:"RETEX — retour d’expérience",exact:true})});
+   const validated=dialog.getByText("Validé",{exact:true});
+   const exactUrl=projectUrl+"?"+new URLSearchParams({governance_version:nexaGovernanceTarget.retex});
+   await page.goto(exactUrl,{waitUntil:"domcontentloaded"});
+   await validated.waitFor({timeout:15000});
+   await page.reload({waitUntil:"domcontentloaded"});
+   await validated.waitFor({timeout:15000});
+   assert.equal(page.url(),exactUrl);
+   await page.goto(projectUrl+"?"+new URLSearchParams({governance_version:nexaGovernanceTarget.project}),{waitUntil:"domcontentloaded"});
+   await page.getByText(/Version indisponible dans ce projet\.|Version unavailable in this project\./).waitFor({timeout:15000});
+   assert.equal(await dialog.count(),0);
+   await assertQaBuild(page,build);
+   console.log("ADM_V105_HOSTED_DOCUMENT",JSON.stringify({
+    build,aal:"aal2",project:nexaGovernanceTarget.project,retex:nexaGovernanceTarget.retex,reloadVerified:true,unrelatedReferenceDenied:true,
    }));
   }
  }else if(verifyAdministrativeAudit){

@@ -17,6 +17,7 @@ param(
  [switch]$VerifyAdministrativeAudit,
  [switch]$VerifyNexaGovernancePreflight,
  [switch]$MeasureNexaGovernance,
+ [switch]$VerifyNexaDocument,
  [ValidateSet('save','approve')][string]$NexaGovernancePositive,
  [ValidateRange(1,999999999)][int]$NexaGovernanceRevision,
  [switch]$NexaReaderSecurityHandoff,
@@ -91,8 +92,8 @@ if($NexaProjectObjects){
  $Scenario=@('lead')
 }
 $planningFlags=@()
-if($MeasureNexaGovernance){
- if(($PSBoundParameters.Keys | Where-Object {$_ -notin @('Build','MeasureNexaGovernance')}) -or
+if($MeasureNexaGovernance -or $VerifyNexaDocument){
+ if(($PSBoundParameters.Keys | Where-Object {$_ -notin @('Build','MeasureNexaGovernance','VerifyNexaDocument')}) -or
     $env:P6ONE_QA_BROWSER_ORIGIN -cne 'https://demo.p6one.com' -or $Build -cnotmatch '^[a-f0-9]{40}$'){
   throw 'La mesure Projet requiert uniquement DEMO public et le SHA complet.'
  }
@@ -164,6 +165,7 @@ foreach($name in $Scenario){
   if($VerifyStaffing){$flags+=@('--staffing-read-only')}
   if($VerifyNexaGovernancePreflight){$flags+=@('--nexa-governance-preflight')}
   if($MeasureNexaGovernance){$flags+=@('--measure-nexa-governance')}
+  if($VerifyNexaDocument){$flags+=@('--verify-nexa-document')}
   if($VerifyInvitationReference){$flags+=@('--invitation-reference')}
   if($Expected){$flags+=@("--expect-$Expected")}
   $flags+=$planningFlags
