@@ -1,9 +1,10 @@
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
-import { verifyAdmissionTransport } from './admin-adm04-local-pre-auth-transport.mjs';
+import { handleLocalInvitationAdmission, verifyAdmissionTransport } from './admin-adm04-local-pre-auth-transport.mjs';
 import { invitationAdmissionSql } from './admin-adm04-hosted-admission-control.mjs';
 import { readFileSync } from 'node:fs';
 import { docker } from './mfa-production-like-runtime.mjs';
+import { hostedInvitationProofExpiryIsValid } from './admin-adm04-dated-recipe.mjs';
 
 const tenant = '00000000-0000-4000-8000-000000000001';
 const invitation = '00000000-0000-4000-8000-000000000002';
@@ -201,7 +202,7 @@ function readAttachmentProof(sql, id) {
   return proof;
 }
 
-async function ownerCommand({accessToken, rpc, args}) {
+async function ownerCommand({accessToken, rpc, args, withDate = false}) {
   const response = await fetch('http://rest:3000/rpc/' + rpc, {
     method: 'POST', headers: {authorization: 'Bearer ' + accessToken, 'content-type': 'application/json'},
     body: JSON.stringify(args), signal: AbortSignal.timeout(10000),
@@ -211,14 +212,14 @@ async function ownerCommand({accessToken, rpc, args}) {
     const code = /^[A-Z0-9_]{3,88}$/.test(result.message ?? "") ? result.message : result.code;
     throw Error('RPC_' + rpc.toUpperCase() + '_HTTP_' + response.status + '_' + code);
   }
-  return result;
+  return withDate ? {receipt:result,serverDate:response.headers.get('date')} : result;
 }
 
 export function prepareBrowserAttachment(runner, sql, origin, {preAuthTransport = false, adminCredential} = {}) {
   const owner = prepareOwner(runner, sql, origin, adminCredential);
   const base = {p_tenant: tenant, p_invitation: invitation};
-  function invoke(rpc, args) {
-    const result = runInside(runner, ownerCommand, {accessToken: owner.aal2, rpc, args});
+  function invoke(rpc, args, withDate = false) {
+    const result = runInside(runner, ownerCommand, {accessToken: owner.aal2, rpc, args, withDate});
     if (/^ADM04_ATTACHMENT_ASSERT_RPC_[A-Z0-9_]{1,170}$/.test(result)) throw new Error(result);
     return JSON.parse(result);
   }
@@ -232,7 +233,8 @@ export function prepareBrowserAttachment(runner, sql, origin, {preAuthTransport 
     email: recipientEmail,
     ownerId: owner.id,
     ...(preAuthTransport ? {issuePreAuthProof() {
-      const proof = invoke("p6_admin_invitation_pre_auth_issue", {...base, p_reason: reason});
+      const {receipt:proof,serverDate} = invoke("p6_admin_invitation_pre_auth_issue", {...base, p_reason: reason}, true);
+      assert.equal(hostedInvitationProofExpiryIsValid(proof.expires_at,serverDate),true);
       assert.equal(proof.organization_id, tenant);
       assert.equal(proof.invitation_id, invitation);
       assert.match(proof.code, /^[a-f0-9]{64}$/);
@@ -255,6 +257,16 @@ export function prepareBrowserAttachment(runner, sql, origin, {preAuthTransport 
       assert.equal(activated.user_id, id);
       assert.equal(invoke(publicClaim + 'status', base).state, 'activated');
       return readAttachmentProof(sql, id);
+    },
+    cleanup(id) {
+      assert.match(id,userId);
+      const receipt=invoke("p6_admin_command",{p_scope:"tenant",p_tenant:tenant,p_action:"suspend_membership",
+       p_target:id,p_reason:reason,p_payload:{}});
+      assert.equal(receipt.result?.status,"suspended");
+      assert.equal(sql(`SELECT count(*) FROM public.organization_members
+       WHERE organization_id='${tenant}' AND user_id='${id}' AND status='active';`),'0');
+      assert.equal(sql(`SELECT count(*) FROM public.canonical_audit_events
+       WHERE organization_id='${tenant}' AND target_id='${id}' AND action_key='admin.suspend_membership' AND result='success';`),'1');
     },
   };
 }
@@ -352,7 +364,7 @@ export function verifyClosedAdmissionRearm(sql, scope) {
   console.log('ADM04_LOCAL_ADMISSION_REARM_CLOSED PASS');
 }
 
-export async function verifyPreAuthTransport(runner, sql, origin, {adminCredential} = {}) {
+export async function verifyPreAuthTransport(runner, sql, origin, {adminCredential, browser = null} = {}) {
   const fixture = prepareBrowserAttachment(runner, sql, origin, {preAuthTransport: true, adminCredential});
   const payload = {organizationId:tenant,invitationId:invitation,email:fixture.email,password:randomBytes(24).toString('base64url')};
   const scope={organizationId:tenant,issuerId:fixture.ownerId,email:fixture.email};
@@ -382,7 +394,7 @@ export async function verifyPreAuthTransport(runner, sql, origin, {adminCredenti
       assert.equal(opened.invitation.no_email,true);
       assert.equal(control('status').proof_reserved,false);
     }
-    payload.code=fixture.issuePreAuthProof();
+    payload.code=browser?'0'.repeat(64):fixture.issuePreAuthProof();
     const next = new URL('/invitation-rattachement', origin);
     next.searchParams.set('organization', tenant);
     next.searchParams.set('invitation', invitation);
@@ -430,10 +442,25 @@ export async function verifyPreAuthTransport(runner, sql, origin, {adminCredenti
     function observe() {
       return {providerCalls,...JSON.parse(sql(`SELECT jsonb_build_object(
         'accounts',(SELECT count(*) FROM auth.users WHERE email='${recipientEmail}'),
-        'memberships',(SELECT count(*) FROM public.organization_members m JOIN auth.users u ON u.id=m.user_id WHERE u.email='${recipientEmail}'),
+        'memberships',(SELECT count(*) FROM public.organization_members m JOIN auth.users u ON u.id=m.user_id WHERE u.email='${recipientEmail}' AND m.status='active'),
         'reservations',(SELECT count(*) FROM p6one_admin_invite_claim.pre_auth_proofs WHERE invitation_id='${invitation}' AND reserved_at IS NOT NULL));`))};
     }
-    await verifyAdmissionTransport({payload, adapters, observe, confirmed: Boolean(adminCredential)});
+    const closeAfterReceipt=()=>{
+      const current=control("close");
+      assert.equal(current.control_enabled,false);
+      assert.equal(current.exact_selection,true);
+      assert.equal(current.proof_reserved,true);
+      assert.equal(current.account_count,1);
+      closed=true;
+    };
+    const submit=browser?()=>browser(runner,next.pathname+next.search,fixture,{payload,closeAfterReceipt,
+     handle:request=>handleLocalInvitationAdmission(request,adapters),issueProof:fixture.issuePreAuthProof}):null;
+    try{
+      await verifyAdmissionTransport({payload, adapters, observe, confirmed: Boolean(adminCredential), submit});
+    }catch(error){
+      if(browser)console.error('ADM04_LOCAL_ADMISSION_COUNTS',JSON.stringify(observe()));
+      throw error;
+    }
     if (adminCredential) {
       const final=control('close');
       assert.equal(final.control_enabled,false);
@@ -441,13 +468,15 @@ export async function verifyPreAuthTransport(runner, sql, origin, {adminCredenti
       assert.equal(final.proof_reserved,true);
       assert.equal(final.account_count,1);
       closed=true;
-      const member = JSON.parse(runInside(runner, createActor, recipientEmail, origin, {existingPassword:payload.password}));
-      const token = fixture.issueCode(member.id);
-      const verify = JSON.parse(runInside(runner, ownerCommand, {accessToken:member.aal2, rpc:publicClaim+'verify',
-        args:{p_tenant:tenant,p_invitation:invitation,p_token:token}}));
-      assert.equal(verify.user_id, member.id);
-      assert.equal(verify.state, 'verified');
-      fixture.activate(member.id);
+      if(!browser){
+        const member = JSON.parse(runInside(runner, createActor, recipientEmail, origin, {existingPassword:payload.password}));
+        const token = fixture.issueCode(member.id);
+        const verify = JSON.parse(runInside(runner, ownerCommand, {accessToken:member.aal2, rpc:publicClaim+'verify',
+          args:{p_tenant:tenant,p_invitation:invitation,p_token:token}}));
+        assert.equal(verify.user_id, member.id);
+        assert.equal(verify.state, 'verified');
+        fixture.activate(member.id);
+      }
       assert.equal(sql(`SELECT count(DISTINCT action_key) FROM public.canonical_audit_events
         WHERE organization_id='${tenant}' AND target_id='${invitation}' AND result='success'
           AND action_key IN ('admin.invitation_pre_auth.issue','admin.invitation_pre_auth.reserve')`),'2');
@@ -460,7 +489,7 @@ export async function verifyPreAuthTransport(runner, sql, origin, {adminCredenti
       sql(readFileSync(rollback,'utf8'));
       assert.equal(sql("SELECT to_regprocedure('public.p6_admin_invitation_pre_auth_demo_reserve(uuid,uuid,text,text,uuid)') IS NULL AND (SELECT NOT enabled FROM p6one_admin_invite_claim.pre_auth_control) AND (SELECT count(*) FROM p6one_admin_invite_claim.pre_auth_proofs WHERE reserved_at IS NOT NULL)=1;"),'t');
       console.log('ADM04_LOCAL_GOTRUE_ADMIN_TRANSPORT_PASS', JSON.stringify({signupDisabled:true,mailCaptured:0,restrictedRestRpc:true,rollbackVerified:true,
-        boundedAdmissionClosed:true,confirmedAccountPersisted:true,assurance:'aal2',canonicalActivation:true,replayDenied:true}));
+        boundedAdmissionClosed:true,confirmedAccountPersisted:true,assurance:'aal2',canonicalActivation:true,replayDenied:true,browser:Boolean(browser)}));
       return;
     }
     console.log('ADM04_LOCAL_PRE_AUTH_TRANSPORT_PASS', JSON.stringify({

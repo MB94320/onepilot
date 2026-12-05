@@ -18,13 +18,14 @@ const target = 'adm04_signup';
 const password = () => randomBytes(32).toString('hex');
 const containers = [];
 const [mode, ...rest] = process.argv.slice(2);
-assert.ok(!rest.length && (mode === undefined || mode === "--app-callback" || mode === "--browser" || mode === "--attachment" || mode === "--browser-attachment" || mode === "--pre-auth-transport" || mode === "--pre-auth-admin-transport"), "Unknown recipe mode");
+assert.ok(!rest.length && (mode === undefined || mode === "--app-callback" || mode === "--browser" || mode === "--attachment" || mode === "--browser-attachment" || mode === "--pre-auth-transport" || mode === "--pre-auth-admin-transport" || mode === "--pre-auth-admin-browser"), "Unknown recipe mode");
 const recipeOrigin = mode ? signupFrontend : "http://p6one-local.invalid";
 const callbackSources = mode === "--app-callback" ? Object.fromEntries(
   ["app/auth/callback/route", "lib/auth/invitationSignup", "lib/auth/loginDestination", "lib/admin/adminInvitationClaim"]
     .map(path => [path, readFileSync(new URL("../src/" + path + ".ts", import.meta.url), "utf8")]),
 ) : null;
-const adminMode = mode === '--pre-auth-admin-transport';
+const adminBrowser = mode === '--pre-auth-admin-browser';
+const adminMode = mode === '--pre-auth-admin-transport' || adminBrowser;
 let networkId;
 function isolatedAdminCredential() {
   const temporary = realpathSync(tmpdir());
@@ -189,7 +190,7 @@ try {
       '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose'], { input: query, encoding: 'utf8', windowsHide: true });
     if (result.status !== 0) {
       const state = result.stderr?.match(/ERROR: +([0-9A-Z]{5}):/)?.[1] ?? 'UNKNOWN';
-      const guard = result.stderr?.match(/ERROR: +[0-9A-Z]{5}: ([A-Z_]{8,90})\r?\n/)?.[1];
+      const guard = result.stderr?.match(/ERROR: +[0-9A-Z]{5}: ([A-Z0-9_]{8,90})(?=\s|$)/)?.[1];
       throw new Error(guard ? state + '/' + guard : state);
     }
     return result.stdout.trim();
@@ -256,7 +257,7 @@ try {
   assert.ok(destination);
   if (mode === "--pre-auth-transport" || adminMode) {
     stage = "private pre-auth reservation and persisted provider receipt";
-    await verifyPreAuthTransport(runner, sql, recipeOrigin, {adminCredential:isolatedAuth?.admin});
+    await verifyPreAuthTransport(runner, sql, recipeOrigin, {adminCredential:isolatedAuth?.admin, browser:adminBrowser?verifySignupInBrowser:null});
   } else if (mode === "--attachment") {
     stage = "confirmed account attachment through canonical PostgREST commands";
     verifyAttachment(runner, sql, recipeOrigin);
@@ -270,6 +271,11 @@ try {
       confirmationRequired: true, pkce: true, appCallback: callbackSources !== null, referencesPreserved: true, invitationCodeInUrl: false, assurance: 'aal2' }));
   }
 } catch (error) {
+  if(error instanceof Error && stage === "private pre-auth reservation and persisted provider receipt"){
+   const location=error.stack?.split("\n").find(line=>/admin-adm04-local-attachment\.mjs:\d+:\d+/.test(line))?.match(/:\d+:\d+/)?.[0];
+   const code=/^[0-9A-Z]{5}(?:\/[A-Z0-9_]{8,90})?$/.test(error.message)?error.message:error.name;
+   console.error("ADM04_LOCAL_ADMISSION_FAILURE",code,location??"unknown");
+  }
   console.error(error instanceof Error && (error.message.startsWith('ADM04_LOCAL_AUTH_BROWSER_FAILED phase=') || /^ADM04_ATTACHMENT_ASSERT_RPC_[A-Z0-9_]{1,170}$/.test(error.message))
     ? error.message : `ADM04_LOCAL_AUTH_RUNTIME_FAILED stage=${stage}`);
   process.exitCode = 1;

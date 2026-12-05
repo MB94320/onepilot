@@ -15,7 +15,7 @@ export function localAdmissionRequest(payload, options = {}) {
   }, body: JSON.stringify(payload)});
 }
 
-export async function verifyAdmissionTransport({payload, adapters, observe, confirmed = false}) {
+export async function verifyAdmissionTransport({payload, adapters, observe, confirmed = false, submit = null}) {
   async function send(body, options) {
     const response = await handleLocalInvitationAdmission(localAdmissionRequest(body, options), adapters);
     assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
@@ -30,7 +30,8 @@ export async function verifyAdmissionTransport({payload, adapters, observe, conf
   assert.equal(await send({...payload, undocumented: true}), 400);
   assert.equal(await send({...payload, code: '0'.repeat(64)}), 403);
   assert.deepEqual(await observe(), {providerCalls: 0, accounts: 0, memberships: 0, reservations: 0});
-  assert.equal(await send(payload), 202);
+  if(submit)await submit();
+  else assert.equal(await send(payload), 202);
   assert.equal(await send(payload), 403);
   assert.deepEqual(await observe(), {providerCalls: 1, accounts: 1, memberships: 0, reservations: 1});
 
