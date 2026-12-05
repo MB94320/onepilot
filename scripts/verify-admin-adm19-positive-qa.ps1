@@ -23,7 +23,13 @@ if($Tenant.ToString() -notin $tenantIds -or $ForeignTenant.ToString() -notin $te
 
 $slug,$actor,$factorFile=switch($Profile){
  'admin' { 'orion-freelance','reader','actors-orion-totp.dpapi.json' }
- 'dg' { 'nexa-conseil','approver','actors-nexa-conseil-workflow-totp.dpapi.json' }
+ 'dg' {
+  switch ($Tenant.ToString()) {
+   'd3600000-0000-4000-8003-000000000000' { 'orion-freelance','approver','actors-orion-totp.dpapi.json' }
+   'd3600000-0000-4000-8002-000000000000' { 'nexa-conseil','approver','actors-nexa-conseil-workflow-totp.dpapi.json' }
+   default { throw 'La recette DG exige le bénéficiaire de recette ORION ou NEXA de ce tenant.' }
+  }
+ }
  'daf' { 'asteria-industries','approver','actors-asteria-industries-workflow-totp.dpapi.json' }
 }
 $email="$slug.$actor@demo360.example.test"

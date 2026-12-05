@@ -64,6 +64,12 @@ ROLLBACK TO historical_capacity;
 \set staffing_need '50000000-0000-4000-8000-000000000593'
 INSERT INTO public.project_projects(id,organization_id,code,name,status)
  VALUES (:'other_staffing',:'org','PRJ-FIXTURE-STAFF-NEW','Project with no fixed fixture UUID','active');
+\set wbs_person '60000000-0000-4000-8000-000000000594'
+\set wbs_task '50000000-0000-4000-8000-000000000594'
+INSERT INTO public.hr_employees(id,organization_id,first_name,last_name,is_active)
+ VALUES (:'wbs_person',:'org','Collaborateur','QA WBS',true);
+INSERT INTO public.project_tasks(id,organization_id,project_id,code,name,assignee_employee_id)
+ VALUES (:'wbs_task',:'org',:'other_staffing','QA-WBS','Vérifier la responsabilité WBS',:'wbs_person');
 INSERT INTO public.project_staffing_needs VALUES (:'staffing_need',:'org',:'other_staffing',11,'2027-03-01','2027-03-05','open');
 INSERT INTO public.project_staffing_assignments(id,organization_id,project_id,employee_id,assignment_status,staffing_need_id,planned_hours,start_date,end_date)
  VALUES (gen_random_uuid(),:'org',:'other_staffing',:'person','planned',:'staffing_need',6,'2027-03-01','2027-03-05');
@@ -98,6 +104,17 @@ SELECT public.assert_case(public.p6_admin_access_delegation_managed(:'org',:'ext
 SELECT public.assert_case(public.p6_project_record_detail(:'org',:'other_staffing')->'people'
  @> jsonb_build_array(jsonb_build_object('id',:'person')),
  'the authorized existing governance reader still sees personnel linked to the exact project');
+SELECT public.p6_project_record_detail(:'org',:'other_staffing') AS collaborator_detail \gset
+SELECT public.assert_case(:'collaborator_detail'::jsonb->'people'
+ @> jsonb_build_array(jsonb_build_object('id',:'wbs_person','name','Collaborateur QA WBS'))
+ AND :'collaborator_detail'::jsonb #> '{currentSnapshot,tasks}'
+ @> jsonb_build_array(jsonb_build_object('id',:'wbs_task','responsibleId',:'wbs_person'))
+ AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(:'collaborator_detail'::jsonb->'people') person
+  CROSS JOIN LATERAL jsonb_object_keys(person) field WHERE field NOT IN ('id','name')),
+ 'AAL2 governance joins only the authorized WBS task and person display fields');
+SELECT public.assert_case(NOT (public.p6_project_record_detail(:'org',:'staffing_project')->'people'
+ @> jsonb_build_array(jsonb_build_object('id',:'wbs_person'))),
+ 'a WBS assignment gives no visibility on a sibling project');
 
 SET LOCAL fixture.uid = :'external';
 SET LOCAL fixture.session = :'external_session';
