@@ -79,10 +79,11 @@ const compiled=ts.transpileModule(readFileSync(componentPath,'utf8'),{
 const tenantId='10000000-0000-0000-0000-000000000001';
 const actorId='10000000-0000-0000-0000-000000000011';
 function renderRegister(language:'FR'|'EN',queryError?:string,activeTenant=tenantId,ordinary='legacy',
-  options:{supervision?:boolean;fetching?:boolean;supervisionAvailable?:boolean}={}) {
+  options:{supervision?:boolean;fetching?:boolean;supervisionAvailable?:boolean;openDrawer?:boolean}={}) {
  let queryCount=0;
  const dependencies:Record<string,unknown>={
-   ...(options.supervision?{react:{...React,useState:(initial:unknown)=>React.useState(initial==='authored'?'supervision':initial)}}:{}),
+   react:{...React,useState:(initial:unknown)=>React.useState(
+     options.supervision&&initial==='authored'?'supervision':options.openDrawer&&initial===null?id:initial)},
    '@tanstack/react-query':{useQuery:({queryKey,enabled}:{queryKey:string[];enabled?:boolean})=>{
      if(queryKey[0]==='finance-billing-supervision-availability') {
        assert.deepEqual(queryKey.slice(1),[actorId,tenantId,'bl']);
@@ -105,7 +106,7 @@ function renderRegister(language:'FR'|'EN',queryError?:string,activeTenant=tenan
    '@/components/p6/P6ExportPolicy':{P6ExportPolicyProvider:({children}:{children:React.ReactNode})=>children,useP6ExportPolicy:()=>({copy:{allowed:true},allowed:false})},
    '@/components/p6/P6BusinessBadge':{P6SemanticBadge:()=>null},
    '@/components/p6/P6Primitives':{
-     P6Button:'button',
+     P6Button:'button', P6Drawer:({children}:{children:React.ReactNode})=>children, P6PropertyGrid:()=>null,
      P6EmptyState:({description}:{description:string})=>React.createElement('p',null,description),
    },
    '@/components/p6/P6TenantContext':{useP6Tenant:()=>({active:{id:activeTenant},allowedModules:['finance']})},
@@ -114,6 +115,8 @@ function renderRegister(language:'FR'|'EN',queryError?:string,activeTenant=tenan
    '@/lib/p6-ui/formatters':formatters,
    '@/lib/supabase/client':{createClient:()=>assert.fail('SSR should never send a live request')},
    '@/lib/finance/billingDocumentRegister':billing,
+   './FinanceBillingIssueAction':{FinanceIssuedBillingPdf:(props:{organizationId:string;receipt:{id:string;version:number};reference:string})=>
+     React.createElement('span',{'data-pdf-tenant':props.organizationId,'data-pdf-id':props.receipt.id,'data-pdf-reference':props.reference})},
    './FinanceBillingBlReceipt':{FinanceBillingBlAvailabilityLookup:(props:{organizationId:string;canRecord:boolean})=>
      React.createElement('span',{'data-evidence-tenant':props.organizationId,'data-evidence-review':props.canRecord})},
  };
@@ -136,6 +139,12 @@ test('mounts the read-only register with guarded copy and pagination and separat
  assert.match(renderRegister('FR','PGRST202').html,/indisponible sur ce serveur/);
  assert.match(renderRegister('EN','42501').html,/requires authorised Finance access and an AAL2 session/);
  assert.deepEqual(renderRegister('EN',undefined,clientId),{html:'',queryCount:0});
+});
+
+test('opens the read-only PDF of the exact issued document, outside the steering register',()=>{
+ const result=renderRegister('FR',undefined,tenantId,'allowed',{openDrawer:true});
+ assert.ok(result.html.includes(`data-pdf-tenant="${tenantId}" data-pdf-id="${id}" data-pdf-reference="BL-2026-001"`));
+ assert.doesNotMatch(renderRegister('FR',undefined,tenantId,'allowed',{supervision:true,openDrawer:true}).html,/data-pdf-reference/);
 });
 
 test('ordinary restitution is opt-in and an explicit denial cannot fall back to legacy copy',()=>{

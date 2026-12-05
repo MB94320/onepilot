@@ -11,6 +11,7 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {useAuth} from '@/lib/AuthContext';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {FinanceBillingBlAvailabilityLookup} from './FinanceBillingBlReceipt';
+import {FinanceIssuedBillingPdf} from './FinanceBillingIssueAction';
 import {createClient} from '@/lib/supabase/client';
 import type {BillingDraftKind} from '@/lib/finance/billingDraftRead';
 import {
@@ -228,6 +229,9 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
           {label:text('Montant total HT','Total excluding tax'),value:amount(selected)},
           ...(!supervision?[{label:text('Commentaire','Comment'),value:selected.observations||missing}]:[]),
         ]}/>
+        {!supervision && selected.status==='issued' && selected.reference && <FinanceIssuedBillingPdf
+          organizationId={organizationId} receipt={selected} reference={selected.reference}
+          language={locale==='en'?'EN':'FR'} kind={kind} />}
         {selected.lines.length>0&&<details>
           <summary className="cursor-pointer text-sm font-semibold">{text('Ventilation par ligne','Breakdown by line')}</summary>
           <ul className="mt-2 space-y-2 text-sm">

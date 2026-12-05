@@ -176,7 +176,7 @@ export default function FinanceBillingIssueAction({organizationId, receipt, lang
   const reference = status.data.reference ?? issue.data;
   if (reference) return <div className="space-y-2">
     <p role="status" className="text-sm font-semibold">{isBdf ? labels.bdfIssued : labels.issued} · {reference}</p>
-    <IssuedPdf organizationId={organizationId} receipt={receipt} reference={reference} language={language} kind={kind} />
+    <FinanceIssuedBillingPdf organizationId={organizationId} receipt={receipt} reference={reference} language={language} kind={kind} />
     {!isBdf && <FinanceBillingBlReceipt organizationId={organizationId} reference={reference} language={language} />}
   </div>;
   if (!status.data.canIssue) return <p role="status" className="text-sm">{labels.restricted}</p>;
@@ -225,7 +225,7 @@ export default function FinanceBillingIssueAction({organizationId, receipt, lang
   </section>;
 }
 
-function IssuedPdf({organizationId, receipt, reference, language, kind}: {
+export function FinanceIssuedBillingPdf({organizationId, receipt, reference, language, kind}: {
   organizationId: string; receipt: BillingDraftReceipt; reference: string; language: 'FR' | 'EN'; kind: BillingDraftKind;
 }) {
   const labels = copy[language];
