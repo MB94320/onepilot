@@ -6,12 +6,14 @@ import {AdminDenied} from "@/lib/admin/adminContext";
 import {invitationClaimRecord,invitationClaimToken,normalizeInvitationClaimId,parseInvitationClaimStatus} from "@/lib/admin/adminInvitationClaim";
 import {getAdminContext} from "./context";
 import {createClient} from "@/lib/supabase/server";
+import {ovhDemoInvitationAdmissionOrigin} from "@/lib/auth/ovhDemoDeployment";
 import {ROLE_SIMULATION_COOKIE} from "@/lib/server/authorization/requireOrganizationAccess";
 
 const headers={"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer"};
 const denials={
  MFA_REQUIRED:403,SESSION_REQUIRED:403,ROLE_DENIED:403,TENANT_DENIED:403,ENTITLEMENT_DENIED:403,
  INVITATION_IDENTITY_UNVERIFIED:403,INVITATION_PROOF_DENIED:403,INVITATION_PARTIAL_PROFILE_UNSUPPORTED:403,
+ INVITATION_PRE_AUTH_DISABLED:403,INVITATION_PRE_AUTH_SCOPE_DENIED:403,
  NOT_FOUND:404,CONFLICT:409,VALIDATION_ERROR:400,SEAT_LIMIT_EXCEEDED:409,
 } as const;
 const error=(code:string,status:number)=>NextResponse.json({error:code},{headers,status});
@@ -29,7 +31,10 @@ async function resolveTenant(reference:string){
  if((await cookies()).has(ROLE_SIMULATION_COOKIE))throw new AdminDenied("ROLE_DENIED",403);
  const context=await getAdminContext("tenant",reference);
  if(!context.activeTenantId||context.authoritySource==="platform_superadmin")throw new AdminDenied("TENANT_DENIED",403);
- return context.activeTenantId;
+ return {tenant:context.activeTenantId,owner:context.authoritySource==="tenant_owner"};
+}
+function configuredAdmissionOrigin(request:Request){
+ return ovhDemoInvitationAdmissionOrigin(process.env,request.headers.get("host"));
 }
 function failed(cause:unknown){
  return cause instanceof AdminDenied?error(cause.code,cause.status):error("CLAIM_UNAVAILABLE",503);
@@ -41,12 +46,14 @@ export async function readAdminInvitationClaim(request:Request,reference:string)
  const invitation=selected.length===1?normalizeInvitationClaimId(selected[0]):null;
  if(!invitation)return error("VALIDATION_ERROR",400);
  try{
-  const tenant=await resolveTenant(reference);
+  const {tenant,owner}=await resolveTenant(reference);
   const db=await createClient();
   const response=await db.rpc("p6_admin_invitation_claim_status" as never,{p_tenant:tenant,p_invitation:invitation} as never);
   if(response.error)return fromRpc(response.error);
   const status=parseInvitationClaimStatus(response.data,tenant,invitation);
-  return status?NextResponse.json(status,{headers}):error("CLAIM_UNAVAILABLE",503);
+  if(!status)return error("CLAIM_UNAVAILABLE",503);
+  const available=owner&&status.state==="unprepared"&&Boolean(configuredAdmissionOrigin(request));
+  return NextResponse.json({...status,...(available?{pre_auth_available:true}:{})},{headers});
  }catch(cause){return failed(cause);}
 }
 
@@ -57,10 +64,29 @@ export async function editAdminInvitationClaim(request:Request,reference:string)
   if(!body||Object.keys(body).some(key=>!["action","invitationId","userId","reason"].includes(key)))return error("VALIDATION_ERROR",400);
   const invitation=normalizeInvitationClaimId(body.invitationId);
   const user=normalizeInvitationClaimId(body.userId);
-  const prepare=body.action==="prepare";
+  const prepare=body.action==="prepare",issue=body.action==="issue_pre_auth";
   if(!invitation||typeof body.reason!=="string"||body.reason.trim().length<12||body.reason.length>2000||
-    (prepare?!user:body.action!=="activate"||body.userId!==undefined))return error("VALIDATION_ERROR",400);
-  const tenant=await resolveTenant(reference);
+    (prepare?!user:(!issue&&body.action!=="activate")||body.userId!==undefined))return error("VALIDATION_ERROR",400);
+  const {tenant,owner}=await resolveTenant(reference);
+  if(issue){
+   const origin=configuredAdmissionOrigin(request);
+   if(!origin)return error("INVITATION_PRE_AUTH_DISABLED",403);
+   if(!owner||request.headers.get("origin")!==origin||request.headers.get("sec-fetch-site")!=="same-origin")
+    return error("ROLE_DENIED",403);
+   const db=await createClient();
+   const response=await db.rpc("p6_admin_invitation_pre_auth_issue" as never,{
+    p_tenant:tenant,p_invitation:invitation,p_reason:body.reason.trim(),
+   } as never);
+   if(response.error)return fromRpc(response.error);
+   const receipt=invitationClaimRecord(response.data);
+   if(receipt?.organization_id!==tenant||receipt.invitation_id!==invitation||
+    typeof receipt.code!=="string"||!invitationClaimToken.test(receipt.code)||
+    typeof receipt.expires_at!=="string"||!Number.isFinite(Date.parse(receipt.expires_at)))
+    return error("VERIFICATION_PENDING",409);
+   return NextResponse.json({
+    organization_id:tenant,invitation_id:invitation,expires_at:receipt.expires_at,code:receipt.code,
+   },{headers});
+  }
   const db=await createClient();
   const rpc=prepare?"p6_admin_invitation_claim_prepare":"p6_admin_invitation_claim_activate";
   const args={p_tenant:tenant,p_invitation:invitation,p_reason:body.reason.trim(),...(prepare?{p_user:user}:{})};

@@ -1,6 +1,7 @@
 import {randomUUID} from "node:crypto";
 
-export const invitationAdmissionPath="/api/auth/invitation-admission";
+import {invitationAdmissionPath} from "./invitationSignup.ts";
+export {invitationAdmissionPath};
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const emailAddress=/^[a-z0-9][a-z0-9._+-]{0,62}@p6one\.invalid$/;
 const proofCode=/^[a-f0-9]{64}$/;

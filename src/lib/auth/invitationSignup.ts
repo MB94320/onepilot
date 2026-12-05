@@ -1,5 +1,8 @@
-import { invitationReferencePath, readInvitationReference } from "../admin/adminInvitationClaim.ts";
+import { invitationClaimToken, invitationReferencePath, readInvitationReference } from "../admin/adminInvitationClaim.ts";
 
+import { ovhPublicDemoOrigin } from "./ovhDemoDeployment.ts";
+
+export const invitationAdmissionPath = "/api/auth/invitation-admission";
 const referenceOrigin = "http://invitation.invalid";
 const attachmentPath = "/invitation-rattachement";
 
@@ -45,4 +48,36 @@ export function invitationSignupCallback(origin: string, destination: string) {
 
 export function invitationSignupLogin(destination: string) {
   return "/login?" + new URLSearchParams({ next: destination });
+}
+
+export async function demoInvitationSignupAvailable(origin: string, signal?: AbortSignal, request: typeof fetch = fetch) {
+  if (origin !== ovhPublicDemoOrigin || signal?.aborted) return false;
+  try {
+    const response = await request(invitationAdmissionPath, {
+      method: "HEAD", credentials: "omit", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer", signal,
+    });
+    return !signal?.aborted && response.status === 204;
+  } catch { return false; }
+}
+
+export async function submitDemoInvitationSignup(
+  origin: string, destination: string, credentials: { email: string; password: string; code: string }, request: typeof fetch = fetch,
+): Promise<"attachment_required" | "unavailable"> {
+  if (origin !== ovhPublicDemoOrigin || invitationSignupDestination(destination) !== destination) return "unavailable";
+  const reference = readInvitationReference(new URL(destination, origin).searchParams);
+  const email = credentials.email.trim().toLowerCase();
+  const code = credentials.code.trim().toLowerCase();
+  if (!reference || !syntheticInvitationEmail(email) || !invitationClaimToken.test(code) ||
+    credentials.password.length < 16 || credentials.password.length > 128) return "unavailable";
+  try {
+    const response = await request(invitationAdmissionPath, {
+      method: "POST", credentials: "omit", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...reference, email, password: credentials.password, code }),
+    });
+    if (response.status !== 202) return "unavailable";
+    const receipt: unknown = await response.json();
+    return receipt && typeof receipt === "object" && "state" in receipt && receipt.state === "attachment_required"
+      ? "attachment_required" : "unavailable";
+  } catch { return "unavailable"; }
 }

@@ -16,3 +16,8 @@ export function ovhDemoRequestOrigin(env: DeploymentEnvironment, host: string | 
   return host === 'demo.p6one.com' && env.NEXT_PUBLIC_P6ONE_DEMO_ORIGIN === ovhPublicDemoOrigin
     ? ovhPublicDemoOrigin : null;
 }
+
+export function ovhDemoInvitationAdmissionOrigin(env: DeploymentEnvironment, host: string | null) {
+  const origin = ovhDemoRequestOrigin(env, host);
+  return origin === ovhPublicDemoOrigin && Boolean(env.P6ONE_DEMO_INVITATION_AUTH_ADMIN_KEY?.trim()) ? origin : null;
+}

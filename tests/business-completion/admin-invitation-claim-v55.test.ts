@@ -5,6 +5,9 @@ import {createRequire} from "node:module";
 import ts from "typescript";
 import {createElement,type ComponentType,type ReactElement} from "react";
 import {renderToStaticMarkup} from "react-dom/server";
+import * as demoDeployment from "../../src/lib/auth/ovhDemoDeployment.ts";
+import * as requestSecurity from "../../src/lib/business/requestSecurity.ts";
+import * as admissionContract from "../../src/lib/auth/invitationAdmission.ts";
 import * as signupContract from "../../src/lib/auth/invitationSignup.ts";
 import * as claimContract from "../../src/lib/admin/adminInvitationClaim.ts";
 import {decideProxyAccess} from "../../src/lib/server/proxy/accessPolicy.ts";
@@ -168,6 +171,7 @@ function mountRecipientReference({
   "@/lib/business/requestSecurity": {},
   "@/lib/admin/adminContext": {},
   "@/lib/admin/adminInvitationClaim": contract,
+  "@/lib/auth/ovhDemoDeployment": demoDeployment,
   "@/lib/server/authorization/requireOrganizationAccess": {ROLE_SIMULATION_COOKIE: "test-simulation"},
   "./context": {},
   "@/lib/supabase/server": {
@@ -525,4 +529,151 @@ test("an existing confirmed recipient can set up MFA in the attachment page and 
  assert.match(verified,/Your administrator still needs to activate/);
  assert.doesNotMatch(verified,/Existing MFA settings|One-time code/);
  assert.deepEqual(requests,Array.from({length:3},()=>({organizationId:tenant,invitationId:invitation,token})));
+});
+
+test("DEMO signup probes runtime availability and posts only the verified invitation references and separate credentials",async()=>{
+ const destination=invitationReferencePath(tenant,invitation)!;
+ const demo=demoDeployment.ovhPublicDemoOrigin;
+ const credentials={email:"Fixture@p6one.invalid",password:"synthetic-passphrase",code:token};
+ const calls:Array<{path:string;init:RequestInit|undefined}>=[];
+ const request:typeof fetch=async (path,init)=>{
+  calls.push({path:String(path),init});
+  return init?.method==="HEAD"?new Response(null,{status:204}):Response.json({state:"attachment_required"},{status:202});
+ };
+ assert.equal(await signupContract.demoInvitationSignupAvailable(demo,undefined,request),true);
+ assert.equal(await signupContract.submitDemoInvitationSignup(demo,destination,credentials,request),"attachment_required");
+ assert.deepEqual(calls.map(call=>[call.path,call.init?.method,call.init?.credentials,call.init?.redirect,call.init?.referrerPolicy]),[
+  [signupContract.invitationAdmissionPath,"HEAD","omit","error","no-referrer"],
+  [signupContract.invitationAdmissionPath,"POST","omit","error","no-referrer"],
+ ]);
+ assert.equal(calls[0].init?.body,undefined);
+ assert.ok(calls.every(call=>!(call.path.includes(token)||call.path.includes(credentials.password))));
+ assert.deepEqual(JSON.parse(String(calls[1].init?.body)),{
+  organizationId:tenant,invitationId:invitation,email:credentials.email.toLowerCase(),password:credentials.password,code:token,
+ });
+ for(const origin of ["https://app.p6one.com","https://p6one-qa.test:8443","http://127.0.0.1:53263"]){
+  assert.equal(await signupContract.demoInvitationSignupAvailable(origin,undefined,request),false);
+  assert.equal(await signupContract.submitDemoInvitationSignup(origin,destination,credentials,request),"unavailable");
+ }
+ assert.equal(await signupContract.submitDemoInvitationSignup(demo,destination+"&token="+token,credentials,request),"unavailable");
+ assert.equal(calls.length,2);
+ assert.equal(await signupContract.demoInvitationSignupAvailable(demo,undefined,async()=>new Response(null,{status:404})),false);
+ assert.equal(await signupContract.submitDemoInvitationSignup(demo,destination,credentials,async()=>Response.json({state:"confirmation_required"},{status:202})),"unavailable");
+});
+
+test("DEMO capability exposes a status without creating Auth, and refuses APP, private QA and missing configuration",async()=>{
+ const env:Record<string,string>={NODE_ENV:"production",NEXT_PUBLIC_SUPABASE_URL:"https://rstazhtzkfftspusooqc.supabase.co",
+  NEXT_PUBLIC_P6ONE_DEMO_ORIGIN:demoDeployment.ovhPublicDemoOrigin,P6ONE_DEMO_INVITATION_AUTH_ADMIN_KEY:"fixture-runtime-only"};
+ const {outputText}=ts.transpileModule(readFileSync("src/app/api/auth/invitation-admission/route.ts","utf8"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS},
+ });
+ const entry={} as {HEAD(request:Request):Response};
+ const imports:Record<string,unknown>={"@supabase/supabase-js":{createClient:()=>assert.fail("Capability must not open Auth")},
+  "@/lib/auth/invitationAdmission":admissionContract,"@/lib/auth/ovhDemoDeployment":demoDeployment};
+ new Function("require","exports","process",outputText)((path:string)=>imports[path],entry,{env});
+ const probe=(host:string,site="same-origin",suffix="")=>entry.HEAD(new Request("https://"+host+signupContract.invitationAdmissionPath+suffix,{
+  method:"HEAD",headers:{host,"sec-fetch-site":site},
+ }));
+ const enabled=probe("demo.p6one.com");
+ assert.equal(enabled.status,204);
+ assert.equal(await enabled.text(),"");
+ assert.equal(enabled.headers.get("cache-control"),"private, no-store");
+ assert.equal(probe("app.p6one.com").status,404);
+ assert.equal(probe("p6one-qa.test:8443").status,404);
+ assert.equal(probe("demo.p6one.com","cross-site").status,404);
+ assert.equal(probe("demo.p6one.com","same-origin","?unexpected=1").status,404);
+ delete env.P6ONE_DEMO_INVITATION_AUTH_ADMIN_KEY;
+ assert.equal(probe("demo.p6one.com").status,404);
+});
+
+test("proof issuance uses the existing owner invitation RPC and returns only a one-time body receipt",async()=>{
+ const {outputText}=ts.transpileModule(readFileSync("src/lib/server/admin/invitationClaimRoutes.ts","utf8"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS},
+ });
+ const calls:Array<{rpc:string;args:unknown}>=[];
+ let owner=true,configured=true,simulated=false;
+ let refused:{code:string;message:string}|null=null;
+ let result={organization_id:tenant,invitation_id:invitation,expires_at:"2026-12-05T10:00:00Z",code:token,unrelated:"hidden"};
+ class TestAdminDenied extends Error{ code:string;status:number;constructor(code:string,status:number){super(code);this.code=code;this.status=status;} }
+ const entry={} as {editAdminInvitationClaim(request:Request,reference:string):Promise<Response>};
+ const imports:Record<string,unknown>={
+  "server-only":{},"next/server":{NextResponse:Response},"next/headers":{cookies:async()=>({has:()=>simulated})},
+  "@/lib/business/requestSecurity":requestSecurity,"@/lib/admin/adminContext":{AdminDenied:TestAdminDenied},
+  "@/lib/admin/adminInvitationClaim":claimContract,"@/lib/auth/ovhDemoDeployment":{
+   ovhDemoInvitationAdmissionOrigin:()=>configured?demoDeployment.ovhPublicDemoOrigin:null,
+  },
+  "./context":{getAdminContext:async()=>({activeTenantId:tenant,authoritySource:owner?"tenant_owner":"tenant_admin"})},
+  "@/lib/server/authorization/requireOrganizationAccess":{ROLE_SIMULATION_COOKIE:"simulation"},
+  "@/lib/supabase/server":{createClient:async()=>({rpc:async(rpc:string,args:unknown)=>{
+   calls.push({rpc,args});return {data:result,error:refused};
+  }})},
+ };
+ new Function("require","exports",outputText)((path:string)=>imports[path],entry);
+ const reason="Qualify synthetic invitation";
+ const request=(origin=demoDeployment.ovhPublicDemoOrigin,site="same-origin",body={})=>entry.editAdminInvitationClaim(
+  new Request(demoDeployment.ovhPublicDemoOrigin+"/api/organizations/recipe/admin/invitation-claim",{
+   method:"POST",headers:{origin,host:"demo.p6one.com","sec-fetch-site":site,"Content-Type":"application/json"},
+   body:JSON.stringify({action:"issue_pre_auth",invitationId:invitation,reason,...body}),
+  }),"recipe");
+ const ready=await request();
+ assert.equal(ready.status,200);
+ assert.equal(ready.headers.get("cache-control"),"private, no-store");
+ assert.deepEqual(await ready.json(),{organization_id:tenant,invitation_id:invitation,expires_at:result.expires_at,code:token});
+ assert.deepEqual(calls,[{rpc:"p6_admin_invitation_pre_auth_issue",args:{p_tenant:tenant,p_invitation:invitation,p_reason:reason}}]);
+ for(const flag of ["owner","configured","simulated"]){
+  owner=flag!=="owner";configured=flag!=="configured";simulated=flag==="simulated";
+  assert.equal((await request()).status,403);
+ }
+ owner=true;configured=true;simulated=false;
+ assert.equal((await request("https://foreign.invalid","cross-site")).status,403);
+ assert.equal((await request(demoDeployment.ovhPublicDemoOrigin,"same-origin",{userId:tenant})).status,400);
+ assert.equal(calls.length,1);
+ for(const message of ["MFA_REQUIRED","INVITATION_PRE_AUTH_SCOPE_DENIED","INVITATION_PRE_AUTH_DISABLED"]){
+  refused={code:"42501",message};
+  const rejection=await request();
+  assert.equal(rejection.status,403);
+  assert.deepEqual(await rejection.json(),{error:message});
+ }
+ refused=null;
+ result={...result,invitation_id:tenant};
+ const mismatch=await request();
+ assert.equal(mismatch.status,409);
+ assert.deepEqual(await mismatch.json(),{error:"VERIFICATION_PENDING"});
+});
+
+test("the owner panel reveals the issued code once and only in the exact invitation workspace",async()=>{
+ const requests:Array<{target:string;body:unknown}>=[];
+ const otherInvitation="abcdef00-0000-4000-8000-123456789aac";
+ const workspace=mountInvitationWorkspace<{organizationId:string;invitationId:string;tenantReference:string;language:"EN"}>(
+  "src/components/admin/AdminInvitationClaimPanel.tsx",{
+   "next/navigation":{useRouter:()=>({refresh(){}})},
+   "@/lib/auth/invitationSignup":{localInvitationSignupEnabled:()=>false},
+   "@/lib/p6-ui/reason":{validAuditReason:(reason:string)=>reason.length>=12},
+   "@/lib/p6-ui/domainLabels":{domainLabel:(name:string)=>name},
+  },async (url,init)=>{
+   const target=String(url);
+   if(init?.method!=="POST"){
+    const id=new URL(target,"https://demo.p6one.com").searchParams.get("invitation");
+    return Response.json({organization_id:tenant,invitation_id:id,state:"unprepared",expires_at:null,pre_auth_available:id===invitation});
+   }
+   requests.push({target,body:JSON.parse(String(init.body))});
+   return Response.json({organization_id:tenant,invitation_id:invitation,expires_at:"2026-12-05T10:00:00Z",code:token});
+  },
+ );
+ const render=(id=invitation)=>workspace.render("AdminInvitationClaimPanel",{
+  organizationId:tenant,invitationId:id,tenantReference:"recipe",language:"EN",
+ });
+ render();await workspace.flush();
+ assert.match(render(),/Issue an account creation code/);
+ await workspace.event("reason","onChange","Qualify synthetic invitation");
+ render();await workspace.event("Issue an account creation code","onClick");
+ const issued=render();
+ assert.match(issued,new RegExp("<code[^>]*>"+token+"</code>"));
+ assert.ok([...issued.matchAll(/href="([^"]*)"/g)].every(match=>!match[1].includes(token)));
+ assert.deepEqual(requests,[{target:"/api/organizations/recipe/admin/invitation-claim",body:{
+  action:"issue_pre_auth",invitationId:invitation,reason:"Qualify synthetic invitation",
+ }}]);
+ assert.doesNotMatch(render(otherInvitation),new RegExp(token));
+ await workspace.flush();
+ assert.doesNotMatch(render(otherInvitation),/Issue an account creation code/);
 });

@@ -1,16 +1,24 @@
 import {createClient} from "@supabase/supabase-js";
-import {handleInvitationAdmission,invitationAdmissionUnavailable} from "@/lib/auth/invitationAdmission";
-import {ovhDemoRequestOrigin,ovhPublicDemoOrigin} from "@/lib/auth/ovhDemoDeployment";
+import {handleInvitationAdmission,invitationAdmissionPath,invitationAdmissionUnavailable} from "@/lib/auth/invitationAdmission";
+import {ovhDemoInvitationAdmissionOrigin} from "@/lib/auth/ovhDemoDeployment";
 
 const reserveRpc="p6_admin_invitation_pre_auth_demo_reserve";
 const reconcileRpc="p6_admin_invitation_pre_auth_demo_reconcile";
 export const runtime="nodejs";
 
+export function HEAD(request:Request){
+ const origin=ovhDemoInvitationAdmissionOrigin(process.env,request.headers.get("host"));
+ const path=new URL(request.url);
+ const permitted=origin!==null&&path.pathname===invitationAdmissionPath&&!path.search&&!path.hash&&
+  request.headers.get("sec-fetch-site")==="same-origin";
+ return new Response(null,{status:permitted?204:404,headers:{"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer"}});
+}
+
 export async function POST(request:Request){
- const origin=ovhDemoRequestOrigin(process.env,request.headers.get("host"));
+ const origin=ovhDemoInvitationAdmissionOrigin(process.env,request.headers.get("host"));
  const credential=process.env.P6ONE_DEMO_INVITATION_AUTH_ADMIN_KEY;
  const url=process.env.NEXT_PUBLIC_SUPABASE_URL;
- if(origin!==ovhPublicDemoOrigin||!credential||!url)return invitationAdmissionUnavailable(404);
+ if(!origin||!credential||!url)return invitationAdmissionUnavailable(404);
  const authAdmin=createClient(url,credential,{
   auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},
   global:{fetch:(input,options)=>fetch(input,{...options,redirect:"error",signal:AbortSignal.timeout(10000)})},

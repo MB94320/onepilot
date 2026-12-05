@@ -31,6 +31,8 @@ const copy={
   prepare:"Préparer le rattachement",
   activate:"Activer le rattachement",
   existingAccount:"Identifiant du compte Auth existant",
+  issuePreAuth:"Émettre un code de création",
+  preAuthInstructions:"Transmettez le lien et ce code séparément. Après création du compte, le destinataire doit se connecter, configurer le double facteur et vous communiquer sa référence pour le rattachement.",
   secret:"Code à usage unique",
   instructions:"Transmettez le lien et le code séparément par les canaux autorisés. Le code apparaît une seule fois.",
   recipient:"Ouvrir la page de vérification",
@@ -74,6 +76,8 @@ const copy={
   prepare:"Prepare attachment",
   activate:"Activate attachment",
   existingAccount:"Existing Auth account ID",
+  issuePreAuth:"Issue an account creation code",
+  preAuthInstructions:"Share the link and this code separately. After creating the account, the recipient must sign in, set up two-factor authentication, and share their reference so you can attach their account.",
   secret:"One-time code",
   instructions:"Share the link and code separately through authorized channels. The code is shown only once.",
   recipient:"Open the verification page",
@@ -111,6 +115,8 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
  const [loaded,setLoaded]=useState<LoadedClaim>(null);
  const [refresh,setRefresh]=useState(0);
  const [token,setToken]=useState("");
+ const [availablePreAuthReference,setAvailablePreAuthReference]=useState<string|null>(null);
+ const [issuedProof,setIssuedProof]=useState<{reference:string;code:string;expires:string}|null>(null);
  const [copyStatus,setCopyStatus]=useState<"linkCopied"|"linkCopyFailed"|null>(null);
  const [reason,setReason]=useState("");
  const [user,setUser]=useState("");
@@ -119,6 +125,7 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
  const submitting=useRef(false);
  const url="/api/organizations/"+encodeURIComponent(tenantReference)+"/admin/invitation-claim";
  const referencePath=invitationReferencePath(organizationId,invitationId);
+ const preAuthProof=issuedProof?.reference===referencePath?issuedProof:null;
 
  async function copyReferenceLink(){
   if(!referencePath)return;
@@ -143,14 +150,23 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
      setToken("");
      setCopyStatus(null);
     }
+    setAvailablePreAuthReference(status&&invitationClaimRecord(result)?.pre_auth_available===true?referencePath:null);
+    setIssuedProof(null);
     setLoaded(status||{state:"unavailable",error:invitationClaimRecord(result)?.error});
    }catch{
-    if(!controller.signal.aborted)setLoaded({state:"unavailable"});
+    if(!controller.signal.aborted){setLoaded({state:"unavailable"});setAvailablePreAuthReference(null);setIssuedProof(null);}
    }
   }
   void load();
   return ()=>controller.abort();
- },[invitationId,organizationId,refresh,url]);
+ },[invitationId,organizationId,referencePath,refresh,url]);
+
+ useEffect(()=>{
+  const clear=()=>setIssuedProof(null);
+  if(typeof window==="undefined")return;
+  window.addEventListener("pagehide",clear);
+  return ()=>window.removeEventListener("pagehide",clear);
+ },[]);
 
  const visibleToken=loaded?.state==="awaiting_verification"?token:"";
  const profile=loaded&&"profile" in loaded?loaded.profile:null;
@@ -164,6 +180,37 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
  const displayModules=(modules:string[])=>modules.map(key=>domainLabel(key,language==="EN"?"en":"fr")).join(", ")||labels.noModules;
  const action=problem==="partialProfile"?null:loaded?.state==="unprepared"?"prepare":loaded?.state==="verified"?"activate":null;
  const valid=validAuditReason(reason)&&(action!=="prepare"||Boolean(normalizeInvitationClaimId(user)));
+ const canIssue=action==="prepare"&&Boolean(referencePath&&availablePreAuthReference===referencePath)&&!preAuthProof&&problem!=="pending";
+
+ async function issuePreAuth(){
+  if(!canIssue||!referencePath||submitting.current||!validAuditReason(reason))return;
+  submitting.current=true;
+  setBusy(true);
+  setProblem(null);
+  try{
+   const response=await fetch(url,{method:"POST",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",
+    headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"issue_pre_auth",invitationId,reason})});
+   const receipt=invitationClaimRecord(await response.json());
+   if(!response.ok){
+    const uncertain=response.status>=500||response.status===409;
+    setProblem(receipt?.error==="MFA_REQUIRED"?"mfa":uncertain?"pending":"failed");
+    if(uncertain)setAvailablePreAuthReference(null);
+    return;
+   }
+   if(receipt?.organization_id!==organizationId||receipt.invitation_id!==invitationId||
+    typeof receipt.code!=="string"||!invitationClaimToken.test(receipt.code)||
+    typeof receipt.expires_at!=="string"||!Number.isFinite(Date.parse(receipt.expires_at))){
+    setAvailablePreAuthReference(null);
+    setProblem("pending");
+    return;
+   }
+   setIssuedProof({reference:referencePath,code:receipt.code,expires:receipt.expires_at});
+   setReason("");
+  }catch{
+   setAvailablePreAuthReference(null);
+   setProblem("pending");
+  }finally{submitting.current=false;setBusy(false);}
+ }
 
  async function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
@@ -172,6 +219,7 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
   setBusy(true);
   setProblem(null);
   setCopyStatus(null);
+  setIssuedProof(null);
   try{
    const response=await fetch(url,{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({action,invitationId,reason,...(action==="prepare"?{userId:user.trim()}:{})})});
@@ -236,8 +284,15 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
      <dd><time dateTime={loaded.expires_at}>{new Date(loaded.expires_at).toLocaleString(language==="FR"?"fr-FR":"en-GB")}</time></dd></div>}
    </dl>
   </div>}
-  {referencePath&&(visibleToken||shareForSignup)&&<div className="space-y-1 text-[13px]">
-   {!visibleToken&&<p>{labels.accountSetup}</p>}
+  {preAuthProof&&<div className="space-y-1 text-[13px]">
+   <p>{labels.preAuthInstructions}</p>
+   <dl className="space-y-2">
+    <div><dt className="font-semibold">{labels.secret}</dt><dd><code className="break-all">{preAuthProof.code}</code></dd></div>
+    <div><dt className="font-semibold">{labels.expires}</dt><dd><time dateTime={preAuthProof.expires}>{new Date(preAuthProof.expires).toLocaleString(language==="FR"?"fr-FR":"en-GB")}</time></dd></div>
+   </dl>
+  </div>}
+  {referencePath&&(visibleToken||shareForSignup||preAuthProof)&&<div className="space-y-1 text-[13px]">
+   {!visibleToken&&!preAuthProof&&<p>{labels.accountSetup}</p>}
    <div className="flex flex-wrap items-center gap-2">
     <Link href={referencePath} className="font-semibold underline">{labels.recipient}</Link>
     <P6Button type="button" onClick={copyReferenceLink}>{labels.copyLink}</P6Button>
@@ -252,9 +307,10 @@ export function AdminInvitationClaimPanel({organizationId,invitationId,tenantRef
    </label>}
    <P6ReasonField disabled={busy} value={reason} onChange={setReason}/>
    <P6Button type="submit" variant="primary" loading={busy} disabled={!valid}>{labels[action]}</P6Button>
+   {canIssue&&<P6Button type="button" disabled={busy||!validAuditReason(reason)} onClick={()=>void issuePreAuth()}>{labels.issuePreAuth}</P6Button>}
   </form>}
-  {(!action||loaded?.state==="verified")&&loaded?.state!=="activated"&&<P6Button disabled={busy||(!loaded&&!problem)} onClick={()=>{
-   setCopyStatus(null);setProblem(null);setLoaded(null);setRefresh(value=>value+1);
+  {(!action||loaded?.state==="verified"||problem==="pending")&&loaded?.state!=="activated"&&<P6Button disabled={busy||(!loaded&&!problem)} onClick={()=>{
+   setCopyStatus(null);setProblem(null);setIssuedProof(null);setLoaded(null);setRefresh(value=>value+1);
   }}>{labels.refresh}</P6Button>}
  </section>;
 }
