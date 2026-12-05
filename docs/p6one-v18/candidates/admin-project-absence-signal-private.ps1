@@ -33,7 +33,7 @@ if(process.env.P6ONE_ABSENCE_FIXTURE_CONSUMER==='1'){
   const source=read(test);
   const match=" 'a positive booking on one day and a zero-hour booking on the absent day cannot create a third impacted contributor');\nROLLBACK;";
   if(source.split(match).length!==2)throw Error('missing exact positive private signal fixture');
-  for(const name of fs.readdirSync(root).filter(n=>n.startsWith('admin-project-absence-signal-consumer')))fs.writeFileSync(out+'/'+name,read(name));
+  for(const name of fs.readdirSync(root).filter(n=>n.startsWith('admin-project-absence-signal-consumer')||n.startsWith('admin-project-absence-signal-publication')))fs.writeFileSync(out+'/'+name,read(name));
   fs.writeFileSync(out+'/'+test,source.replace(match,match+'\n\\ir admin-project-absence-signal-consumer.test.pg.sql'));
 }
 
