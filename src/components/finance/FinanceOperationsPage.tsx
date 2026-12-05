@@ -60,6 +60,7 @@ import {financeCollectionFollowUpCoverage,financeCollectionFollowUpReason,financ
 import {financeCollectionPromiseReason,financeCollectionPromiseSummary} from '@/lib/finance/collectionPromise';
 import {financeReceivableNeedsReconciliation,financeReceivableReconciliation,financeReceivableReconciliationSummary,financeReceivableRegisterAlertMatches,readFinanceReceivableAlert,type FinanceReceivableAlert} from '@/lib/finance/receivableReconciliation';
 import {getFinanceExpenseCopy} from '@/components/finance/financeExpenseCopy';
+import {FinanceExpenseWorkflowDetail,FinanceExpenseWorkflowRegister} from '@/components/finance/FinanceExpenseWorkflow';
 import {
  expenseDraftAmountCents,expenseDraftContractUnavailable,expenseDraftReadArgs,expenseDraftReadbackConfirmed,
  expenseDraftRpcName,expenseDraftSaveArgs,readExpenseDraftSnapshot,type ExpenseDraftLine,type ExpenseDraftReport,
@@ -462,6 +463,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const expenseToday=new Date().toISOString().slice(0,10);
   const displayedExpenseMonth=monthFilter||monthKey(expenseToday);
   const monthlyDraftKey=["finance-personal-expense-draft",expenseScopeKey,displayedExpenseMonth] as const;
+  const expenseWorkflowScope=expenseScopeKey&&expenseActorId?{organizationId,actorId:expenseActorId,
+    month:displayedExpenseMonth,language:language==="EN"?"EN" as const:"FR" as const}:null;
   const monthlyExpenseDraft=useQuery({
     queryKey:monthlyDraftKey,
     queryFn:({signal})=>getExpenseDraft({organizationId,month:displayedExpenseMonth+"-01"},signal),
@@ -1995,6 +1998,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         {getP6SurfaceCopy(language==='EN'?'EN':'FR').clearColumns}
       </P6Button>}/>}
 
+    {expensesOnly&&tab==="pilotage"&&expenseWorkflowScope&&<FinanceExpenseWorkflowRegister
+      key={expenseScopeKey+displayedExpenseMonth} scope={expenseWorkflowScope}/>}
     {tab === "analyses" && expenseSummary && <ExpenseCharts rows={expenseSummary.months} locale={collectionsLocale} copy={expenseCopy} />}
     {(inOperations || inProduction) && tab === "analyses" && !expenseSummary && <div className="space-y-3">
       {(currencyBlocksAggregation||financeSummary.undatedPeriodCount>0||financeChartCoverage.hasGaps||financeTrendCoverage.hasGaps)&&
@@ -2128,6 +2133,10 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     </HrSectionCard>}
 
     {selected && <P6Drawer title={selected.displayName} subtitle={selected.displayCode} onClose={closeSelectedFinanceRecord} size="large" expandable>
+    {selected.kind==="expense"&&expenseWorkflowScope&&<div className="px-5 pt-5">
+      <FinanceExpenseWorkflowDetail key={expenseScopeKey+selected.id} scope={expenseWorkflowScope} reportId={selected.id}
+        onUpdated={()=>{setSelected(null);void monthlyExpenseDraft.refetch();void query.refetch();}}/>
+    </div>}
     {selected.kind==='expense'&&<div className="px-5 pt-5"><P6CoverageNotice title={`${expenseCopy.drawerTitle} · ${expenseCopy.states[selected.expense.reconciliation.state]}`} tone={selected.expense.reconciliation.state==='reconciled'?'info':'warning'}>
       <p>{expenseCopy.coverage(selected.expense.reconciliation.measuredLines,selected.expense.reconciliation.lines)}</p>
       <p>{expenseCopy.declared} {expenseMoney(financeExpenseDeclaredAmounts(selected.expense.reconciliation).total)} · {expenseCopy.calculated} {expenseMoney(selected.expense.reconciliation.lineTotal)} · {expenseCopy.variance} {expenseMoney(selected.expense.reconciliation.totalVariance)}</p>
