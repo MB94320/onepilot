@@ -21,3 +21,25 @@ export function readBillingBlEvidenceReservation(value: unknown, organizationId:
   }
   return {bucket, path: row.path, documentId: row.documentId, status: row.status};
 }
+
+function exactId(value: unknown): value is string {
+  return typeof value === 'string' && commerceRecordId(value) === value;
+}
+
+export function readBillingBlEvidenceReviews(value: unknown, organizationId: string, reference: string) {
+  const result = value as {reference?: unknown; reviews?: unknown} | null;
+  if (!result || result.reference !== reference || !Array.isArray(result.reviews) || result.reviews.length > 100) {
+    throw Error('BILLING_BL_EVIDENCE_REVIEWS_INVALID');
+  }
+  const objects = new Set<string>();
+  return result.reviews.map((value: unknown) => {
+    const row = value as Record<string, unknown> | null;
+    if (!row || !exactId(row.documentId) || !exactId(row.versionId) || !exactId(row.objectId)
+      || typeof row.uploadedAt !== 'string' || !Number.isFinite(Date.parse(row.uploadedAt))
+      || objects.has(row.objectId) || row.path !== `${organizationId}/${row.documentId}/${row.versionId}/acceptance-proof.pdf`) {
+      throw Error('BILLING_BL_EVIDENCE_REVIEWS_INVALID');
+    }
+    objects.add(row.objectId);
+    return {bucket, documentId: row.documentId, versionId: row.versionId, objectId: row.objectId, uploadedAt: row.uploadedAt, path: row.path};
+  });
+}

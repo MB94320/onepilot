@@ -24,11 +24,25 @@ CREATE POLICY fixture_storage_insert ON storage.objects FOR INSERT TO authentica
 \ir finance-billing-bl-evidence-intake.sql
 
 BEGIN;
+CREATE OR REPLACE FUNCTION public.p6one_authorize(org uuid, module text, permission text, scope text DEFAULT null, target uuid DEFAULT null)
+ RETURNS boolean LANGUAGE sql STABLE AS $fixture$
+ SELECT public.is_organization_member(org)
+   AND (permission<>'APPROVE' OR current_setting('p6one.test_approval',true)='yes')
+   AND (module<>'finance' OR permission<>'READ' OR current_setting('p6one.test_finance_read',true)='yes')
+   AND CASE
+     WHEN module='documents' AND permission='READ' THEN current_setting('p6one.test_document_read',true)='yes'
+       AND (target IS NULL OR target::text IS DISTINCT FROM current_setting('p6one.test_hidden_document',true))
+     WHEN module='documents' AND permission='WRITE' THEN current_setting('p6one.test_document_write',true)='yes'
+     ELSE true
+   END
+$fixture$;
 SET LOCAL p6one.test_actor='10000000-0000-0000-0000-000000000011';
 SET LOCAL p6one.test_aal2='yes';
 SET LOCAL p6one.test_customer_read='yes';
 SET LOCAL p6one.test_approval='yes';
 SET LOCAL p6one.test_document_read='yes';
+SET LOCAL p6one.test_document_write='yes';
+SET LOCAL p6one.test_finance_read='yes';
 SET LOCAL p6one.test_exact_scope='yes';
 CREATE TEMP TABLE fixture_proof_operation (data jsonb);
 GRANT ALL ON fixture_proof_operation TO authenticated;
@@ -47,20 +61,40 @@ BEGIN
  v_draft:=(public.p6one_billing_document_draft_save(v_tenant,NULL,NULL,
  '{"kind":"bl","clientId":"10000000-0000-0000-0000-000000000021","currency":"EUR","lineProjectsVersion":1,"lines":[{"description":"Une journée","quantity":"1","unit":"day","unitPriceExcludingTax":"100"}]}')->>'id')::uuid;
  v_ref:=public.p6one_billing_document_issue_bl(v_tenant,v_draft,1)->>'reference';
+ -- Uploaders need Finance READ and GED WRITE. Approval remains a distinct action.
+ PERFORM set_config('p6one.test_approval','no',true);
+ BEGIN
+  PERFORM public.p6one_billing_document_bl_acceptance_proofs(v_tenant,v_ref);
+  RAISE EXCEPTION 'Uploader unexpectedly accessed the approval route';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  IF public.p6one_billing_document_bl_evidence_diagnostic(v_tenant,v_ref) IS DISTINCT FROM
     jsonb_build_object('reference',v_ref,'status','document_unavailable') THEN RAISE EXCEPTION 'Missing proof diagnostic failed'; END IF;
  PERFORM set_config('p6one.test_aal2','no',true);
+ BEGIN
+  PERFORM public.p6one_billing_document_bl_evidence_diagnostic(v_tenant,v_ref);
+  RAISE EXCEPTION 'AAL1 diagnostic allowed';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN
   PERFORM public.p6one_billing_document_prepare_bl_evidence_intake(v_tenant,v_ref,v_request);
   RAISE EXCEPTION 'AAL1 reservation allowed';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('p6one.test_aal2','yes',true);
- PERFORM set_config('p6one.test_document_read','no',true);
+ PERFORM set_config('p6one.test_document_write','no',true);
  BEGIN
   PERFORM public.p6one_billing_document_prepare_bl_evidence_intake(v_tenant,v_ref,v_request);
-  RAISE EXCEPTION 'Missing GED authority accepted';
+  RAISE EXCEPTION 'Missing GED WRITE allowed reservation';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
- PERFORM set_config('p6one.test_document_read','yes',true);
+ BEGIN
+  PERFORM public.p6one_billing_document_bl_evidence_diagnostic(v_tenant,v_ref);
+  RAISE EXCEPTION 'Missing GED WRITE allowed diagnostic';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('p6one.test_document_write','yes',true);
+ PERFORM set_config('p6one.test_finance_read','no',true);
+ BEGIN
+  PERFORM public.p6one_billing_document_bl_evidence_diagnostic(v_tenant,v_ref);
+  RAISE EXCEPTION 'Missing Finance READ allowed diagnostic';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('p6one.test_finance_read','yes',true);
  v_data:=public.p6one_billing_document_prepare_bl_evidence_intake(v_tenant,v_ref,v_request);
  v_doc:=(v_data->>'documentId')::uuid;
  v_version:=(v_data->>'versionId')::uuid;
@@ -73,6 +107,11 @@ BEGIN
     jsonb_build_object('reference',v_ref,'status','document_unavailable')
  THEN RAISE EXCEPTION 'Diagnostic leaked inaccessible files'; END IF;
  PERFORM set_config('p6one.test_document_read','yes',true);
+ PERFORM set_config('p6one.test_hidden_document',v_version::text,true);
+ IF public.p6one_billing_document_bl_evidence_diagnostic(v_tenant,v_ref) IS DISTINCT FROM
+    jsonb_build_object('reference',v_ref,'status','version_unavailable')
+ THEN RAISE EXCEPTION 'Diagnostic leaked inaccessible versions'; END IF;
+ PERFORM set_config('p6one.test_hidden_document','',true);
 
  BEGIN
   INSERT INTO storage.objects(bucket_id,name,owner_id,metadata)
@@ -89,6 +128,7 @@ BEGIN
  IF FOUND THEN RAISE EXCEPTION 'Generic catalogue approval allowed'; END IF;
  UPDATE public.document_versions SET status='ACTIVE' WHERE id=v_version;
  IF FOUND THEN RAISE EXCEPTION 'Generic version activation allowed'; END IF;
+ PERFORM set_config('p6one.test_approval','yes',true);
  v_result:=public.p6one_billing_document_bl_acceptance_proofs(v_tenant,v_ref);
  IF v_result->'proofs' IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'An uploaded draft became proof'; END IF;
  INSERT INTO fixture_proof_operation VALUES(v_data||jsonb_build_object('reference',v_ref,'request',v_request));
@@ -96,6 +136,8 @@ END
 $proof$;
 COMMIT;
 
+\if :{?billing_bl_evidence_keep}
+\else
 \ir finance-billing-bl-evidence-intake-disable.sql
 DO $test$
 BEGIN
@@ -109,3 +151,4 @@ END
 $test$;
 \ir finance-billing-bl-evidence-diagnostic-rollback.sql
 SELECT 'BL_EVIDENCE_INTAKE AND DIAGNOSTIC QUALIFIED' AS proof;
+\endif

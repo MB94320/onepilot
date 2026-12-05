@@ -1,11 +1,13 @@
 'use client';
 
-import {useRef, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import Link from 'next/link';
 import {P6Button} from '@/components/p6/P6Primitives';
+import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
+import {formatP6DateTime} from '@/lib/p6-ui/formatters';
 import {documentCataloguePath} from '@/lib/business/documentReferences';
-import {assertBillingBlEvidencePdf, readBillingBlEvidenceReservation} from '@/lib/finance/billingBlEvidenceIntake';
+import {assertBillingBlEvidencePdf, readBillingBlEvidenceReservation, readBillingBlEvidenceReviews} from '@/lib/finance/billingBlEvidenceIntake';
 import {createClient} from '@/lib/supabase/client';
 
 const labels = {
@@ -104,5 +106,88 @@ export function FinanceBillingBlEvidenceIntake({organizationId, reference, userI
       }}>{upload.isPending ? copy.sending : copy.submit}</P6Button>
       {error && <p role="alert">{message}</p>}
     </>}
+  </section>;
+}
+
+type BillingBlEvidenceReview = ReturnType<typeof readBillingBlEvidenceReviews>[number];
+
+export function FinanceBillingBlEvidenceReview({organizationId, reference, userId, language}: {
+  organizationId: string; reference: string; userId: string; language: 'FR' | 'EN';
+}) {
+  const english = language === 'EN';
+  const client = useQueryClient();
+  const key = ['finance-bl-evidence-reviews', userId, organizationId, reference] as const;
+  const scope = {p_tenant: organizationId, p_reference: reference};
+  const [opened, setOpened] = useState(false);
+  const [checked, setChecked] = useState(false);
+  const reviews = useQuery({queryKey: key, retry: false, gcTime: 0, queryFn: async ({signal}) => {
+    const result = await createClient().rpc('p6one_billing_document_bl_evidence_reviews' as never, scope as never).abortSignal(signal);
+    if (result.error?.code === '42501' || result.error?.code === 'PGRST202' || result.error?.code === '42883') return [];
+    if (result.error) throw result.error;
+    return readBillingBlEvidenceReviews(result.data, organizationId, reference);
+  }});
+  const preview = useMutation({mutationFn: async (review: BillingBlEvidenceReview) => {
+    const {data, error} = await createClient().storage.from(review.bucket).download(review.path);
+    if (error || !data) throw error ?? Error('BILLING_BL_EVIDENCE_REVIEW_FILE_UNAVAILABLE');
+    await assertBillingBlEvidencePdf(data);
+    return {review, url: URL.createObjectURL(data)};
+  }});
+  useEffect(() => {
+    const url = preview.data?.url;
+    return () => {if (url) URL.revokeObjectURL(url);};
+  }, [preview.data?.url]);
+  const approve = useMutation({mutationFn: async (review: BillingBlEvidenceReview) => {
+    const result = await createClient().rpc('p6one_billing_document_approve_bl_evidence' as never, {
+      ...scope, p_document: review.documentId, p_version: review.versionId, p_object: review.objectId, p_uploaded_at: review.uploadedAt,
+    } as never);
+    if (result.error) throw result.error;
+    const receipt = result.data as {reference?: unknown; status?: unknown; documentId?: unknown; versionId?: unknown; objectId?: unknown} | null;
+    if (receipt?.reference !== reference || receipt.status !== 'approved' || receipt.documentId !== review.documentId
+      || receipt.versionId !== review.versionId || receipt.objectId !== review.objectId) {
+      throw Error('BILLING_BL_EVIDENCE_REVIEW_UNCONFIRMED');
+    }
+  }, onSuccess: async () => {
+    preview.reset();
+    setOpened(false);
+    setChecked(false);
+    await Promise.all([
+      client.invalidateQueries({queryKey: key, exact: true}),
+      client.invalidateQueries({queryKey: ['finance-bl-proofs', userId, organizationId, reference], exact: true}),
+      client.invalidateQueries({queryKey: ['finance-bl-evidence-diagnostic', userId, organizationId, reference], exact: true}),
+    ]);
+  }});
+  if (!reviews.data?.length && !reviews.isError && !approve.isSuccess) return null;
+  const title = english ? 'Review receipt evidence' : 'Examiner la preuve de réception';
+  return <section aria-label={title} className="space-y-2 text-sm">
+    <p className="font-semibold">{title}</p>
+    {reviews.isError && <p role="status">{english ? 'Evidence review is unavailable.' : 'La revue de la preuve est indisponible.'}</p>}
+    {!!reviews.data?.length && <ul className="space-y-1">
+      {reviews.data.map(review => <li key={review.objectId} className="flex flex-wrap items-center gap-2">
+        <time dateTime={review.uploadedAt}>{formatP6DateTime(review.uploadedAt, {locale: english ? 'en' : 'fr'})}</time>
+        <P6Button variant="secondary" type="button" disabled={preview.isPending || approve.isPending} onClick={() => {
+          approve.reset();
+          preview.reset();
+          setOpened(false);
+          setChecked(false);
+          preview.mutate(review);
+        }}>{english ? 'Load private PDF' : 'Charger le PDF privé'}</P6Button>
+      </li>)}
+    </ul>}
+    {preview.data && <div className="flex flex-wrap items-center gap-2">
+      <a href={preview.data.url} target="_blank" rel="noopener noreferrer" className={goldenSecondaryButtonClassName} onClick={() => setOpened(true)}>
+        {english ? 'Open the PDF for review' : 'Ouvrir le PDF pour vérification'}
+      </a>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={checked} disabled={!opened || approve.isPending} onChange={event => setChecked(event.target.checked)} />
+        {english ? 'I verified this PDF.' : 'J’ai vérifié ce PDF.'}
+      </label>
+      <P6Button type="button" disabled={!checked || approve.isPending} onClick={() => {
+        if (checked && preview.data && !approve.isPending) approve.mutate(preview.data.review);
+      }}>{english ? 'Approve the evidence' : 'Approuver la preuve'}</P6Button>
+    </div>}
+    {(preview.isError || approve.isError) && <p role="alert">
+      {english ? 'Review could not be confirmed. Reload the evidence before retrying.' : 'La revue n’a pas été confirmée. Rechargez la preuve avant de réessayer.'}
+    </p>}
+    {approve.isSuccess && <p role="status">{english ? 'Evidence approved.' : 'Preuve approuvée.'}</p>}
   </section>;
 }

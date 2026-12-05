@@ -13,9 +13,12 @@ $check$;
 CREATE FUNCTION p6one_billing_drafts.bl_evidence_diagnostic(p_tenant uuid,p_reference text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET row_security=off AS $diagnostic$
 DECLARE
- v_bl uuid := (p6one_billing_drafts.read_accepted_bl_source(p_tenant,p_reference,true)->>'id')::uuid;
+ v_bl uuid;
  v_status text;
 BEGIN
+ IF public.p6one_authorize(p_tenant,'documents','WRITE','tenant',NULL) IS NOT TRUE
+ THEN RAISE EXCEPTION 'BL_EVIDENCE_INTAKE_DENIED' USING ERRCODE='42501'; END IF;
+ v_bl:=(p6one_billing_drafts.read_accepted_bl_source(p_tenant,p_reference,false)->>'id')::uuid;
  WITH documents AS MATERIALIZED (
    SELECT id,status,file_format FROM public.platform_document_catalog d
    WHERE d.organization_id=p_tenant AND d.module_key='finance' AND d.category='bl_client_acceptance'
