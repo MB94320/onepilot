@@ -29,7 +29,13 @@ INSERT INTO p6one_project_capacity_private.project_absence_publications(organiza
 SET LOCAL ROLE authenticated;
 SELECT public.assert_case(public.p6_admin_access_delegation_options_for_object(:'org',:'writer','resources.absences',:'absence_project')->'options'
  @> '[{"scope_key":"resources.absences","module_key":"resources","permission_key":"READ"}]'::jsonb,
- 'a published active project enables the bounded Absences READ offer');
+ 'a tenant publication enables the bounded Absences READ offer');
+SELECT public.p6_admin_access_delegation(:'org','create',:'writer','Independent sibling project read before scoped Absences',
+ 'projects','READ','project',:'sibling_project',p_ends_at=>statement_timestamp()+interval '30 minutes')->>'id' AS sibling_prerequisite_grant \gset
+SELECT public.assert_case(
+ public.p6_admin_access_delegation_options_for_object(:'org',:'writer','resources.absences',:'sibling_project')->'options'
+ @> '[{"scope_key":"resources.absences","module_key":"resources","permission_key":"READ"}]'::jsonb,
+ 'the object offer does not reveal whether the sibling has a cohort in the tenant publication');
 SELECT public.assert_throws(format('SELECT public.p6_admin_access_delegation(%L,%L,%L,%L,%L,%L,%L,%L,p_ends_at=>statement_timestamp()+interval ''10 minutes'')',
  :'org','create',:'external','Reject confidential Absences for external account','resources','READ','resources.absences',:'absence_project'),'42501');
 SELECT public.p6_admin_access_delegation(:'org','create',:'writer','Read collective Absences for this project only',

@@ -7,6 +7,18 @@ $$;
 \ir admin-project-absence-signal-publication.sql
 \ir admin-project-absence-signal-consumer.sql
 
+CREATE TABLE public.organizations(id uuid,slug text,type text,owner_user_id uuid);
+CREATE TABLE auth.users(id uuid,email text,role text,email_confirmed_at timestamptz,deleted_at timestamptz,
+ banned_until timestamptz,raw_app_meta_data jsonb);
+\set demo_owner '00000000-0000-4000-8000-000000000089'
+INSERT INTO public.organizations VALUES (:'tenant','nexa-conseil','company',:'demo_owner');
+INSERT INTO auth.users VALUES (:'demo_owner','nexa-conseil.owner@demo360.example.test','authenticated',now(),NULL,NULL,
+ jsonb_build_object('p6one_demo360_bootstrap','rstazhtzkfftspusooqc/'||:'tenant'||'/owner'));
+INSERT INTO public.organization_members VALUES (:'tenant',:'demo_owner','owner','active',NULL,NULL,now()-interval '1 day',NULL);
+SELECT array_agg(id ORDER BY id) AS synthetic_roster FROM test_workers \gset
+SELECT public.fixture_denied(format(
+ 'SELECT p6one_project_capacity_private.publish_demo_project_absences(%L,%L,%L)',:'tenant',:'month',:'synthetic_roster'),'25001');
+
 SELECT public.fixture_assert(
  has_function_privilege('authenticated','public.p6one_project_absence_signal(uuid,uuid,date)','EXECUTE')
  AND NOT has_function_privilege('anon','public.p6one_project_absence_signal(uuid,uuid,date)','EXECUTE')
@@ -16,6 +28,9 @@ SELECT public.fixture_assert(
  AND NOT has_function_privilege('authenticated','p6one_project_capacity_private.project_absence_published(uuid,uuid,date)','EXECUTE')
  AND NOT has_function_privilege('authenticated','p6one_project_capacity_private.publish_project_absences(uuid,date)','EXECUTE')
  AND NOT has_function_privilege('service_role','p6one_project_capacity_private.publish_project_absences(uuid,date)','EXECUTE')
+ AND NOT has_function_privilege('anon','p6one_project_capacity_private.publish_demo_project_absences(uuid,date,uuid[])','EXECUTE')
+ AND NOT has_function_privilege('authenticated','p6one_project_capacity_private.publish_demo_project_absences(uuid,date,uuid[])','EXECUTE')
+ AND NOT has_function_privilege('service_role','p6one_project_capacity_private.publish_demo_project_absences(uuid,date,uuid[])','EXECUTE')
  AND NOT has_table_privilege('authenticated','p6one_project_capacity_private.project_absence_publications','SELECT')
  AND NOT has_table_privilege('service_role','p6one_project_capacity_private.project_absence_publications','SELECT'),
  'the bounded consumer alone is exposed; publishers, storage, and individual calculation remain private');
@@ -42,12 +57,26 @@ SELECT public.fixture_assert(outcomes->>:'project'='unavailable' AND outcomes->>
 FROM p6one_project_capacity_private.project_absence_publications;
 ROLLBACK;
 
-BEGIN;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT public.fixture_denied(format(
+ 'SELECT p6one_project_capacity_private.publish_demo_project_absences(%L,%L,%L)',:'other_tenant',:'month',:'synthetic_roster'),'42501');
+SELECT public.fixture_denied(format(
+ 'SELECT p6one_project_capacity_private.publish_demo_project_absences(%L,%L,%L)',:'tenant',:'older_month',:'synthetic_roster'),'22023');
+SAVEPOINT unverifiable_account;
+UPDATE auth.users SET raw_app_meta_data='{}' WHERE id=:'demo_owner';
+SELECT public.fixture_denied(format(
+ 'SELECT p6one_project_capacity_private.publish_demo_project_absences(%L,%L,%L)',:'tenant',:'month',:'synthetic_roster'),'42501');
+ROLLBACK TO unverifiable_account;
+SELECT array_agg(id ORDER BY id) AS partial_roster FROM test_workers WHERE n<=6 \gset
+SELECT public.fixture_denied(format(
+ 'SELECT p6one_project_capacity_private.publish_demo_project_absences(%L,%L,%L)',:'tenant',:'month',:'partial_roster'),'42501');
 INSERT INTO public.hr_absence_requests
  SELECT :'tenant',id,:'absence_type',:'month',:'month','full_day','full_day','manager_approved','private-third'
  FROM test_workers WHERE n=3;
-SELECT public.fixture_assert(p6one_project_capacity_private.publish_project_absences(:'tenant',:'month'),
- 'the prior closed month can be published');
+SELECT public.fixture_assert(p6one_project_capacity_private.publish_demo_project_absences(:'tenant',:'month',:'synthetic_roster'),
+ 'the private operator can publish the prior closed month on the exact attested DEMO roster');
+SELECT public.fixture_assert(NOT p6one_project_capacity_private.publish_demo_project_absences(:'tenant',:'month',:'synthetic_roster'),
+ 'replaying the private command leaves the same receipt and publication');
 SET LOCAL ROLE authenticated;
 SELECT public.fixture_assert(public.p6one_project_absence_signal(:'tenant',:'project',:'month')
  =jsonb_build_object('projectId',:'project'::uuid,'periodMonth',:'month'::date,'status','observed'),
@@ -99,6 +128,7 @@ ROLLBACK;
 \ir admin-project-absence-signal-publication-rollback.sql
 SELECT public.fixture_assert(to_regprocedure('public.p6one_project_absence_signal(uuid,uuid,date)') IS NULL
  AND to_regprocedure('p6one_project_capacity_private.publish_project_absences(uuid,date)') IS NULL
+ AND to_regprocedure('p6one_project_capacity_private.publish_demo_project_absences(uuid,date,uuid[])') IS NULL
  AND EXISTS(SELECT FROM p6one_project_capacity_private.project_absence_publications WHERE organization_id=:'tenant' AND period_month=:'month'),
  'rollback removes callable functions and preserves immutable history');
 \ir admin-project-absence-signal-publication.sql

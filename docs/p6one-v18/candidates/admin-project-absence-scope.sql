@@ -33,12 +33,17 @@ END $scope$;
 
 CREATE FUNCTION p6one_project_capacity_private.project_absence_is_published(p_tenant uuid,p_project uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $publication$
- SELECT to_regprocedure('public.p6one_project_absence_signal(uuid,uuid,date)') IS NOT NULL AND EXISTS (
+ -- Availability must never depend on whether a project has a booked cohort.
+ SELECT to_regprocedure('public.p6one_project_absence_signal(uuid,uuid,date)') IS NOT NULL
+ AND EXISTS (
+  SELECT FROM public.project_projects p
+  WHERE p.organization_id=p_tenant AND p.id=p_project AND p.archived_at IS NULL
+ )
+ AND EXISTS (
   SELECT FROM p6one_project_capacity_private.project_absence_publications h
   WHERE h.organization_id=p_tenant
     AND h.period_month>= (date_trunc('month',statement_timestamp() AT TIME ZONE 'UTC')-interval '12 months')::date
     AND h.period_month< date_trunc('month',statement_timestamp() AT TIME ZONE 'UTC')::date
-    AND h.outcomes ? p_project::text
  )
 $publication$;
 REVOKE ALL ON FUNCTION p6one_project_capacity_private.project_absence_is_published(uuid,uuid)
