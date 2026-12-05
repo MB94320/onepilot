@@ -1,5 +1,6 @@
 import {ADMIN_ACCESS_DELEGATION_ACTIONS,isAdminAccessDelegationAction,validAdminAccessDelegationPayload} from "./adminAccessDelegation.ts";
-import type { AdminContext } from "./adminContext";
+import { canManageExecutiveMembership, type AdminContext } from "./adminContext.ts";
+import { isExecutiveOrganizationRole } from "../server/authorization/requireOrganizationAccessCore.ts";
 import { validAuditReason } from "../p6-ui/reason.ts";
 import {isInvitationExpiry} from "./adminInvitationCommandReceipt.ts";
 export const ADMIN_COMMANDS=[
@@ -35,7 +36,9 @@ export function parseAdminCommand(context:AdminContext,input:unknown) {
  };
  if(Object.keys(patch).some(key=>!keys[action].includes(key)))throw new Error("VALIDATION_ERROR");
  if(action === "set_membership_role" && !["admin","manager","member"].includes(String(patch.role)) &&
-    !(patch.role==="external" && context.scope==="tenant" && context.canTransitionExternalMembership===true))throw new Error("ROLE_DENIED");
+    !(patch.role==="external" && context.scope==="tenant" && context.canTransitionExternalMembership===true) &&
+    !(typeof patch.role==="string" && isExecutiveOrganizationRole(patch.role) && canManageExecutiveMembership(context) &&
+      context.membershipLifecycleActions?.includes(action) && body.targetId.toLowerCase()!==context.actorId.toLowerCase()))throw new Error("ROLE_DENIED");
  if(action === "revoke_membership"){
   if(context.scope!=="tenant"||!context.membershipLifecycleActions?.includes(action))throw new Error("ROLE_DENIED");
   return {action,targetId:body.targetId.toLowerCase(),tenantId,reason:body.reason.trim(),payload:patch};

@@ -8,7 +8,7 @@ const example=role=>adm19Scenario(["a".repeat(40),role,tenant,foreign,testAccoun
 
 test("the three scenarios retain their separate protected surfaces without assigning persona privileges",()=>{
  assert.deepEqual(["admin","dg","daf"].map(profile=>[example(profile).role,example(profile).page]),[
-  ["admin","admin/utilisateurs"],[null,"pilotage"],[null,"finance"],
+  ["admin","admin/utilisateurs"],["executive_director","pilotage"],["finance_director","finance"],
  ]);
  for(const args of [
   ["build","owner",tenant,foreign,testAccount],["build","dg",tenant,tenant,testAccount],
@@ -29,9 +29,9 @@ test("DG and DAF navigation personas cannot qualify a canonical authority recipe
  const context={status:200,exactTenant:true,isFounder:false,canReadModule:true};
  const read={status:200,canRead:true};
  for(const profile of ["dg","daf"]){
-  const scenario=example(profile);
+  const scenario={...example(profile),role:"direction"};
   assert.throws(()=>assertAdm19RecipeAvailable(scenario),/ADM19_AUTHORITY_UNAVAILABLE/);
-  assert.throws(()=>assertAdm19Authority(context,read,403,scenario),/distinct canonical business role/);
+  assert.throws(()=>assertAdm19Authority(context,read,403,scenario),/exact canonical business role/);
  }
  assert.doesNotThrow(()=>assertAdm19RecipeAvailable(example("admin")));
 });
@@ -40,7 +40,7 @@ test("a positive case requires the exact tenant, an authorized feature and a def
  const context={status:200,exactTenant:true,isFounder:false,canAdmin:true,canReadModule:true};
  const read={status:200,canRead:true};
  assert.doesNotThrow(()=>assertAdm19Authority(context,null,403,example("admin")));
- const canonicalBusinessRole={...example("dg"),role:"test-persisted-business-role"};
+ const canonicalBusinessRole=example("dg");
  assert.doesNotThrow(()=>assertAdm19Authority(context,read,403,canonicalBusinessRole));
  assert.throws(()=>assertAdm19Authority({...context,canAdmin:false},null,403,example("admin")),/ADMIN/);
  assert.throws(()=>assertAdm19Authority({...context,canReadModule:false},read,403,canonicalBusinessRole),/denied/);

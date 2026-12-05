@@ -1,4 +1,11 @@
+export const EXECUTIVE_ORGANIZATION_ROLES = ["executive_director", "finance_director"] as const;
+
+export function isExecutiveOrganizationRole(value: string | null | undefined): value is (typeof EXECUTIVE_ORGANIZATION_ROLES)[number] {
+  return value === "executive_director" || value === "finance_director";
+}
+
 export const ORGANIZATION_ROLES = [
+  ...EXECUTIVE_ORGANIZATION_ROLES,
   "owner", "admin", "direction", "project_director", "project_manager",
   "rh", "manager", "member", "reader", "external_client", "external_supplier",
 ] as const;
@@ -276,7 +283,7 @@ export function createOrganizationAccessGuard(port: AuthorizationPort) {
         if (context.simulation.organizationId !== organizationId) return deny("RESOURCE_TENANT_MISMATCH", 404);
         simulatedRole = normalizeRole(context.simulation.role);
         simulationSessionId = context.simulation.sessionId;
-        if (!simulatedRole) return deny("INVALID_ROLE", 403);
+        if (!simulatedRole || isExecutiveOrganizationRole(simulatedRole)) return deny("INVALID_ROLE", 403);
         role = simulatedRole;
         platformSuperadmin = false;
       }
@@ -320,11 +327,18 @@ export function createOrganizationAccessGuard(port: AuthorizationPort) {
         return { userId, organizationId, organizationReference, role: simulatedRole, platformSuperadmin: false, simulatedRole, simulationSessionId, module: request.module, submodule, action: request.action, decisionSource: "role_simulation" };
       }
 
+      // Executive membership must be active in the canonical AAL2 context
+      // before a legacy submodule grant can be considered.
+      const executive = isExecutiveOrganizationRole(role);
+      if (executive) {
+        const canonical = await port.getCanonicalTenantDecision?.(organizationId, {...request, submodule});
+        if (canonical !== true) return deny("GRANT_DENIED", 403);
+      }
       const scoped = (await port.getGrants(organizationId, userId)).filter((grant) => grantMatchesScope(grant, request, submodule));
       const active = scoped.filter((grant) => isActiveRecord(grant, now));
       if (active.some((grant) => normalize(grant.effect || "allow") === "deny")) return deny("EXPLICIT_DENY", 403);
       if (request.authorizeMembershipRoles && role && request.allowedRoles?.includes(role)) {
-        await requireLegacyModule(organizationId);
+        if (!executive) await requireLegacyModule(organizationId);
         try { await audit("allow", "ALLOWED"); } catch { throw new OrganizationAuthorizationError("AUDIT_UNAVAILABLE", 503); }
         return { userId, organizationId, organizationReference, role, platformSuperadmin: false, module: request.module, submodule, action: request.action, decisionSource: "membership_role" };
       }
@@ -340,7 +354,7 @@ export function createOrganizationAccessGuard(port: AuthorizationPort) {
         }
         return deny("GRANT_DENIED", 403);
       }
-      await requireLegacyModule(organizationId);
+      if (!executive) await requireLegacyModule(organizationId);
       try { await audit("allow", "ALLOWED"); } catch { throw new OrganizationAuthorizationError("AUDIT_UNAVAILABLE", 503); }
       return { userId, organizationId, organizationReference, role, platformSuperadmin: false, module: request.module, submodule, action: request.action, decisionSource: "grant" };
     } catch (error) {

@@ -12,7 +12,9 @@ import { adminInvitationCopy, invitationCancellationNeedsReadback, invitationCom
 import {canOfferAdminInvitationAction} from '@/lib/admin/adminInvitationCommandReceipt';
 import {adminInvitationCanOfferCancellation} from '@/lib/admin/adminInvitationGovernance';
 import { domainLabel } from "@/lib/p6-ui/domainLabels";
-import { adminCanOfferMembershipExpiry,adminCanOfferMembershipRevocation,adminCanOfferMembershipRoleChange, type AdminContext, type AdminMembership } from "@/lib/admin/adminContext";
+import { adminCanOfferMembershipExpiry,adminCanOfferMembershipRevocation,adminCanOfferMembershipRoleChange,adminMembershipRoleChoices,canManageExecutiveMembership, type AdminContext, type AdminMembership } from "@/lib/admin/adminContext";
+import { adminUserValue } from "@/lib/admin/adminUsersCopy";
+import { isExecutiveOrganizationRole } from "@/lib/server/authorization/requireOrganizationAccessCore";
 import {adminDelegationOptionsForRecipient} from "@/lib/admin/adminAccessDelegation";
 import type { AdminCommand } from "@/lib/admin/adminCommand";
 import type { AdminProductOptions, AdminRow } from "@/lib/server/admin/readModelCore";
@@ -170,10 +172,10 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
  const availableModules=options.modules;
  const lifecycleOnly=context.membershipLifecycleActions!==undefined;
  function begin(next:AdminCommand,target=row.id){
-  const first=eligible[0];setTenantId(first?.organization_id ?? "");setModules(first?.module_keys ?? []);setProjectId(options.projects.find(p=>p.organization_id===first?.organization_id)?.id ?? "");setRole(["admin","manager","member","external"].includes(first?.role ?? "") ? first!.role : "member");
+  const first=eligible[0];setTenantId(first?.organization_id ?? "");setModules(first?.module_keys ?? []);setProjectId(options.projects.find(p=>p.organization_id===first?.organization_id)?.id ?? "");setRole(first&&adminMembershipRoleChoices(context,first).includes(first.role) ? first.role : "member");
   setFullName(String(row.full_name ?? ""));setEffect("deny");setRequestType("rectification");setTargetId(target);setAuditEndsAt("");setMembershipEndsAt("");setReason("");setError("");setSuccess("");setNeedsReadback(false);setOperation(next);
  }
- function changeTenant(value:string){const next=eligible.find(item=>item.organization_id===value);setTenantId(value);setModules(next?.module_keys ?? []);setProjectId(options.projects.find(p=>p.organization_id===value)?.id ?? "");setRole(["admin","manager","member","external"].includes(next?.role ?? "") ? next!.role : "member");if(operation==="suspend_membership"||operation==="reactivate_membership")setOperation(next?.status==="suspended"?"reactivate_membership":"suspend_membership");}
+ function changeTenant(value:string){const next=eligible.find(item=>item.organization_id===value);setTenantId(value);setModules(next?.module_keys ?? []);setProjectId(options.projects.find(p=>p.organization_id===value)?.id ?? "");setRole(next&&adminMembershipRoleChoices(context,next).includes(next.role) ? next.role : "member");if(operation==="suspend_membership"||operation==="reactivate_membership")setOperation(next?.status==="suspended"?"reactivate_membership":"suspend_membership");}
  async function submit(){
   if(!operation || !tenantId || !reasonValid(reason) || commandInFlight.current || needsReadback ||
      (operation==="set_membership_expiry"&&(!validExpiry||!adminCanOfferMembershipExpiry(context,membership))))return;
@@ -209,13 +211,9 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
  const lifecycleAction={label:lifecycle==="reactivate_membership"?reactivateLabel:suspendLabel,icon:lifecycle==="reactivate_membership"?RotateCcw:PauseCircle,onSelect:()=>begin(lifecycle),tone:lifecycle==="reactivate_membership"?"emerald" as const:"amber" as const};
  const lifecycleEligible=Boolean(membership && (membership.status==="active" || membership.status==="suspended") &&
   !["owner","tenant_owner","admin","tenant_admin"].includes(membership.role) &&
+  (!isExecutiveOrganizationRole(membership.role)||canManageExecutiveMembership(context)) &&
   context.membershipLifecycleActions?.includes(lifecycle));
- const roleChoices=membership?.role==="external"&&context.canTransitionExternalMembership
-  ?["external","member"]
-  :[
-   ...(context.authoritySource==="tenant_admin"?["manager","member"]:["admin","manager","member"]),
-   ...(context.canTransitionExternalMembership&&["member","user"].includes(membership?.role??"")?["external"]:[]),
-  ];
+ const roleChoices=adminMembershipRoleChoices(context,membership);
  const roleAction={label:roleLabel,icon:ShieldCheck,onSelect:()=>begin("set_membership_role"),tone:"emerald" as const};
  const baseMenuItems=lifecycleOnly ? [
   ...(adminCanOfferMembershipRoleChange(context,membership)?[roleAction]:[]),
@@ -259,7 +257,7 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
    <p className="text-sm">{english?"Account":"Compte"}: {String(row.full_name)}. {english?"The action applies to the selected organization and requires a reason.":"L’action s’applique à l’organisation sélectionnée et nécessite un motif."}</p>
    <label className="block text-sm">{english?"Organization":"Organisation"}<select className={goldenInputClassName} value={tenantId} disabled={loading || needsReadback || context.scope==="tenant"} onChange={event=>changeTenant(event.target.value)}>{eligible.map(item=><option key={item.organization_id} value={item.organization_id}>{item.organization}</option>)}</select></label>
    {operation==="modify_profile" && <label className="block text-sm">Nom affiché<input className={goldenInputClassName} value={fullName} maxLength={160} onChange={event=>setFullName(event.target.value)}/></label>}
-   {operation==="set_membership_role" && <label className="block text-sm">{english?"New role":"Nouveau rôle"}<select className={goldenInputClassName} value={role} onChange={event=>setRole(event.target.value)}>{roleChoices.map(value=><option key={value} value={value}>{value==="external"?(english?"External":"Externe"):value==="admin"?"Tenant Admin":value==="manager"?"Manager":english?"Member":"Membre"}</option>)}</select></label>}
+   {operation==="set_membership_role" && <label className="block text-sm">{english?"New role":"Nouveau rôle"}<select className={goldenInputClassName} value={role} onChange={event=>setRole(event.target.value)}>{roleChoices.map(value=><option key={value} value={value}>{isExecutiveOrganizationRole(value)?adminUserValue("role",value,english?"EN":"FR"):value==="external"?(english?"External":"Externe"):value==="admin"?"Tenant Admin":value==="manager"?"Manager":english?"Member":"Membre"}</option>)}</select></label>}
    {operation==="set_membership_expiry"&&membership?.ends_at&&Number.isFinite(currentExpiry)&&
     <p className="text-[13px]">{english?"Current expiry (local time)":"Échéance actuelle (heure locale)"}{" "}
      <time dateTime={membership.ends_at}>{new Date(currentExpiry).toLocaleString(english?"en":"fr")}</time>

@@ -488,3 +488,25 @@ test("actual canonical Project READ admits assigned members only on the exact vi
   await expectError(denyGuard(request), "EXPLICIT_DENY", 403);
   assert.deepEqual(checks, [["org-a", "resource-a"]]);
 });
+
+test("an executive role requires the canonical decision and the same exact legacy submodule grant", async () => {
+  const request = {orgId:"tenant-a", module:"finance", submodule:"finance.overview", action:"view", authorizeMembershipRoles:false} as const;
+  const grant = {...baseGrant,moduleKey:"finance",submoduleKeys:["finance.overview"]};
+  const {port} = makePort({
+    getMembership:async tenant => tenant==="org-a" ? {role:"finance_director",status:"active"} : null,
+    getCanonicalTenantDecision:async (tenant,action) => tenant==="org-a" && action.module==="finance" && action.action==="view",
+    getInvitationModuleVeto:async () => { throw Error("The canonical check already applies the invitation ceiling"); },
+    getGrants:async () => [grant],
+  });
+  const result=await createOrganizationAccessGuard(port)(request);
+  assert.equal(result.role,"finance_director");
+  assert.equal(result.decisionSource,"grant");
+  await expectError(createOrganizationAccessGuard(port)({...request,orgId:"tenant-b"}),"NO_MEMBERSHIP",403);
+  await expectError(createOrganizationAccessGuard({...port,getGrants:async()=>[]})(request),"GRANT_DENIED",403);
+  await expectError(createOrganizationAccessGuard({...port,getCanonicalTenantDecision:async()=>false})(request),"GRANT_DENIED",403);
+  await expectError(createOrganizationAccessGuard({...port,getGrants:async()=>[grant,{...grant,effect:"deny"}]})(request),"EXPLICIT_DENY",403);
+  await expectError(createOrganizationAccessGuard(port)({...request,action:"edit"}),"GRANT_DENIED",403);
+  await expectError(createOrganizationAccessGuard({...port,getPlatformSuperadmin:async()=>({status:"active"})})(request,{
+    simulation:{organizationId:"org-a",role:"finance_director",sessionId:"sim"},
+  }),"INVALID_ROLE",403);
+});

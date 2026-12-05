@@ -9,11 +9,12 @@ const tenants={
  "d3600000-0000-4000-8002-000000000000":"nexa-conseil",
  "d3600000-0000-4000-8003-000000000000":"orion-freelance",
  "7c6d9571-76da-45e1-a5e4-0ec651404afd":"qa-v1-entreprise-20261203",
+ "00e10f10-2241-4876-98e9-13e0256151e9":"atelier-constellation-v105",
 };
 const profiles={
  admin:{role:"admin",page:"admin/utilisateurs",section:"admin"},
- dg:{role:null,page:"pilotage",section:"pilotage"},
- daf:{role:null,page:"finance",section:"finance"},
+ dg:{role:"executive_director",page:"pilotage",section:"pilotage"},
+ daf:{role:"finance_director",page:"finance",section:"finance"},
 };
 
 export function adm19Scenario([build,profile,tenant,foreign,email,...extra]){
@@ -28,7 +29,9 @@ export function adm19Scenario([build,profile,tenant,foreign,email,...extra]){
 export function assertAdm19RecipeAvailable(scenario){
  // The two navigation personas share legacy "direction". A selected persona is
  // no evidence of a distinct, persisted business role in the canonical catalogue.
- if(!scenario.role)throw Error(`ADM19_AUTHORITY_UNAVAILABLE: ${scenario.profile} requires a distinct canonical business role.`);
+ if(!Object.hasOwn(profiles,scenario.profile)||scenario.role!==profiles[scenario.profile].role){
+  throw Error(`ADM19_AUTHORITY_UNAVAILABLE: ${scenario.profile} requires its exact canonical business role.`);
+ }
 }
 
 export function assertAdm19Profile(self){

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { adminCanOfferMembershipRoleChange, adminMembershipLifecycleActions, adminNavigationTarget, resolveAdminContext, adminSections, adminAuditContext, requireAdminSection, adminDenial, type AdminMembership } from "../../src/lib/admin/adminContext.ts";
+import { adminCanOfferMembershipRoleChange, adminMembershipLifecycleActions, adminMembershipRoleChoices, adminNavigationTarget, resolveAdminContext, adminSections, adminAuditContext, requireAdminSection, adminDenial, type AdminMembership } from "../../src/lib/admin/adminContext.ts";
 import { matchesColumnFilter, nextColumnSort } from "../../src/lib/p6-ui/columnFilters.ts";
 import { parseAdminCommand } from "../../src/lib/admin/adminCommand.ts";
 const member:AdminMembership={organization_id:"A",role:"admin",status:"active"};
@@ -10,7 +10,7 @@ test("Founder global and tenant context preserve platform authority without arti
  for(const scope of ["platform","tenant"] as const){const ctx=resolveAdminContext({...base,scope,founder:true,membership:null,tenant:scope === "tenant" ? base.tenant : null});assert.equal(ctx.authoritySource,"platform_superadmin");assert.equal(ctx.actorTenantMembership,null);assert.equal(ctx.activeTenantId,scope === "platform" ? null : "A");}
 });
 for(const role of ["owner","admin","tenant_owner","tenant_admin"])test(`${role} enters only tenant scope`,()=>{const ctx=resolveAdminContext({...base,membership:{...member,role}});assert.equal(ctx.scope,"tenant");assert.throws(()=>resolveAdminContext({...base,scope:"platform",tenant:null}),/ROLE_DENIED/);});
-for(const role of ["manager","member","external","finance","billing_admin"])test(`${role} has no general admin route even with grants`,()=>{assert.throws(()=>resolveAdminContext({...base,membership:{...member,role}}),/ROLE_DENIED/);});
+for(const role of ["manager","member","external","finance","billing_admin","executive_director","finance_director"])test(`${role} has no general admin route even with grants`,()=>{assert.throws(()=>resolveAdminContext({...base,membership:{...member,role}}),/ROLE_DENIED/);});
 for(const delta of [{status:"suspended"},{revoked_at:"2026-01-01"},{ends_at:"2000-01-01"},{starts_at:"9999-01-01"},{organization_id:"B"}])test(`inactive or foreign boundary ${JSON.stringify(delta)}`,()=>assert.throws(()=>resolveAdminContext({...base,membership:{...member,...delta}}),/TENANT_DENIED/));
 test("role and entitlement are independent boundaries",()=>assert.throws(()=>resolveAdminContext({...base,entitled:false}),/ENTITLEMENT_DENIED/));
 test("platform-only sections never enter tenant navigation/direct routes",()=>{const ctx=resolveAdminContext(base);for(const key of ["organizations","plans","integrations"]){assert.ok(!adminSections("tenant").some(s=>s.key === key));assert.throws(()=>requireAdminSection(ctx,key),/ROLE_DENIED/);}});
@@ -134,4 +134,27 @@ test("Audit delegation commands remain tenant-only and cannot accept caller-supp
  const global=resolveAdminContext({...base,scope:"platform",tenant:null,founder:true});
  assert.throws(()=>parseAdminCommand(global,{...baseCommand,tenantId:tenant}),/ROLE_DENIED/);
  assert.throws(()=>parseAdminCommand(context,{...baseCommand,action:"revoke_audit_delegation",payload:{ends_at:"2027-01-01T10:00:00Z"}}),/VALIDATION_ERROR/);
+});
+
+test("only the verified owner can offer and submit a canonical executive role",()=>{
+ const tenant="a5700000-0000-4000-8000-000000000001";
+ const target="b6300000-0000-4000-8000-000000000004";
+ const admin={...base,membership:{...member,organization_id:tenant},tenant:{...base.tenant,id:tenant}};
+ const owner={...resolveAdminContext({...admin,membership:{...admin.membership,role:"owner"}}),
+   canTransitionExecutiveMembership:true,membershipLifecycleActions:["set_membership_role"] as const};
+ const memberTarget:AdminMembership={organization_id:tenant,role:"member",status:"active"};
+ const directorTarget={...memberTarget,role:"finance_director"};
+ const ordinary={...resolveAdminContext(admin),canTransitionExecutiveMembership:true,membershipLifecycleActions:["set_membership_role"] as const};
+ assert.ok(adminMembershipRoleChoices(owner,memberTarget).includes("executive_director"));
+ assert.ok(adminMembershipRoleChoices(owner,memberTarget).includes("finance_director"));
+ assert.ok(!adminMembershipRoleChoices(owner,{...memberTarget,role:"admin"}).includes("executive_director"));
+ assert.ok(!adminMembershipRoleChoices(ordinary,memberTarget).includes("executive_director"));
+ assert.ok(adminCanOfferMembershipRoleChange(owner,directorTarget));
+ assert.ok(!adminCanOfferMembershipRoleChange(ordinary,directorTarget));
+ const command={action:"set_membership_role",targetId:target,reason:"Recette synthétique exécutive",payload:{role:"finance_director"}};
+ assert.equal(parseAdminCommand(owner,command).payload.role,"finance_director");
+ for(const forbidden of [ordinary,{...owner,canTransitionExecutiveMembership:false},{...owner,scope:"platform" as const},{...owner,actorId:target}]){
+  assert.throws(()=>parseAdminCommand(forbidden,{...command,tenantId:tenant}),/ROLE_DENIED/);
+ }
+ assert.throws(()=>parseAdminCommand(owner,{...command,tenantId:target}),/TENANT_DENIED/);
 });

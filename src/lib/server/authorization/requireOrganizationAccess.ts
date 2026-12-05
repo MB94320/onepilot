@@ -7,6 +7,7 @@ import { founderDemoTenantPermission, founderDemoTenantResolution, isCanonicalFo
 import { createClient } from "@/lib/supabase/server";
 import {
   createOrganizationAccessGuard,
+  isExecutiveOrganizationRole,
   type AuthorizationAuditEvent,
   type OrganizationAccessRequest,
   type PlatformAccessGrant,
@@ -102,16 +103,20 @@ export async function requireOrganizationAccess(request: OrganizationAccessReque
     },
 
     async getCanonicalTenantDecision(organizationId, request) {
-      if (!tenant || tenant.id !== organizationId ||
-        !isCanonicalFounderDemoTenant(process.env, (await headers()).get("host"), true, tenant) ||
-        cookieStore.has(ROLE_SIMULATION_COOKIE)) return false;
+      if (!tenant || tenant.id !== organizationId || cookieStore.has(ROLE_SIMULATION_COOKIE)) return false;
+      const executive = isExecutiveOrganizationRole(membership?.role);
+      if (!executive && !isCanonicalFounderDemoTenant(process.env, (await headers()).get("host"), true, tenant)) return false;
       const scope = canonicalTenantTarget(request);
       if (!scope) return false;
       const role = await supabase.rpc("current_organization_role", {target_organization_id: organizationId});
       if (role.error) throw role.error;
-      const resolution = founderDemoTenantResolution(role.data, organizationId, membership);
-      if (resolution === "unavailable") throw new Error("CANONICAL_TENANT_ROLE_UNAVAILABLE");
-      if (resolution === "denied") return false;
+      if (executive) {
+        if (role.data !== membership?.role) return false;
+      } else {
+        const resolution = founderDemoTenantResolution(role.data, organizationId, membership);
+        if (resolution === "unavailable") throw new Error("CANONICAL_TENANT_ROLE_UNAVAILABLE");
+        if (resolution === "denied") return false;
+      }
       const result = await supabase.rpc("p6one_authorization_decision" as never, {
         p_organization_id: organizationId, p_module_key: scope.module, p_permission_key: scope.permission,
         p_scope_key: scope.scope, p_scope_id: scope.objectId,

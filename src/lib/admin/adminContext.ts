@@ -1,6 +1,7 @@
 import type { AdminTenantInvitationAction } from "./adminInvitationCommandReceipt";
 import type { AdminAccessDelegationOption } from "./adminAccessDelegation";
 import type { CanonicalPermission } from "../v18-core/index";
+import { EXECUTIVE_ORGANIZATION_ROLES, isExecutiveOrganizationRole } from "../server/authorization/requireOrganizationAccessCore.ts";
 
 export type AdminScope = "platform" | "tenant";
 export type AdminMembershipLifecycleAction = "suspend_membership" | "reactivate_membership" | "set_membership_role" | "set_membership_expiry" | "revoke_membership";
@@ -18,6 +19,7 @@ export type AdminContext = Readonly<{
   entitlements: readonly string[];
   entitlementPlanVersionId: string | null;
   canTransitionExternalMembership?: boolean;
+  canTransitionExecutiveMembership?: boolean;
   membershipLifecycleActions?: readonly AdminMembershipLifecycleAction[];
   canManageAuditDelegations?: boolean;
   accessDelegationOptions?: readonly AdminAccessDelegationOption[]|null;
@@ -56,25 +58,43 @@ export function adminMembershipDisplayStatus(membership: AdminMembership, now = 
   return membership.status;
 }
 
+export function canManageExecutiveMembership(context:AdminContext) {
+ return context.scope==="tenant" && context.authoritySource==="tenant_owner" && context.canTransitionExecutiveMembership===true;
+}
+
+function membershipCanUseLifecycle(context:AdminContext, role:string) {
+ return ["manager","member","user"].includes(role) || (isExecutiveOrganizationRole(role)&&canManageExecutiveMembership(context));
+}
+
+export function adminMembershipRoleChoices(context:AdminContext, membership?:AdminMembership) {
+ const role=membership?.role;
+ if(role==="external"&&context.canTransitionExternalMembership) return ["external","member"];
+ return [
+  ...(context.authoritySource==="tenant_admin"?["manager","member"]:["admin","manager","member"]),
+  ...(context.canTransitionExternalMembership&&["member","user"].includes(role??"")?["external"]:[]),
+  ...(canManageExecutiveMembership(context)&&Boolean(role&&membershipCanUseLifecycle(context,role))?EXECUTIVE_ORGANIZATION_ROLES:[]),
+ ];
+}
+
 export function adminCanOfferMembershipRevocation(context:AdminContext, membership?:AdminMembership, now=Date.now()) {
  return context.scope==="tenant" && context.membershipLifecycleActions?.includes("revoke_membership")===true &&
    membership?.organization_id===context.activeTenantId &&
    ["active","suspended"].includes(membership.status) && !membership.revoked_at &&
    (!membership.starts_at || Date.parse(membership.starts_at)<=now) &&
-   ["manager","member","user"].includes(membership.role);
+   membershipCanUseLifecycle(context,membership.role);
 }
 
 export function adminCanOfferMembershipExpiry(context:AdminContext, membership?:AdminMembership) {
  return context.scope==="tenant" && context.membershipLifecycleActions?.includes("set_membership_expiry")===true &&
    membership?.organization_id===context.activeTenantId && activeAdminMembership(membership) &&
-   ["manager","member","user"].includes(membership.role);
+   membershipCanUseLifecycle(context,membership.role);
 }
 
 /** Presentation of the scoped lifecycle command. SQL rechecks every target, self and platform exclusion. */
 export function adminCanOfferMembershipRoleChange(context: AdminContext, membership?: AdminMembership) {
   return context.scope === "tenant" && context.membershipLifecycleActions?.includes("set_membership_role") === true &&
     membership?.organization_id === context.activeTenantId && activeAdminMembership(membership) &&
-    (["manager","member","user"].includes(membership.role) ||
+    (membershipCanUseLifecycle(context,membership.role) ||
       (context.canTransitionExternalMembership===true && membership.role === "external") ||
       (context.authoritySource === "tenant_owner" && membership.role === "admin"));
 }
