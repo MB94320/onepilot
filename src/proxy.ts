@@ -5,7 +5,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { decideProxyAccess, refreshProxySession } from "@/lib/server/proxy/accessPolicy";
 import { isRecoveryPath } from "@/lib/auth/mfaRecoveryContract";
 import { safeLoginDestination } from "@/lib/auth/loginDestination";
-import { demoSessionRecoveryAllowed, useDemoSessionRecoveryGuard } from "@/lib/auth/mfaRecoveryDeployment";
+import { demoSessionRecoveryAllowed, useDemoSessionRecoveryGuard as demoSessionRecoveryGuardEnabled } from "@/lib/auth/mfaRecoveryDeployment";
 import { recoveryControl, recoveryGateRequired, verifiedSessionClaims } from "@/lib/server/auth/mfaRecoveryRuntime";
 
 function copyResponseCookies(source: NextResponse, target: NextResponse) {
@@ -14,6 +14,8 @@ function copyResponseCookies(source: NextResponse, target: NextResponse) {
 }
 
 export async function proxy(request: NextRequest) {
+  // This route verifies its single-use proof before calling Auth and never uses a session.
+  if (request.method === "POST" && request.nextUrl.pathname === "/api/auth/invitation-admission") return NextResponse.next({ request });
   let response = NextResponse.next({ request });
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -48,7 +50,7 @@ export async function proxy(request: NextRequest) {
         const session = await supabase.auth.getSession();
         if (!session.data.session || !authenticatedUserId) throw new Error("Session unavailable");
         const claims = verifiedSessionClaims(session.data.session.access_token, authenticatedUserId);
-        const allowed = useDemoSessionRecoveryGuard(process.env)
+        const allowed = demoSessionRecoveryGuardEnabled(process.env)
           ? demoSessionRecoveryAllowed(await supabase.rpc("p6one_mfa_recovery_guard"))
           : (await recoveryControl("gate", authenticatedUserId, claims.sessionId)).blocked === false;
         if (!allowed) {

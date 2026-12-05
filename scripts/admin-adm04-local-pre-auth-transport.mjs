@@ -1,68 +1,11 @@
 import { strict as assert } from 'node:assert';
-import { randomUUID } from 'node:crypto';
+import { handleInvitationAdmission, invitationAdmissionPath } from '../src/lib/auth/invitationAdmission.ts';
 
 const origin = 'http://127.0.0.1:53263';
-const path = '/api/auth/invitation-admission';
-const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-const emailAddress = /^[a-z0-9][a-z0-9._+-]{0,62}@p6one\.invalid$/;
-const proofCode = /^[a-f0-9]{64}$/;
-const maxBytes = 2048;
+const path = invitationAdmissionPath;
 
-function unavailable(status = 503) {
-  return Response.json({state: 'unavailable'}, {status, headers: {
-    'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer',
-  }});
-}
-
-async function readAdmission(request) {
-  const reader = request.body?.getReader();
-  if (!reader) return null;
-  try {
-    let count = 0;
-    const chunks = [];
-    while (true) {
-      const {value, done} = await reader.read();
-      if (done) break;
-      count += value.length;
-      if (count > maxBytes) {
-        await reader.cancel();
-        return null;
-      }
-      chunks.push(Buffer.from(value));
-    }
-    const body = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(Buffer.concat(chunks)));
-    if (!body || Object.keys(body).sort().join(',') !== 'code,email,invitationId,organizationId,password' ||
-        !uuid.test(body.organizationId ?? '') || !uuid.test(body.invitationId ?? '') ||
-        !emailAddress.test(body.email ?? '') || !proofCode.test(body.code ?? '') ||
-        typeof body.password !== 'string' || body.password.length < 16 || body.password.length > 128 ||
-        [body.organizationId, body.invitationId, body.email, body.code].some(value => typeof value !== 'string')) return null;
-    return body;
-  } catch {
-    return null;
-  } finally { reader.releaseLock(); }
-}
-
-// Local qualification boundary. The Auth endpoint is reachable only from the
-// existing isolated Docker network. No production route imports this module.
-export async function handleLocalInvitationAdmission(request, {reserve, create, reconcile}) {
-  if (request.url !== origin + path || request.method !== 'POST' ||
-      request.headers.get('origin') !== origin || request.headers.get('sec-fetch-site') !== 'same-origin') return unavailable(403);
-  if (request.headers.get('content-type')?.split(';', 1)[0].trim() !== 'application/json') return unavailable(400);
-  const body = await readAdmission(request);
-  if (!body) return unavailable(400);
-  const {password, ...proof} = body;
-  const authRequestId = randomUUID();
-  try {
-    if (await reserve({...proof, authRequestId}) !== true) return unavailable(403);
-    // Only the standard Auth credentials cross the provider boundary. Never
-    // retry here, including when a timeout leaves account creation uncertain.
-    const receipt = await create({email: proof.email, password});
-    if (typeof receipt?.userId !== 'string' || !uuid.test(receipt.userId) ||
-        await reconcile({authRequestId, userId: receipt.userId}) !== true) return unavailable();
-    return Response.json({state: receipt.confirmed === true ? 'attachment_required' : 'confirmation_required'}, {status: 202, headers: {
-      'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer',
-    }});
-  } catch { return unavailable(); }
+export function handleLocalInvitationAdmission(request, adapters) {
+  return handleInvitationAdmission(request, origin, adapters);
 }
 
 export function localAdmissionRequest(payload, options = {}) {

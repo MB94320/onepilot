@@ -14,13 +14,13 @@ const command = 'p6_admin_invitation_command';
 const publicClaim = 'p6_admin_invitation_claim_';
 const reason = 'Recette synthÃƒÆ’Ã‚Â©tique locale ADM-04';
 
-export function installAttachmentFixture(sql, dbPassword) {
+export function installAttachmentFixture(sql, dbPassword, adminTransport=false) {
   assert.match(dbPassword, /^[a-f0-9]{64}$/);
   sql(readFileSync(new URL('./sql/admin-adm04-local-attachment-fixture.sql', import.meta.url), 'utf8'), 'fixture');
   for (const name of ['admin-tenant-membership-lifecycle', 'admin-tenant-invitation-commands', 'admin-tenant-invitation-claim']) {
     sql(readFileSync(new URL(`../docs/p6one-v18/candidates/${name}.sql`, import.meta.url), 'utf8'), name);
   }
-  sql(`CREATE ROLE authenticator LOGIN NOINHERIT PASSWORD '${dbPassword}'; GRANT anon,authenticated TO authenticator;`, 'PostgREST roles');
+  sql(`CREATE ROLE authenticator LOGIN NOINHERIT PASSWORD '${dbPassword}'; GRANT anon,authenticated${adminTransport?',service_role':''} TO authenticator;`, 'PostgREST roles');
 }
 
 // Runs inside the internal network; nothing about the identity or captured mail
@@ -303,7 +303,14 @@ export async function verifyPreAuthTransport(runner, sql, origin, {adminCredenti
   const fixture = prepareBrowserAttachment(runner, sql, origin, {preAuthTransport: true, adminCredential});
   const payload = {organizationId: tenant, invitationId: invitation, email: fixture.email,
     password: randomBytes(24).toString('base64url'), code: fixture.issuePreAuthProof()};
-  if (adminCredential) assert.equal(runInside(runner, checkPrivateAdmissionSettings, {email:payload.email,password:payload.password}),'true');
+  if(adminCredential) {
+    assert.equal(runInside(runner,checkPrivateAdmissionSettings,{email:payload.email,password:payload.password}),'true');
+    assert.equal(sql(`SELECT coalesce(has_function_privilege('anon','public.p6_admin_invitation_pre_auth_demo_reserve(uuid,uuid,text,text,uuid)','EXECUTE') OR has_function_privilege('authenticated','public.p6_admin_invitation_pre_auth_demo_reconcile(uuid,uuid,uuid,uuid)','EXECUTE'),true);`),'f');
+    const before = runInside(runner, ownerCommand, {accessToken:adminCredential,rpc:'p6_admin_invitation_pre_auth_demo_reserve',
+      args:{p_tenant:tenant,p_invitation:invitation,p_email:payload.email,p_code:payload.code,p_auth_request:'00000000-0000-4000-8000-000000000004'}});
+    assert.equal(before,'false');
+    sql(`INSERT INTO p6one_admin_invite_claim.pre_auth_demo_transport (organization_id,invitation_id) VALUES('${tenant}','${invitation}');`);
+  }
   const next = new URL('/invitation-rattachement', origin);
   next.searchParams.set('organization', tenant);
   next.searchParams.set('invitation', invitation);
@@ -318,8 +325,9 @@ export async function verifyPreAuthTransport(runner, sql, origin, {adminCredenti
       assert.match(invitationId, userId);
       assert.match(authRequestId, userId);
       assert.match(code, /^[a-f0-9]{64}$/);
-      // Emulate the narrow private DB caller exclusively inside the disposable
-      // fixture. No HTTP RPC, Auth Admin API or provider hook participates.
+      if(adminCredential) return runInside(runner,ownerCommand,{accessToken:adminCredential,rpc:'p6_admin_invitation_pre_auth_demo_reserve',
+        args:{p_tenant:organizationId,p_invitation:invitationId,p_email:email,p_code:code,p_auth_request:authRequestId}})==='true';
+      // The unconfirmed fixture exercises the original private database caller.
       return sql(`BEGIN; SET LOCAL ROLE supabase_auth_admin;
         SELECT p6one_admin_invite_claim.reserve_pre_auth('${organizationId}','${invitationId}','${email}','${code}','${authRequestId}');
         COMMIT;`) === 't';
@@ -330,9 +338,15 @@ export async function verifyPreAuthTransport(runner, sql, origin, {adminCredenti
       return JSON.parse(adminCredential ? runInside(runner, createSyntheticAccount, credentials, adminCredential)
         : runInside(runner, signupWithPrivateProvider, credentials, callback.href));
     },
-    reconcile({authRequestId, userId: id}) {
+    reconcile({organizationId,invitationId,authRequestId,userId:id}) {
       assert.match(authRequestId, userId);
       assert.match(id, userId);
+      if(adminCredential){
+        const args={p_tenant:organizationId,p_invitation:invitationId,p_auth_request:authRequestId,p_auth_user:id};
+        const rpc='p6_admin_invitation_pre_auth_demo_reconcile';
+        assert.equal(runInside(runner,ownerCommand,{accessToken:adminCredential,rpc,args:{...args,p_auth_user:outside}}),'false');
+        return runInside(runner,ownerCommand,{accessToken:adminCredential,rpc,args})==='true';
+      }
       // Supabase's response alone is not proof of persistence.
       return sql(`SELECT EXISTS(SELECT FROM p6one_admin_invite_claim.pre_auth_proofs p
         JOIN auth.users u ON u.id='${id}' AND lower(u.email)=p.recipient_email
@@ -360,7 +374,10 @@ export async function verifyPreAuthTransport(runner, sql, origin, {adminCredenti
       WHERE organization_id='${tenant}' AND target_id='${invitation}' AND result='success'
         AND action_key IN ('admin.invitation_pre_auth.issue','admin.invitation_pre_auth.reserve')`),'2');
     assert.equal(runInside(runner, checkPrivateAdmissionSettings, {email:payload.email,password:payload.password}),'true');
-    console.log('ADM04_LOCAL_GOTRUE_ADMIN_TRANSPORT_PASS', JSON.stringify({signupDisabled:true,mailCaptured:0,
+    const rollback=new URL('../docs/p6one-v18/candidates/admin-tenant-invitation-pre-auth-demo-transport-rollback.sql',import.meta.url);
+    sql(readFileSync(rollback,'utf8'));
+    assert.equal(sql("SELECT to_regprocedure('public.p6_admin_invitation_pre_auth_demo_reserve(uuid,uuid,text,text,uuid)') IS NULL AND (SELECT NOT enabled FROM p6one_admin_invite_claim.pre_auth_control) AND (SELECT count(*) FROM p6one_admin_invite_claim.pre_auth_proofs WHERE reserved_at IS NOT NULL)=1;"),'t');
+    console.log('ADM04_LOCAL_GOTRUE_ADMIN_TRANSPORT_PASS', JSON.stringify({signupDisabled:true,mailCaptured:0,restrictedRestRpc:true,rollbackVerified:true,
       confirmedAccountPersisted:true,assurance:'aal2',canonicalActivation:true,replayDenied:true}));
     return;
   }

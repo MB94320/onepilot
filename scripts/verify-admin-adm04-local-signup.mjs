@@ -223,10 +223,14 @@ try {
     const restPassword = password();
     installAttachmentFixture((query, label) => {
       try { return sql(query); } catch (error) { stage = 'schema ' + label + ' ' + error.message; throw error; }
-    }, restPassword);
+    }, restPassword, adminMode);
     if (mode === "--pre-auth-transport" || adminMode) {
       const file = new URL('../docs/p6one-v18/candidates/admin-tenant-invitation-pre-auth-proof.sql', import.meta.url);
       sql(readFileSync(file, 'utf8'));
+      if(adminMode){
+        const bridge=new URL('../docs/p6one-v18/candidates/admin-tenant-invitation-pre-auth-demo-transport.sql',import.meta.url);
+        sql(readFileSync(bridge,'utf8'));
+      }
       sql('UPDATE p6one_admin_invite_claim.pre_auth_control SET enabled=true WHERE singleton;');
     }
     run('rest', 'public.ecr.aws/supabase/postgrest:v14.12', {
