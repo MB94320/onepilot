@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
 import { verifyAdmissionTransport } from './admin-adm04-local-pre-auth-transport.mjs';
+import { invitationAdmissionSql } from './admin-adm04-hosted-admission-control.mjs';
 import { readFileSync } from 'node:fs';
 import { docker } from './mfa-production-like-runtime.mjs';
 
@@ -229,6 +230,7 @@ export function prepareBrowserAttachment(runner, sql, origin, {preAuthTransport 
   assert.equal(pending.email_sent, false);
   return {
     email: recipientEmail,
+    ownerId: owner.id,
     ...(preAuthTransport ? {issuePreAuthProof() {
       const proof = invoke("p6_admin_invitation_pre_auth_issue", {...base, p_reason: reason});
       assert.equal(proof.organization_id, tenant);
@@ -301,88 +303,117 @@ async function checkPrivateAdmissionSettings({email, password}) {
 
 export async function verifyPreAuthTransport(runner, sql, origin, {adminCredential} = {}) {
   const fixture = prepareBrowserAttachment(runner, sql, origin, {preAuthTransport: true, adminCredential});
-  const payload = {organizationId: tenant, invitationId: invitation, email: fixture.email,
-    password: randomBytes(24).toString('base64url'), code: fixture.issuePreAuthProof()};
-  if(adminCredential) {
-    assert.equal(runInside(runner,checkPrivateAdmissionSettings,{email:payload.email,password:payload.password}),'true');
-    assert.equal(sql(`SELECT coalesce(has_function_privilege('anon','public.p6_admin_invitation_pre_auth_demo_reserve(uuid,uuid,text,text,uuid)','EXECUTE') OR has_function_privilege('authenticated','public.p6_admin_invitation_pre_auth_demo_reconcile(uuid,uuid,uuid,uuid)','EXECUTE'),true);`),'f');
-    const before = runInside(runner, ownerCommand, {accessToken:adminCredential,rpc:'p6_admin_invitation_pre_auth_demo_reserve',
-      args:{p_tenant:tenant,p_invitation:invitation,p_email:payload.email,p_code:payload.code,p_auth_request:'00000000-0000-4000-8000-000000000004'}});
-    assert.equal(before,'false');
-    sql(`INSERT INTO p6one_admin_invite_claim.pre_auth_demo_transport (organization_id,invitation_id) VALUES('${tenant}','${invitation}');`);
-  }
-  const next = new URL('/invitation-rattachement', origin);
-  next.searchParams.set('organization', tenant);
-  next.searchParams.set('invitation', invitation);
-  const callback = new URL('/auth/callback', origin);
-  callback.searchParams.set('intent', 'invitation-signup');
-  callback.searchParams.set('next', next.pathname + next.search);
-  let providerCalls = 0;
-  const adapters = {
-    reserve({organizationId, invitationId, email, code, authRequestId}) {
-      assert.equal(email, recipientEmail);
-      assert.match(organizationId, userId);
-      assert.match(invitationId, userId);
-      assert.match(authRequestId, userId);
-      assert.match(code, /^[a-f0-9]{64}$/);
-      if(adminCredential) return runInside(runner,ownerCommand,{accessToken:adminCredential,rpc:'p6_admin_invitation_pre_auth_demo_reserve',
-        args:{p_tenant:organizationId,p_invitation:invitationId,p_email:email,p_code:code,p_auth_request:authRequestId}})==='true';
-      // The unconfirmed fixture exercises the original private database caller.
-      return sql(`BEGIN; SET LOCAL ROLE supabase_auth_admin;
-        SELECT p6one_admin_invite_claim.reserve_pre_auth('${organizationId}','${invitationId}','${email}','${code}','${authRequestId}');
-        COMMIT;`) === 't';
-    },
-    create(credentials) {
-      assert.deepEqual(Object.keys(credentials).sort(), ['email', 'password']);
-      providerCalls++;
-      return JSON.parse(adminCredential ? runInside(runner, createSyntheticAccount, credentials, adminCredential)
-        : runInside(runner, signupWithPrivateProvider, credentials, callback.href));
-    },
-    reconcile({organizationId,invitationId,authRequestId,userId:id}) {
-      assert.match(authRequestId, userId);
-      assert.match(id, userId);
-      if(adminCredential){
-        const args={p_tenant:organizationId,p_invitation:invitationId,p_auth_request:authRequestId,p_auth_user:id};
-        const rpc='p6_admin_invitation_pre_auth_demo_reconcile';
-        assert.equal(runInside(runner,ownerCommand,{accessToken:adminCredential,rpc,args:{...args,p_auth_user:outside}}),'false');
-        return runInside(runner,ownerCommand,{accessToken:adminCredential,rpc,args})==='true';
-      }
-      // Supabase's response alone is not proof of persistence.
-      return sql(`SELECT EXISTS(SELECT FROM p6one_admin_invite_claim.pre_auth_proofs p
-        JOIN auth.users u ON u.id='${id}' AND lower(u.email)=p.recipient_email
-        WHERE p.organization_id='${tenant}' AND p.invitation_id='${invitation}' AND p.auth_request_id='${authRequestId}'
-          AND u.created_at>=p.reserved_at AND u.email_confirmed_at IS ${adminCredential ? 'NOT ' : ''}NULL
-          AND NOT EXISTS(SELECT FROM public.organization_members m WHERE m.user_id=u.id AND m.organization_id=p.organization_id));`) === 't';
-    },
-  };
-  function observe() {
-    return {providerCalls,...JSON.parse(sql(`SELECT jsonb_build_object(
-      'accounts',(SELECT count(*) FROM auth.users WHERE email='${recipientEmail}'),
-      'memberships',(SELECT count(*) FROM public.organization_members m JOIN auth.users u ON u.id=m.user_id WHERE u.email='${recipientEmail}'),
-      'reservations',(SELECT count(*) FROM p6one_admin_invite_claim.pre_auth_proofs WHERE invitation_id='${invitation}' AND reserved_at IS NOT NULL));`))};
-  }
-  await verifyAdmissionTransport({payload, adapters, observe, confirmed: Boolean(adminCredential)});
-  if (adminCredential) {
-    const member = JSON.parse(runInside(runner, createActor, recipientEmail, origin, {existingPassword:payload.password}));
-    const token = fixture.issueCode(member.id);
-    const verify = JSON.parse(runInside(runner, ownerCommand, {accessToken:member.aal2, rpc:publicClaim+'verify',
-      args:{p_tenant:tenant,p_invitation:invitation,p_token:token}}));
-    assert.equal(verify.user_id, member.id);
-    assert.equal(verify.state, 'verified');
-    fixture.activate(member.id);
-    assert.equal(sql(`SELECT count(DISTINCT action_key) FROM public.canonical_audit_events
-      WHERE organization_id='${tenant}' AND target_id='${invitation}' AND result='success'
-        AND action_key IN ('admin.invitation_pre_auth.issue','admin.invitation_pre_auth.reserve')`),'2');
-    assert.equal(runInside(runner, checkPrivateAdmissionSettings, {email:payload.email,password:payload.password}),'true');
-    const rollback=new URL('../docs/p6one-v18/candidates/admin-tenant-invitation-pre-auth-demo-transport-rollback.sql',import.meta.url);
-    sql(readFileSync(rollback,'utf8'));
-    assert.equal(sql("SELECT to_regprocedure('public.p6_admin_invitation_pre_auth_demo_reserve(uuid,uuid,text,text,uuid)') IS NULL AND (SELECT NOT enabled FROM p6one_admin_invite_claim.pre_auth_control) AND (SELECT count(*) FROM p6one_admin_invite_claim.pre_auth_proofs WHERE reserved_at IS NOT NULL)=1;"),'t');
-    console.log('ADM04_LOCAL_GOTRUE_ADMIN_TRANSPORT_PASS', JSON.stringify({signupDisabled:true,mailCaptured:0,restrictedRestRpc:true,rollbackVerified:true,
-      confirmedAccountPersisted:true,assurance:'aal2',canonicalActivation:true,replayDenied:true}));
-    return;
-  }
-  console.log('ADM04_LOCAL_PRE_AUTH_TRANSPORT_PASS', JSON.stringify({
-    networkInternal: true, proofSentToProvider: false, externalMail: false, providerAccountPersisted: true,
-    replayDenied: true, indeterminateReceiptNotRetried: true, membershipCreated: false,
-  }));
+  const payload = {organizationId:tenant,invitationId:invitation,email:fixture.email,password:randomBytes(24).toString('base64url')};
+  const scope={organizationId:tenant,issuerId:fixture.ownerId,email:fixture.email};
+  const control=phase=>JSON.parse(sql(invitationAdmissionSql(phase,invitation,scope)));
+  let closed=true;
+  try {
+    if(adminCredential) {
+      assert.equal(runInside(runner,checkPrivateAdmissionSettings,{email:payload.email,password:payload.password}),'true');
+      assert.equal(sql(`SELECT coalesce(has_function_privilege('anon','public.p6_admin_invitation_pre_auth_demo_reserve(uuid,uuid,text,text,uuid)','EXECUTE') OR has_function_privilege('authenticated','public.p6_admin_invitation_pre_auth_demo_reconcile(uuid,uuid,uuid,uuid)','EXECUTE'),true);`),'f');
+      const before = runInside(runner, ownerCommand, {accessToken:adminCredential,rpc:'p6_admin_invitation_pre_auth_demo_reserve',
+        args:{p_tenant:tenant,p_invitation:invitation,p_email:payload.email,p_code:'0'.repeat(64),p_auth_request:'00000000-0000-4000-8000-000000000004'}});
+      assert.equal(before,'false');
+      const initial=control('status');
+      assert.equal(initial.control_enabled,false);
+      assert.equal(initial.exact_selection,false);
+      assert.equal(initial.exact_guard_active,true);
+      assert.equal(initial.account_count,0);
+      // The durable expiry is written by the dated invitation command on DEMO.
+      // The disposable foundation fixture still uses its original invitation command.
+      assert.throws(()=>control('open'),/22023/);
+      sql( `UPDATE public.admin_user_invitations SET ends_at=statement_timestamp()+interval '19 minutes' WHERE id='${invitation}';`);
+      const opened=control('open');
+      closed=false;
+      assert.equal(opened.control_enabled,true);
+      assert.equal(opened.exact_selection,true);
+      assert.equal(opened.invitation.no_email,true);
+      assert.equal(control('status').proof_reserved,false);
+    }
+    payload.code=fixture.issuePreAuthProof();
+    const next = new URL('/invitation-rattachement', origin);
+    next.searchParams.set('organization', tenant);
+    next.searchParams.set('invitation', invitation);
+    const callback = new URL('/auth/callback', origin);
+    callback.searchParams.set('intent', 'invitation-signup');
+    callback.searchParams.set('next', next.pathname + next.search);
+    let providerCalls = 0;
+    const adapters = {
+      reserve({organizationId, invitationId, email, code, authRequestId}) {
+        assert.equal(email, recipientEmail);
+        assert.match(organizationId, userId);
+        assert.match(invitationId, userId);
+        assert.match(authRequestId, userId);
+        assert.match(code, /^[a-f0-9]{64}$/);
+        if(adminCredential) return runInside(runner,ownerCommand,{accessToken:adminCredential,rpc:'p6_admin_invitation_pre_auth_demo_reserve',
+          args:{p_tenant:organizationId,p_invitation:invitationId,p_email:email,p_code:code,p_auth_request:authRequestId}})==='true';
+        // The unconfirmed fixture exercises the original private database caller.
+        return sql(`BEGIN; SET LOCAL ROLE supabase_auth_admin;
+          SELECT p6one_admin_invite_claim.reserve_pre_auth('${organizationId}','${invitationId}','${email}','${code}','${authRequestId}');
+          COMMIT;`) === 't';
+      },
+      create(credentials) {
+        assert.deepEqual(Object.keys(credentials).sort(), ['email', 'password']);
+        providerCalls++;
+        return JSON.parse(adminCredential ? runInside(runner, createSyntheticAccount, credentials, adminCredential)
+          : runInside(runner, signupWithPrivateProvider, credentials, callback.href));
+      },
+      reconcile({organizationId,invitationId,authRequestId,userId:id}) {
+        assert.match(authRequestId, userId);
+        assert.match(id, userId);
+        if(adminCredential){
+          const args={p_tenant:organizationId,p_invitation:invitationId,p_auth_request:authRequestId,p_auth_user:id};
+          const rpc='p6_admin_invitation_pre_auth_demo_reconcile';
+          assert.equal(runInside(runner,ownerCommand,{accessToken:adminCredential,rpc,args:{...args,p_auth_user:outside}}),'false');
+          return runInside(runner,ownerCommand,{accessToken:adminCredential,rpc,args})==='true';
+        }
+        // Supabase's response alone is not proof of persistence.
+        return sql(`SELECT EXISTS(SELECT FROM p6one_admin_invite_claim.pre_auth_proofs p
+          JOIN auth.users u ON u.id='${id}' AND lower(u.email)=p.recipient_email
+          WHERE p.organization_id='${tenant}' AND p.invitation_id='${invitation}' AND p.auth_request_id='${authRequestId}'
+            AND u.created_at>=p.reserved_at AND u.email_confirmed_at IS ${adminCredential ? 'NOT ' : ''}NULL
+            AND NOT EXISTS(SELECT FROM public.organization_members m WHERE m.user_id=u.id AND m.organization_id=p.organization_id));`) === 't';
+      },
+    };
+    function observe() {
+      return {providerCalls,...JSON.parse(sql(`SELECT jsonb_build_object(
+        'accounts',(SELECT count(*) FROM auth.users WHERE email='${recipientEmail}'),
+        'memberships',(SELECT count(*) FROM public.organization_members m JOIN auth.users u ON u.id=m.user_id WHERE u.email='${recipientEmail}'),
+        'reservations',(SELECT count(*) FROM p6one_admin_invite_claim.pre_auth_proofs WHERE invitation_id='${invitation}' AND reserved_at IS NOT NULL));`))};
+    }
+    await verifyAdmissionTransport({payload, adapters, observe, confirmed: Boolean(adminCredential)});
+    if (adminCredential) {
+      const final=control('close');
+      assert.equal(final.control_enabled,false);
+      assert.equal(final.exact_selection,true);
+      assert.equal(final.proof_reserved,true);
+      assert.equal(final.account_count,1);
+      closed=true;
+      const member = JSON.parse(runInside(runner, createActor, recipientEmail, origin, {existingPassword:payload.password}));
+      const token = fixture.issueCode(member.id);
+      const verify = JSON.parse(runInside(runner, ownerCommand, {accessToken:member.aal2, rpc:publicClaim+'verify',
+        args:{p_tenant:tenant,p_invitation:invitation,p_token:token}}));
+      assert.equal(verify.user_id, member.id);
+      assert.equal(verify.state, 'verified');
+      fixture.activate(member.id);
+      assert.equal(sql(`SELECT count(DISTINCT action_key) FROM public.canonical_audit_events
+        WHERE organization_id='${tenant}' AND target_id='${invitation}' AND result='success'
+          AND action_key IN ('admin.invitation_pre_auth.issue','admin.invitation_pre_auth.reserve')`),'2');
+      assert.equal(runInside(runner, checkPrivateAdmissionSettings, {email:payload.email,password:payload.password}),'true');
+      const scopeRollback=new URL('../docs/p6one-v18/candidates/admin-tenant-invitation-pre-auth-demo-scope-rollback.sql',import.meta.url);
+      sql(readFileSync(scopeRollback,'utf8'));
+      assert.equal(control('status').exact_guard_active,false);
+      assert.throws(()=>control('open'),/42501/);
+      const rollback=new URL('../docs/p6one-v18/candidates/admin-tenant-invitation-pre-auth-demo-transport-rollback.sql',import.meta.url);
+      sql(readFileSync(rollback,'utf8'));
+      assert.equal(sql("SELECT to_regprocedure('public.p6_admin_invitation_pre_auth_demo_reserve(uuid,uuid,text,text,uuid)') IS NULL AND (SELECT NOT enabled FROM p6one_admin_invite_claim.pre_auth_control) AND (SELECT count(*) FROM p6one_admin_invite_claim.pre_auth_proofs WHERE reserved_at IS NOT NULL)=1;"),'t');
+      console.log('ADM04_LOCAL_GOTRUE_ADMIN_TRANSPORT_PASS', JSON.stringify({signupDisabled:true,mailCaptured:0,restrictedRestRpc:true,rollbackVerified:true,
+        boundedAdmissionClosed:true,confirmedAccountPersisted:true,assurance:'aal2',canonicalActivation:true,replayDenied:true}));
+      return;
+    }
+    console.log('ADM04_LOCAL_PRE_AUTH_TRANSPORT_PASS', JSON.stringify({
+      networkInternal: true, proofSentToProvider: false, externalMail: false, providerAccountPersisted: true,
+      replayDenied: true, indeterminateReceiptNotRetried: true, membershipCreated: false,
+    }));
+  } finally { if(!closed) control('close'); }
 }

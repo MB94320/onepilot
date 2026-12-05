@@ -230,8 +230,10 @@ try {
       if(adminMode){
         const bridge=new URL('../docs/p6one-v18/candidates/admin-tenant-invitation-pre-auth-demo-transport.sql',import.meta.url);
         sql(readFileSync(bridge,'utf8'));
+        const scope=new URL('../docs/p6one-v18/candidates/admin-tenant-invitation-pre-auth-demo-scope.sql',import.meta.url);
+        sql(readFileSync(scope,'utf8'));
       }
-      sql('UPDATE p6one_admin_invite_claim.pre_auth_control SET enabled=true WHERE singleton;');
+      if(!adminMode)sql('UPDATE p6one_admin_invite_claim.pre_auth_control SET enabled=true WHERE singleton;');
     }
     run('rest', 'public.ecr.aws/supabase/postgrest:v14.12', {
       PGRST_DB_URI: `postgres://authenticator:${restPassword}@db:5432/${target}`, PGRST_DB_SCHEMAS: 'public',
