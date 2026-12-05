@@ -39,7 +39,7 @@ test('the references read has no dependency on an unavailable Staffing register'
 
 test('the Staffing handler scopes both GET views before reading and reports source failures without the backend message',()=>{
  const route=readFileSync(new URL('../../src/app/api/organizations/[orgId]/projects/[id]/staffing/route.ts',import.meta.url),'utf8');
- assert.match(route,/const s=await scoped\(context\);[\s\S]*?readProjectStaffingView\(referencesOnly,s.references,canWrite/);
+ assert.match(route,/const s=await scoped\(context,[^;]+\);[\s\S]*?readProjectStaffingView\(referencesOnly,s.references,canWrite/);
  assert.match(route,/assignments:\{error:'STAFFING_ASSIGNMENTS_SOURCE_UNAVAILABLE'[^}]+status:503/);
  assert.match(route,/needs:\{error:'STAFFING_NEEDS_SOURCE_UNAVAILABLE'[^}]+status:503/);
  assert.match(route,/scope.kind==='denied'\)throw new OrganizationAuthorizationError\('GRANT_DENIED',403\)/);

@@ -153,7 +153,7 @@ test('Staffing GET recalculates comparison only from a complete project and tena
       :{data:null,error:{code:'42501',message:'permission denied'}};
     }
     assert.equal(name,'p6_project_resource_scope');
-    assert.deepEqual(args,{p_tenant:tenant,p_project:projectId});
+    assert.deepEqual(args,{p_tenant:tenant,p_project:projectId,p_for_assignment:true});
     const id=scenario==='scope-other'?otherProject:projectId;
     return scenario==='denied'?{data:null,error:{code:'42501',message:'permission denied'}}:{data:{currentSnapshot:{project:{id,code:'ATLAS'},tasks:[]},people:[]},error:null};
    },
@@ -380,7 +380,7 @@ test('the protected task assignment command enforces project READ and WRITE, the
   '@/lib/supabase/server':{createClient:async()=>({
    async rpc(name:string,args:unknown){
     assert.equal(name,'p6_project_resource_scope');
-    assert.deepEqual(args,{p_tenant:tenant,p_project:projectId});
+    assert.deepEqual(args,{p_tenant:tenant,p_project:projectId,p_for_assignment:true});
     if(access==='denied')return {error:{code:'42501',message:'denied'},data:null};
     return {error:null,data:{currentSnapshot:{project:{id:projectId,code:'ATLAS'},tasks:[
      {id:taskId,name:'Assembly',startDate:'2026-11-16',dueDate:'2026-11-20',plannedHours:24},

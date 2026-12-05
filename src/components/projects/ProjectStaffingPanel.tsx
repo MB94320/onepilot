@@ -11,7 +11,7 @@ import {P6DataTable} from '@/components/p6/P6DataTable';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {formatP6Date,formatP6Number} from '@/lib/p6-ui/formatters';
-import {validStaffingInput,type StaffingInput} from '@/lib/projects/staffingContract';
+import {projectStaffingAssignmentId,validStaffingInput,type StaffingInput} from '@/lib/projects/staffingContract';
 import {hasProjectResourceCapacity} from '@/lib/projects/projectResourceProjection';
 import {projectStaffingAssignmentSelection,projectStaffingSelectedAssignment,projectStaffingTimeHref,staffingTimeEligibleStatuses} from '@/lib/hr/staffingRecordNavigation';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
@@ -54,7 +54,11 @@ export function ProjectStaffingPanel({orgId,projectId,onSaved}:{orgId:string;pro
  const [savingTask,setSavingTask]=useState(false);
  const [pendingTask,setPendingTask]=useState<StaffingInput|null>(null);
  const taskWriteInFlight=useRef(false);
+ const confirmationInFlight=useRef(false);
+ const [confirming,setConfirming]=useState(false);
+ const [confirmationIssue,setConfirmationIssue]=useState<string|null>(null);
  const data=query.data;
+ const choices=data?.assignablePeople??data?.people??[];
  const peopleById=new Map(data?.people.map(person=>[person.id,person.name]));
  const assignmentsReady=query.isSuccess&&query.isFetchedAfterMount&&!query.isFetching&&!query.isPlaceholderData;
  const taskScope=taskStaffing.requested&&taskStaffingAuthorized&&assignmentsReady
@@ -94,26 +98,43 @@ export function ProjectStaffingPanel({orgId,projectId,onSaved}:{orgId:string;pro
   selectAssignment(row.id);
   onSaved?.();
  }
+ async function confirmAssignment(row:Assignment){
+  if(confirmationInFlight.current||!assignmentsReady||!data?.canConfirmAssignment||row.assignment_status!=='planned')return;
+  confirmationInFlight.current=true;
+  setConfirming(true);
+  setConfirmationIssue(null);
+  try{
+   const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:'confirm',id:row.id,updatedAt:row.updated_at})});
+   if(!response.ok)throw Error();
+   const fresh=await query.refetch();
+   if(!fresh.isSuccess||!fresh.data?.assignments.some(saved=>saved.id===row.id&&saved.assignment_status==='confirmed'))throw Error();
+   onSaved?.();
+  }catch{setConfirmationIssue(row.id);}
+  finally{confirmationInFlight.current=false;setConfirming(false);}
+ }
  async function save(){
   if(taskWriteInFlight.current)return;
   if(taskStaffing.requested){
    if(!taskStaffingAuthorized||!editor)throw Error(taskSelectionUnavailable);
    if(!pendingTask&&(!assignmentsReady||!data?.canWrite||!taskScope||!validProjectTaskStaffingInput(editor,taskScope.task)||
-      !data.people.some(person=>person.id===editor.employeeId)||(editor.needId&&!data.needs.some(need=>need.id===editor.needId)))){
+      !choices.some(person=>person.id===editor.employeeId)||(editor.needId&&!data.needs.some(need=>need.id===editor.needId)))){
     throw Error(copy('Vérifiez l’accès Projet, les références et la période de la tâche.','Check Project access, the references, and the task dates.'));
    }
    taskWriteInFlight.current=true;
    setSavingTask(true);
    try{
     if(pendingTask){await verifyTaskAssignment(pendingTask);return;}
+    const persistedId=data?.assignablePeople&&active?await projectStaffingAssignmentId(active.id,projectId,editor):editor.id;
     const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(editor)}).catch(()=>null);
     if(response&&response.status>=400&&response.status<500){
      throw Error(response.status===401||response.status===403
       ?copy('Le droit d’écriture Projet n’a pas pu être confirmé.','Project write access could not be confirmed.')
       :copy('L’affectation a été refusée. Vérifiez les références, la période, le contrat et la charge de la ressource.','The assignment was rejected. Check the references, dates, contract, and resource workload.'));
     }
-    setPendingTask(editor);
-    await verifyTaskAssignment(editor);
+    const exact={...editor,id:persistedId};
+    setPendingTask(exact);
+    await verifyTaskAssignment(exact);
    }finally{taskWriteInFlight.current=false;setSavingTask(false);}
    return;
   }
@@ -220,7 +241,13 @@ export function ProjectStaffingPanel({orgId,projectId,onSaved}:{orgId:string;pro
     action={<P6Button onClick={()=>selectAssignment('')}>{english?'Back to assignments':'Retour aux affectations'}</P6Button>}/>}
    {!editor&&selectedAssignment&&<P6Drawer title={english?'Project staffing assignment':'Affectation de staffing Projet'} onClose={()=>selectAssignment('')}
     footer={<><P6Button onClick={()=>selectAssignment('')}>{english?'Back to assignments':'Retour aux affectations'}</P6Button>
+     {data.canConfirmAssignment&&selectedAssignment.assignment_status==='planned'&&
+      <P6Button variant="primary" loading={confirming} onClick={()=>void confirmAssignment(selectedAssignment)}>
+       {copy('Confirmer l’affectation','Confirm assignment')}</P6Button>}
      {selectedTimeHref&&<Link className={goldenSecondaryButtonClassName} prefetch={false} href={selectedTimeHref}>{english?'Open time entries':'Ouvrir les temps'}</Link>}</>}>
+    {confirmationIssue===selectedAssignment.id&&<p role="alert" className="text-sm">{copy(
+     'La confirmation n’a pas pu être vérifiée. Rechargez l’affectation avant de réessayer.',
+     'Confirmation could not be verified. Reload the assignment before retrying.')}</p>}
     <P6PropertyGrid columns={2} items={[
      {label:english?'Resource':'Ressource',value:peopleById.get(selectedAssignment.employee_id)??(english?'Unavailable':'Indisponible')},
      {label:english?'Task':'Tâche',value:data.tasks.find(task=>task.id===selectedAssignment.task_id)?.name??(english?'Unavailable':'Indisponible')},
@@ -243,7 +270,7 @@ export function ProjectStaffingPanel({orgId,projectId,onSaved}:{orgId:string;pro
       <fieldset className="space-y-4" disabled={savingTask||Boolean(taskStaffing.requested&&!canCreateTask)}>
        {taskStaffing.requested?<P6PropertyGrid items={[{label:copy('Tâche','Task'),value:taskScope?.task.name??copy('Non disponible','Unavailable')}]}/>:
         <P6SearchableSelect label={copy('Tâche *','Task *')} value={editor.taskId} options={[{value:'',label:copy('Choisir une tâche','Choose a task')},...(data?.tasks??[]).map(t=>({value:t.id,label:t.name}))]} onChange={taskId=>{const task=data?.tasks.find(t=>t.id===taskId);change({taskId,startDate:task?.startDate??'',endDate:task?.dueDate??''});}}/>}
-       <P6SearchableSelect label={copy('Ressource *','Resource *')} value={editor.employeeId} options={[{value:'',label:copy('Choisir une ressource','Choose a resource')},...(data?.people??[]).map(p=>({value:p.id,label:p.name}))]} onChange={employeeId=>change({employeeId})}/>
+       <P6SearchableSelect label={copy('Ressource *','Resource *')} value={editor.employeeId} options={[{value:'',label:copy('Choisir une ressource','Choose a resource')},...choices.map(p=>({value:p.id,label:p.name}))]} onChange={employeeId=>change({employeeId})}/>
        <P6SearchableSelect label={copy('Besoin de staffing source (facultatif)','Source staffing need (optional)')} value={editor.needId} options={[{value:'',label:copy('Aucun besoin de staffing lié','No linked staffing need')},...(data?.needs??[]).map(n=>({value:n.id,label:`${n.code} · ${n.title}`}))]} onChange={needId=>change({needId})}/>
        <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm">{copy('Début *','Start *')}<P6DateInput aria-label={copy('Début de l’affectation','Assignment start date')} value={editor.startDate} onValueChange={startDate=>change({startDate})}/></label>

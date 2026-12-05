@@ -13,3 +13,19 @@ export function validStaffingInput(value:unknown): value is StaffingInput {
   && (row.updatedAt===undefined || typeof row.updatedAt==='string' && Number.isFinite(Date.parse(row.updatedAt)));
 }
 export const staffingSafeColumns='id,task_id,employee_id,staffing_need_id,assignment_status,start_date,end_date,planned_hours,allocation_percent,assignment_reason,updated_at';
+
+export type StaffingConfirmation={action:'confirm';id:string;updatedAt:string};
+export function validStaffingConfirmation(value:unknown):value is StaffingConfirmation{
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ const row=value as Record<string,unknown>;
+ return Object.keys(row).sort().join(',')==='action,id,updatedAt'&&row.action==='confirm'&&
+  typeof row.id==='string'&&uuid.test(row.id)&&typeof row.updatedAt==='string'&&Number.isFinite(Date.parse(row.updatedAt));
+}
+
+export async function projectStaffingAssignmentId(tenantId:string,projectId:string,request:Pick<StaffingInput,'id'|'updatedAt'>){
+ if(request.updatedAt)return request.id.toLowerCase();
+ const scope=['project-staffing-assignment',tenantId,projectId,request.id].join(':').toLowerCase();
+ const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(scope)));
+ const id=Array.from(digest.subarray(0,16),byte=>byte.toString(16).padStart(2,'0')).join('');
+ return [id.slice(0,8),id.slice(8,12),id.slice(12,16),id.slice(16,20),id.slice(20)].join('-');
+}
