@@ -6,6 +6,10 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 ## P6ONE programme continuation
 
+Pour organiser, qualifier et reprendre une livraison V1, appliquer
+[`P6ONE_FOUNDER_V105.md`](docs/p6one-v18/P6ONE_FOUNDER_V105.md). Les jalons
+et décisions Founder en vigueur restent applicables.
+
 For P6ONE continuation work, read `docs/p6one-v18/P6ONE_PROGRAM_MASTER_L0_L12.md`
 and `P6ONE_PROGRAM_STATE.json` in the same directory, then the referenced lot
 checkpoint, proof registry and gap register. Preserve acquired proofs unless an

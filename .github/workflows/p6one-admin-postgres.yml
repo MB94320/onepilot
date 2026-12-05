@@ -1,0 +1,39 @@
+name: P6ONE Administration PostgreSQL qualification
+on:
+  push:
+    branches: [codex/v18-reconciliation]
+    paths:
+      - '.github/workflows/p6one-admin-postgres.yml'
+      - 'docs/p6one-v18/candidates/admin-access-delegation.ps1'
+      - 'docs/p6one-v18/candidates/admin-access-delegation*.sql'
+      - 'docs/p6one-v18/candidates/admin-project-*governance*.sql'
+      - 'docs/p6one-v18/candidates/admin-project-role*.sql'
+      - 'docs/p6one-v18/candidates/admin-additional-project-role*.sql'
+      - 'docs/p6one-v18/candidates/admin-licence-*.sql'
+
+permissions:
+  contents: read
+
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [project, licence]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run reviewed migrations, assertions and rollbacks on disposable PostgreSQL
+        shell: pwsh
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          $candidate = './docs/p6one-v18/candidates/admin-access-delegation.ps1'
+          if ($env:SCENARIO -eq 'project') {
+            & $candidate -ProjectDirectorGovernance -ProjectBusinessObjects
+          } else {
+            & $candidate -LicenceCompanyProvenance
+          }
