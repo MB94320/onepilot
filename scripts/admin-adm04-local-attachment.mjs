@@ -301,6 +301,57 @@ async function checkPrivateAdmissionSettings({email, password}) {
   return true;
 }
 
+export function verifyClosedAdmissionRearm(sql, scope) {
+  const prior = '00000000-0000-4000-8000-000000000005';
+  const actions = ['admin.create_invitation','admin.invitation_pre_auth.issue','admin.cancel_invitation'];
+  sql(`
+    INSERT INTO public.admin_user_invitations
+      (id,organization_id,email,intended_role,access_type,module_keys,invited_by,reason,status,ends_at,revoked_at)
+      SELECT '${prior}',organization_id,email,intended_role,access_type,module_keys,invited_by,reason,'revoked',ends_at,statement_timestamp()
+      FROM public.admin_user_invitations WHERE id='${invitation}';
+    INSERT INTO p6one_admin_invite_claim.pre_auth_proofs
+      (invitation_id,organization_id,issuer_id,recipient_email,plan_version_id,token_sha256,issued_at,expires_at)
+      SELECT '${prior}','${tenant}','${scope.issuerId}','${scope.email}',plan_version_id,decode(repeat('5a',32),'hex'),
+       statement_timestamp(),statement_timestamp()+interval '5 minutes'
+      FROM public.platform_subscriptions WHERE organization_id='${tenant}' AND is_current;
+    INSERT INTO public.canonical_audit_events(actor_user_id,organization_id,action_key,target_type,target_id,result,metadata)
+      SELECT '${scope.issuerId}','${tenant}',action,'invitation','${prior}','success','{}'::jsonb
+      FROM unnest(ARRAY[${actions.map(action => "'" + action + "'").join(',')}]) action;
+    INSERT INTO p6one_admin_invite_claim.pre_auth_demo_transport(organization_id,invitation_id)
+      VALUES('${tenant}','${prior}');
+  `);
+  const control = (phase, target, previous) => JSON.parse(sql(invitationAdmissionSql(phase,target,scope,previous)));
+  const cancelled = control('status',prior);
+  assert.equal(cancelled.control_enabled,false);
+  assert.equal(cancelled.invitation.status,'revoked');
+  assert.equal(cancelled.exact_selection,true);
+  assert.throws(() => control('open',invitation),/ADM04_ADMISSION_SCOPE_MISMATCH/);
+  assert.throws(() => control('rearm',invitation,outside),/ADM04_ADMISSION_PREVIOUS_SCOPE_MISMATCH/);
+
+  sql(`UPDATE p6one_admin_invite_claim.pre_auth_control SET enabled=true WHERE singleton;`);
+  assert.throws(() => control('rearm',invitation,prior),/ADM04_ADMISSION_MUST_START_CLOSED/);
+  assert.equal(control('close',prior).control_enabled,false);
+
+  sql(`UPDATE p6one_admin_invite_claim.pre_auth_proofs SET reserved_at=issued_at,auth_request_id='${outside}' WHERE invitation_id='${prior}';`);
+  assert.throws(() => control('rearm',invitation,prior),/ADM04_ADMISSION_PREVIOUS_INVITATION_NOT_CLEAN/);
+  sql(`UPDATE p6one_admin_invite_claim.pre_auth_proofs SET reserved_at=NULL,auth_request_id=NULL WHERE invitation_id='${prior}';`);
+
+  sql(`UPDATE public.canonical_audit_events SET result='failure' WHERE target_id='${prior}' AND action_key='admin.cancel_invitation';`);
+  assert.throws(() => control('rearm',invitation,prior),/ADM04_ADMISSION_PREVIOUS_INVITATION_NOT_CLEAN/);
+  sql(`UPDATE public.canonical_audit_events SET result='success' WHERE target_id='${prior}' AND action_key='admin.cancel_invitation';`);
+
+  const next = control('rearm',invitation,prior);
+  assert.equal(next.control_enabled,false);
+  assert.equal(next.exact_selection,true);
+  assert.equal(next.account_count,0);
+  assert.equal(next.invitation.status,'pending');
+  assert.equal(control('status',prior).exact_selection,false);
+  assert.equal(control('status',prior).invitation.status,'revoked');
+  assert.equal(sql(`SELECT count(*) FROM public.canonical_audit_events WHERE target_id='${prior}' AND result='success';`),'3');
+  assert.equal(sql(`SELECT count(*) FROM p6one_admin_invite_claim.pre_auth_proofs WHERE invitation_id='${prior}' AND reserved_at IS NULL;`),'1');
+  console.log('ADM04_LOCAL_ADMISSION_REARM_CLOSED PASS');
+}
+
 export async function verifyPreAuthTransport(runner, sql, origin, {adminCredential} = {}) {
   const fixture = prepareBrowserAttachment(runner, sql, origin, {preAuthTransport: true, adminCredential});
   const payload = {organizationId:tenant,invitationId:invitation,email:fixture.email,password:randomBytes(24).toString('base64url')};
@@ -323,6 +374,7 @@ export async function verifyPreAuthTransport(runner, sql, origin, {adminCredenti
       // The disposable foundation fixture still uses its original invitation command.
       assert.throws(()=>control('open'),/22023/);
       sql( `UPDATE public.admin_user_invitations SET ends_at=statement_timestamp()+interval '19 minutes' WHERE id='${invitation}';`);
+      verifyClosedAdmissionRearm(sql,scope);
       const opened=control('open');
       closed=false;
       assert.equal(opened.control_enabled,true);
