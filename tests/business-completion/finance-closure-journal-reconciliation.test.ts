@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {FinancePeriodCommandError, throwFinancePeriodConflict} from "../../src/lib/finance/periodCommandServer.ts";
 import {importClosureJournal, readClosureJournalSnapshot} from "../../src/lib/finance/closureReconciliation.ts";
 
 const scope = {organizationId: "tenant-1", month: "2026-12-01"};
@@ -54,4 +55,16 @@ test("the imported extract retains its provenance and insists on declared covera
   assert.equal(imported.journalId, "external-register");
   assert.equal(imported.coverageComplete, false);
   assert.equal(imported.rows[0].status, "pending");
+});
+
+test("locked accounting periods keep a distinct HTTP conflict from stale revisions", () => {
+  assert.throws(() => throwFinancePeriodConflict({code: "PT409", message: "FINANCE_PERIOD_CLOSURE_LOCKED"}),
+    (error: unknown) => error instanceof FinancePeriodCommandError &&
+      error.code === "FINANCE_PERIOD_CLOSURE_LOCKED" && error.status === 409);
+  for (const code of ["PT409", "40001"]) {
+    assert.throws(() => throwFinancePeriodConflict({code, message: "stale"}),
+      (error: unknown) => error instanceof FinancePeriodCommandError &&
+        error.code === "FINANCE_PERIOD_CONFLICT" && error.status === 409);
+  }
+  assert.doesNotThrow(() => throwFinancePeriodConflict({code: "42501", message: "denied"}));
 });

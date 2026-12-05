@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';
 import {sameOriginBusinessRequest} from '@/lib/business/requestSecurity';
 import {financeAuthoritySubmodules,financeReadAuthority} from '@/lib/finance/authorization';
-import {executeFinancePeriodCommand,FinancePeriodCommandError,financeUsesPeriodRpc} from '@/lib/finance/periodCommandServer';
+import {executeFinancePeriodCommand,FinancePeriodCommandError,financeUsesPeriodRpc,throwFinancePeriodConflict} from '@/lib/finance/periodCommandServer';
 import {documentReadAuthority} from '@/lib/business/documentExportAuthority';
 import {normalizeDocumentIdentifier} from '@/lib/business/documentReferences';
 import {pulseBoundedJson} from '@/lib/server/pulseProjectAnalysis';
@@ -37,7 +37,7 @@ async function savePeriod(db:Awaited<ReturnType<typeof createClient>>,command:Pe
  const {data,error}=await db.rpc('p6_finance_period_command' as never,command as never);
  if(error?.code==='42501')throw new FinancePeriodCommandError('FINANCE_WRITE_DENIED',403);
  if(error?.code==='P0002')throw new FinancePeriodCommandError('FINANCE_PERIOD_NOT_FOUND',404);
- if(error?.code==='PT409'||error?.code==='40001')throw new FinancePeriodCommandError('FINANCE_PERIOD_CONFLICT',409);
+ throwFinancePeriodConflict(error);
  if(error?.code==='23505')throw new FinancePeriodCommandError('FINANCE_PERIOD_DUPLICATE',409);
  if(error?.code==='22023'){
   const known=/^FINANCE_PERIOD_(?:(?:INVALID|CLOSURE|INTEGRITY)_[A-Z_]+|ETC_REQUIRED)$/.test(error.message);
@@ -178,6 +178,7 @@ export async function POST(request:Request,{params}:{params:Promise<{orgId:strin
      .select('id,updated_at').maybeSingle();
     if(result.error?.code==='23505')throw new FinancePeriodCommandError('FINANCE_PERIOD_DUPLICATE',409);
     if(result.error?.code==='42501')throw new FinancePeriodCommandError('FINANCE_WRITE_DENIED',403);
+    throwFinancePeriodConflict(result.error);
     if(result.error||!result.data)throw new FinancePeriodCommandError('FINANCE_PERIOD_SAVE_UNCONFIRMED',503);
     return {id:result.data.id,updatedAt:result.data.updated_at};
    },
@@ -191,6 +192,7 @@ export async function POST(request:Request,{params}:{params:Promise<{orgId:strin
      .eq('period_start',periodStart).eq('updated_at',expectedUpdatedAt).is('archived_at',null)
      .select('id,updated_at').maybeSingle();
     if(result.error?.code==='42501')throw new FinancePeriodCommandError('FINANCE_WRITE_DENIED',403);
+    throwFinancePeriodConflict(result.error);
     if(result.error)throw new FinancePeriodCommandError('FINANCE_PERIOD_SAVE_UNCONFIRMED',503);
     return result.data?{id:result.data.id,updatedAt:result.data.updated_at}:null;
    },

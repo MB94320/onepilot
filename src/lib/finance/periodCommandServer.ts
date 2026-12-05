@@ -13,6 +13,13 @@ export class FinancePeriodCommandError extends Error {
  constructor(code:string,status:number){super(code);this.name='FinancePeriodCommandError';this.code=code;this.status=status;}
 }
 
+export function throwFinancePeriodConflict(error: {code: string; message: string} | null) {
+ if(error?.code==='PT409'&&error.message==='FINANCE_PERIOD_CLOSURE_LOCKED'){
+  throw new FinancePeriodCommandError('FINANCE_PERIOD_CLOSURE_LOCKED',409);
+ }
+ if(error?.code==='PT409'||error?.code==='40001')throw new FinancePeriodCommandError('FINANCE_PERIOD_CONFLICT',409);
+}
+
 type Period=Record<string,unknown>;
 type Saved={id:string;updatedAt:string|null};
 export type FinancePeriodCommandPort={

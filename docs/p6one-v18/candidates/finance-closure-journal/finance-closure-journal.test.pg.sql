@@ -54,23 +54,53 @@ BEGIN
   END IF;
   RETURN raw_session::uuid;
 END $function$;
-CREATE OR REPLACE FUNCTION public.p6one_authorize(p_tenant uuid,p_module text,p_permission text)
+DROP FUNCTION public.p6one_authorize(uuid,text,text);
+CREATE FUNCTION public.p6one_authorize(p_tenant uuid,p_module text,p_permission text,
+  p_scope text DEFAULT 'tenant', p_object uuid DEFAULT NULL)
 RETURNS boolean LANGUAGE sql STABLE AS $$
- SELECT public.is_organization_member(p_tenant) AND p_module='finance' AND (
-   p_permission='READ' OR p_permission=current_setting('fixture.action',true)
-     OR current_setting('fixture.action',true)='all'
- )
+ SELECT public.is_organization_member(p_tenant)
+   AND p_module IN ('finance','projects','commerce','documents')
+   AND (p_scope<>'project' OR current_setting('fixture.project',true) IS DISTINCT FROM 'denied')
+   AND (p_module<>'documents' OR current_setting('fixture.documents',true) IS DISTINCT FROM 'denied')
+   AND (p_permission='READ' OR p_permission=current_setting('fixture.action',true)
+    OR current_setting('fixture.action',true)='all')
 $$;
+GRANT USAGE ON SCHEMA auth TO authenticated;
+
+\ir finance-closure-demo-dependencies.fixture.sql
 
 \ir finance-closure-journal.sql
+INSERT INTO p6one_finance_closure.journal_periods (organization_id,month,locked,revision)
+ VALUES ('00000000-0000-0000-0000-000000000002',DATE '2026-12-01',true,1);
+BEGIN;
+UPDATE storage.objects SET version='replaced' WHERE id='00000000-0000-0000-0000-000000000801';
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+ PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000011',true);
+ PERFORM set_config('fixture.aal','aal2',true);
+ PERFORM set_config('fixture.session','00000000-0000-0000-0000-000000000022',true);
+ PERFORM set_config('fixture.action','VALIDATE',true);
+ BEGIN
+  PERFORM public.p6one_finance_closure_journal(
+    '00000000-0000-0000-0000-000000000001',DATE '2026-12-01','post',gen_random_uuid(),0,'FAE','EUR',100,'BL-2026-001',
+    p_evidence_version_id=>'00000000-0000-0000-0000-000000000701',p_source_line_number=>1,p_justification=>'Recette du justificatif modifié');
+  RAISE EXCEPTION 'REPLACED_FILE_ACCEPTED';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN
+  IF SQLERRM<>'FINANCE_CLOSURE_BL_EVIDENCE_CHANGED' THEN RAISE; END IF;
+ END;
+END $$;
+ROLLBACK;
+
+
 BEGIN;
 DO $$
 BEGIN
  IF NOT (SELECT bool_and(relrowsecurity) FROM pg_class WHERE oid IN (
    'p6one_finance_closure.journal_periods'::regclass,'p6one_finance_closure.journal_entries'::regclass,
-   'p6one_finance_closure.journal_commands'::regclass
+   'p6one_finance_closure.journal_commands'::regclass,'p6one_finance_closure.journal_tenant_fences'::regclass
  )) OR has_table_privilege('authenticated','p6one_finance_closure.journal_entries','SELECT,INSERT,UPDATE,DELETE')
- OR has_function_privilege('anon','public.p6one_finance_closure_journal(uuid,date,text,uuid,integer,text,text,bigint,text,uuid,text)','EXECUTE') THEN
+ OR has_function_privilege('anon','public.p6one_finance_closure_journal(uuid,date,text,uuid,integer,text,text,bigint,text,uuid,text,uuid,integer,text)','EXECUTE') THEN
    RAISE EXCEPTION 'JOURNAL_ACL_TOO_BROAD';
  END IF;
 END $$;
@@ -87,6 +117,10 @@ DECLARE
  result jsonb;
  receipt jsonb;
  original uuid;
+ project constant uuid := '00000000-0000-0000-0000-000000000101';
+ evidence constant uuid := '00000000-0000-0000-0000-000000000701';
+ evidence_note constant text := 'Attestation du montant non facturé au cut-off';
+ period_receipt jsonb;
 BEGIN
  PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000011',true);
  PERFORM set_config('fixture.session','00000000-0000-0000-0000-000000000021',true);
@@ -110,35 +144,72 @@ BEGIN
   PERFORM public.p6one_finance_closure_journal(foreign_tenant,month,'get');
   RAISE EXCEPTION 'OTHER_TENANT_ACCEPTED';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+  INSERT INTO public.project_financial_periods(organization_id,project_id,period_start,period_end)
+   VALUES(foreign_tenant,'00000000-0000-0000-0000-000000000102',month,DATE '2026-12-31');
+  RAISE EXCEPTION 'INTERTENANT_PERIOD_INSERT_ALLOWED';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('fixture.scope','denied',true);
  BEGIN
   PERFORM public.p6one_finance_closure_journal(tenant,month,'get');
   RAISE EXCEPTION 'SCOPE_DENIAL_IGNORED';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('fixture.scope','allowed',true);
+ PERFORM set_config('fixture.action','all',true);
+ period_receipt := public.p6_finance_period_command(tenant,project,'create',month,
+  '{"forecast_to_complete":0,"payment_terms_days":30,"production_amount":150}');
  PERFORM set_config('fixture.action','READ',true);
  BEGIN
-  PERFORM public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FAE','EUR',12345,'ORDER-1/LINE-1');
+  PERFORM public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FAE','EUR',12345,'BL-2026-001',p_evidence_version_id=>evidence,p_source_line_number=>1,p_justification=>evidence_note);
   RAISE EXCEPTION 'READ_CAN_POST';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 
  PERFORM set_config('fixture.action','VALIDATE',true);
  BEGIN
-  PERFORM public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FAE','EUR',0,'ORDER-1/LINE-1');
+  PERFORM public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FAE','EUR',0,'BL-2026-001',p_evidence_version_id=>evidence,p_source_line_number=>1,p_justification=>evidence_note);
   RAISE EXCEPTION 'ZERO_ACCEPTED';
  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
- receipt := public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FAE','EUR',12345,'ORDER-1/LINE-1');
+ BEGIN
+  PERFORM public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FNP','EUR',12345,'BL-2026-001',
+   p_evidence_version_id=>evidence,p_source_line_number=>1,p_justification=>evidence_note);
+  RAISE EXCEPTION 'UNSUPPORTED_PROCUREMENT_SOURCE_ACCEPTED';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN
+  PERFORM public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FAE','EUR',15001,'BL-2026-001',
+   p_evidence_version_id=>evidence,p_source_line_number=>1,p_justification=>evidence_note);
+  RAISE EXCEPTION 'AMOUNT_EXCEEDS_BL_LINE';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN
+  PERFORM public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FAE','EUR',12345,'BL-2026-001',
+   p_evidence_version_id=>gen_random_uuid(),p_source_line_number=>1,p_justification=>evidence_note);
+  RAISE EXCEPTION 'WRONG_EVIDENCE_VERSION_ACCEPTED';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ PERFORM set_config('fixture.documents','denied',true);
+ BEGIN
+  PERFORM public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FAE','EUR',12345,'BL-2026-001',
+   p_evidence_version_id=>evidence,p_source_line_number=>1,p_justification=>evidence_note);
+  RAISE EXCEPTION 'GED_RESTRICTION_IGNORED';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('fixture.documents','allowed',true);
+ receipt := public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FAE','EUR',12345,'BL-2026-001',p_evidence_version_id=>evidence,p_source_line_number=>1,p_justification=>evidence_note);
  original := (receipt->>'entryId')::uuid;
  IF original IS NULL OR receipt->>'revision' <> '1' THEN RAISE EXCEPTION 'POST_FAILED'; END IF;
- IF public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FAE','EUR',12345,'ORDER-1/LINE-1') <> receipt THEN
+ IF public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FAE','EUR',12345,'BL-2026-001',p_evidence_version_id=>evidence,p_source_line_number=>1,p_justification=>evidence_note) <> receipt THEN
   RAISE EXCEPTION 'REPLAY_WRONG_RECEIPT';
  END IF;
+ PERFORM set_config('fixture.documents','denied',true);
  BEGIN
-  PERFORM public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FAE','EUR',12346,'ORDER-1/LINE-1');
+  PERFORM public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FAE','EUR',12345,'BL-2026-001',
+   p_evidence_version_id=>evidence,p_source_line_number=>1,p_justification=>evidence_note);
+  RAISE EXCEPTION 'REPLAY_IGNORED_REVOKED_EVIDENCE_ACCESS';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('fixture.documents','allowed',true);
+ BEGIN
+  PERFORM public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FAE','EUR',12346,'BL-2026-001',p_evidence_version_id=>evidence,p_source_line_number=>1,p_justification=>evidence_note);
   RAISE EXCEPTION 'REPLAY_ALTERED';
  EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
  BEGIN
-  PERFORM public.p6one_finance_closure_journal(tenant,month,'post',gen_random_uuid(),1,'FAE','EUR',12345,'ORDER-1/LINE-1');
+  PERFORM public.p6one_finance_closure_journal(tenant,month,'post',gen_random_uuid(),1,'FAE','EUR',12345,'BL-2026-001',p_evidence_version_id=>evidence,p_source_line_number=>1,p_justification=>evidence_note);
   RAISE EXCEPTION 'DUPLICATE_SOURCE_ACCEPTED';
  EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
  BEGIN
@@ -150,10 +221,44 @@ BEGIN
   PERFORM public.p6one_finance_closure_journal(tenant,month,'lock',lock_key,0);
   RAISE EXCEPTION 'STALE_LOCK_ACCEPTED';
  EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ PERFORM set_config('fixture.project','denied',true);
+ result := public.p6one_finance_closure_journal(tenant,month,'get');
+ IF jsonb_array_length(result->'entries')<>0 THEN RAISE EXCEPTION 'JOURNAL_LEAKED_PROJECT'; END IF;
+ BEGIN
+  PERFORM public.p6one_finance_closure_journal(tenant,month,'lock',lock_key,1);
+  RAISE EXCEPTION 'ORGANIZATION_LOCK_IGNORED_PROJECT_AUTHORITY';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('fixture.project','allowed',true);
  result := public.p6one_finance_closure_journal(tenant,month,'lock',lock_key,1);
  IF result->>'locked' <> 'true' THEN RAISE EXCEPTION 'LOCK_FAILED'; END IF;
  BEGIN
-  PERFORM public.p6one_finance_closure_journal(tenant,month,'post',gen_random_uuid(),2,'PCA','EUR',-1000,'ORDER-2/LINE-3');
+  PERFORM public.p6_finance_period_command(tenant,project,'update',month,'{"production_amount":160}',
+   (period_receipt->>'id')::uuid,(period_receipt->>'updatedAt')::timestamptz);
+  RAISE EXCEPTION 'PERIOD_COMMAND_CHANGED_CLOSED_MONTH';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN
+  IF SQLERRM<>'FINANCE_PERIOD_CLOSURE_LOCKED' THEN RAISE; END IF;
+ END;
+ BEGIN
+  UPDATE public.project_financial_periods SET archived_at=clock_timestamp() WHERE id=(period_receipt->>'id')::uuid;
+  RAISE EXCEPTION 'LEGACY_ARCHIVE_CHANGED_CLOSED_MONTH';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ BEGIN
+  UPDATE public.project_financial_periods SET period_start=next_month,period_end=DATE '2027-01-31'
+  WHERE id=(period_receipt->>'id')::uuid;
+  RAISE EXCEPTION 'LEGACY_MOVE_BYPASSED_LOCK';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ BEGIN
+  INSERT INTO public.project_financial_periods(organization_id,project_id,period_start,period_end)
+   VALUES(tenant,project,DATE '2026-11-15',DATE '2026-12-15');
+  RAISE EXCEPTION 'LEGACY_CROSS_MONTH_INSERT_BYPASSED_LOCK';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ BEGIN
+  DELETE FROM public.project_financial_periods WHERE id=(period_receipt->>'id')::uuid;
+  RAISE EXCEPTION 'LEGACY_DELETE_BYPASSED_LOCK';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ BEGIN
+  PERFORM public.p6one_finance_closure_journal(tenant,month,'post',gen_random_uuid(),2,'FAE','EUR',1000,'BL-2026-001',
+   p_evidence_version_id=>evidence,p_source_line_number=>1,p_justification=>evidence_note);
   RAISE EXCEPTION 'POST_TO_LOCKED_MONTH_ACCEPTED';
  EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
  BEGIN
@@ -173,7 +278,7 @@ BEGIN
   OR result#>>'{entries,1,signedMinorUnits}' IS DISTINCT FROM '-12345'
   OR result#>>'{entries,1,postedOn}' IS DISTINCT FROM '2027-01-01'
   OR result#>>'{entries,1,reversesEntryId}' IS DISTINCT FROM original::text
-  OR result#>>'{entries,1,reconciliationKey}' IS DISTINCT FROM 'ORDER-1/LINE-1'
+  OR result#>>'{entries,1,reconciliationKey}' IS DISTINCT FROM 'BL-2026-001#1'
   OR result#>>'{entries,1,kind}' IS DISTINCT FROM 'FAE'
   OR result#>>'{entries,1,currency}' IS DISTINCT FROM 'EUR' THEN
   RAISE EXCEPTION 'WRONG_RECONCILIATION_SNAPSHOT %', result;
@@ -186,16 +291,59 @@ BEGIN
  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  result := public.p6one_finance_closure_journal(tenant,month,'reopen',gen_random_uuid(),3,p_reopen_reason=>'Finance review');
  IF result->>'locked' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'REOPEN_FAILED'; END IF;
+ PERFORM public.p6_finance_period_command(tenant,project,'update',month,'{"production_amount":160}',
+  (period_receipt->>'id')::uuid,(period_receipt->>'updatedAt')::timestamptz);
+ IF (SELECT production_amount FROM public.project_financial_periods WHERE id=(period_receipt->>'id')::uuid)<>160 THEN
+  RAISE EXCEPTION 'REOPENED_PERIOD_NOT_WRITABLE';
+ END IF;
 END $$;
 COMMIT;
+
+-- The second connection takes a stale snapshot before closure. It must not
+-- bypass the lock simply because it cannot see the newly inserted period state.
+CREATE EXTENSION dblink;
+CREATE FUNCTION public.fixture_try_stale_period_write() RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+ INSERT INTO public.project_financial_periods(organization_id,project_id,period_start,period_end)
+ VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000101',
+  DATE '2027-02-01',DATE '2027-02-28');
+ RETURN 'inserted';
+EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE;
+END $$;
+SELECT dblink_connect('period_writer','dbname='||current_database());
+SELECT dblink_exec('period_writer','BEGIN ISOLATION LEVEL REPEATABLE READ');
+SELECT * FROM dblink('period_writer','SELECT count(*) FROM public.organizations') AS peer(row_count bigint);
+
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('fixture.actor','00000000-0000-0000-0000-000000000011',true),
+  set_config('fixture.aal','aal2',true),
+  set_config('fixture.session','00000000-0000-0000-0000-000000000022',true),
+  set_config('fixture.action','APPROVE',true);
+SELECT public.p6one_finance_closure_journal('00000000-0000-0000-0000-000000000001',DATE '2027-02-01',
+  'lock',gen_random_uuid(),0);
+COMMIT;
+
+DO $$
+DECLARE v_status text;
+BEGIN
+ SELECT status INTO v_status FROM dblink('period_writer','SELECT public.fixture_try_stale_period_write()') AS peer(status text);
+ IF v_status IS DISTINCT FROM '40001' THEN RAISE EXCEPTION 'STALE_PERIOD_WRITER_BYPASSED_LOCK %',v_status; END IF;
+END $$;
+SELECT dblink_exec('period_writer','ROLLBACK');
+SELECT dblink_disconnect('period_writer');
 
 \ir finance-closure-journal-rollback.sql
 DO $$
 BEGIN
- IF has_function_privilege('authenticated','public.p6one_finance_closure_journal(uuid,date,text,uuid,integer,text,text,bigint,text,uuid,text)','EXECUTE')
+ IF has_function_privilege('authenticated','public.p6one_finance_closure_journal(uuid,date,text,uuid,integer,text,text,bigint,text,uuid,text,uuid,integer,text)','EXECUTE')
     OR (SELECT count(*) FROM p6one_finance_closure.journal_entries)<>2
-    OR (SELECT count(*) FROM p6one_finance_closure.journal_commands)<>4
-    OR (SELECT count(*) FROM public.canonical_audit_events WHERE action_key LIKE 'finance.closure.journal.%')<>4
+    OR (SELECT count(*) FROM p6one_finance_closure.journal_commands)<>5
+    OR EXISTS (SELECT FROM pg_trigger WHERE tgrelid='public.project_financial_periods'::regclass
+      AND tgname='finance_closure_project_period_lock')
+    OR (SELECT count(*) FROM p6one_finance_closure.journal_entries
+      WHERE source_evidence->>'documentVersionId'='00000000-0000-0000-0000-000000000701')<>2
+    OR (SELECT count(*) FROM public.canonical_audit_events WHERE action_key LIKE 'finance.closure.journal.%')<>5
     OR NOT EXISTS (SELECT FROM public.canonical_audit_events WHERE metadata->>'reopenReason'='Finance review' AND actor_user_id='00000000-0000-0000-0000-000000000011') THEN
   RAISE EXCEPTION 'ROLLBACK_LOSS_OR_OPEN_ACL';
  END IF;
