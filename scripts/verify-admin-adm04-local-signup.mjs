@@ -4,7 +4,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { docker } from './mfa-production-like-runtime.mjs';
-import { installAttachmentFixture, prepareBrowserAttachment, verifyAttachment } from './admin-adm04-local-attachment.mjs';
+import { installAttachmentFixture, prepareBrowserAttachment, verifyAttachment, verifyPreAuthTransport } from './admin-adm04-local-attachment.mjs';
 import { signupFrontend, verifySignupInBrowser } from './admin-adm04-local-signup-browser.mjs';
 import { invitationReferencePath } from '../src/lib/admin/adminInvitationClaim.ts';
 
@@ -16,7 +16,7 @@ const target = 'adm04_signup';
 const password = () => randomBytes(32).toString('hex');
 const containers = [];
 const [mode, ...rest] = process.argv.slice(2);
-assert.ok(!rest.length && (mode === undefined || mode === "--app-callback" || mode === "--browser" || mode === "--attachment" || mode === "--browser-attachment"), "Unknown recipe mode");
+assert.ok(!rest.length && (mode === undefined || mode === "--app-callback" || mode === "--browser" || mode === "--attachment" || mode === "--browser-attachment" || mode === "--pre-auth-transport"), "Unknown recipe mode");
 const recipeOrigin = mode ? signupFrontend : "http://p6one-local.invalid";
 const callbackSources = mode === "--app-callback" ? Object.fromEntries(
   ["app/auth/callback/route", "lib/auth/invitationSignup", "lib/auth/loginDestination", "lib/admin/adminInvitationClaim"]
@@ -184,12 +184,17 @@ try {
   stage = 'Auth readiness';
   await waitFor(() => docker(['exec', runner, 'node', '-e',
     'fetch("http://auth:8080/health", {signal: AbortSignal.timeout(2000)}).then(r => {if (!r.ok) process.exit(1); console.log("ready");}).catch(() => process.exit(1))']));
-  if (mode === "--attachment" || mode === "--browser-attachment") {
+  if (mode === "--attachment" || mode === "--browser-attachment" || mode === "--pre-auth-transport") {
     stage = 'attachment schema and canonical migration installation';
     const restPassword = password();
     installAttachmentFixture((query, label) => {
       try { return sql(query); } catch (error) { stage = 'schema ' + label + ' ' + error.message; throw error; }
     }, restPassword);
+    if (mode === "--pre-auth-transport") {
+      const file = new URL('../docs/p6one-v18/candidates/admin-tenant-invitation-pre-auth-proof.sql', import.meta.url);
+      sql(readFileSync(file, 'utf8'));
+      sql('UPDATE p6one_admin_invite_claim.pre_auth_control SET enabled=true WHERE singleton;');
+    }
     run('rest', 'public.ecr.aws/supabase/postgrest:v14.12', {
       PGRST_DB_URI: `postgres://authenticator:${restPassword}@db:5432/${target}`, PGRST_DB_SCHEMAS: 'public',
       PGRST_DB_ANON_ROLE: 'anon', PGRST_JWT_SECRET: jwtSecret, PGRST_JWT_AUD: 'authenticated',
@@ -209,7 +214,10 @@ try {
   stage = 'account and confirmation proof';
   const destination = invitationReferencePath('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002');
   assert.ok(destination);
-  if (mode === "--attachment") {
+  if (mode === "--pre-auth-transport") {
+    stage = "private pre-auth reservation and persisted provider receipt";
+    await verifyPreAuthTransport(runner, sql, recipeOrigin);
+  } else if (mode === "--attachment") {
     stage = "confirmed account attachment through canonical PostgREST commands";
     verifyAttachment(runner, sql, recipeOrigin);
   } else if (mode === "--browser" || mode === "--browser-attachment") {

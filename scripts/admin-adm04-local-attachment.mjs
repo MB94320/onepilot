@@ -1,4 +1,6 @@
 import { strict as assert } from 'node:assert';
+import { randomBytes } from 'node:crypto';
+import { verifyAdmissionTransport } from './admin-adm04-local-pre-auth-transport.mjs';
 import { readFileSync } from 'node:fs';
 import { docker } from './mfa-production-like-runtime.mjs';
 
@@ -202,7 +204,7 @@ async function ownerCommand({accessToken, rpc, args}) {
   return result;
 }
 
-export function prepareBrowserAttachment(runner, sql, origin) {
+export function prepareBrowserAttachment(runner, sql, origin, {preAuthTransport = false} = {}) {
   const owner = prepareOwner(runner, sql, origin);
   const base = {p_tenant: tenant, p_invitation: invitation};
   function invoke(rpc, args) {
@@ -218,6 +220,13 @@ export function prepareBrowserAttachment(runner, sql, origin) {
   assert.equal(pending.email_sent, false);
   return {
     email: recipientEmail,
+    ...(preAuthTransport ? {issuePreAuthProof() {
+      const proof = invoke("p6_admin_invitation_pre_auth_issue", {...base, p_reason: reason});
+      assert.equal(proof.organization_id, tenant);
+      assert.equal(proof.invitation_id, invitation);
+      assert.match(proof.code, /^[a-f0-9]{64}$/);
+      return proof.code;
+    }} : {}),
     issueCode(id) {
       assert.match(id, userId);
       assert.notEqual(id, owner.id);
@@ -237,4 +246,67 @@ export function prepareBrowserAttachment(runner, sql, origin) {
       return readAttachmentProof(sql, id);
     },
   };
+}
+
+async function signupWithPrivateProvider({email, password}, callback) {
+  const {AuthClient} = await import('@supabase/auth-js');
+  const auth = new AuthClient({url: 'http://auth:8080', flowType: 'pkce',
+    autoRefreshToken: false, persistSession: true, detectSessionInUrl: false});
+  const result = await auth.signUp({email, password, options: {emailRedirectTo: callback}});
+  if (result.error || result.data.session || result.data.user?.email !== email ||
+      result.data.user.email_confirmed_at || !result.data.user.identities?.length) throw new Error('Unconfirmed signup receipt expected');
+  return {userId: result.data.user.id};
+}
+
+export async function verifyPreAuthTransport(runner, sql, origin) {
+  const fixture = prepareBrowserAttachment(runner, sql, origin, {preAuthTransport: true});
+  const payload = {organizationId: tenant, invitationId: invitation, email: fixture.email,
+    password: randomBytes(24).toString('base64url'), code: fixture.issuePreAuthProof()};
+  const next = new URL('/invitation-rattachement', origin);
+  next.searchParams.set('organization', tenant);
+  next.searchParams.set('invitation', invitation);
+  const callback = new URL('/auth/callback', origin);
+  callback.searchParams.set('intent', 'invitation-signup');
+  callback.searchParams.set('next', next.pathname + next.search);
+  let providerCalls = 0;
+  const adapters = {
+    reserve({organizationId, invitationId, email, code, authRequestId}) {
+      assert.equal(email, recipientEmail);
+      assert.match(organizationId, userId);
+      assert.match(invitationId, userId);
+      assert.match(authRequestId, userId);
+      assert.match(code, /^[a-f0-9]{64}$/);
+      // Emulate the narrow private DB caller exclusively inside the disposable
+      // fixture. No HTTP RPC, Auth Admin API or provider hook participates.
+      return sql(`BEGIN; SET LOCAL ROLE supabase_auth_admin;
+        SELECT p6one_admin_invite_claim.reserve_pre_auth('${organizationId}','${invitationId}','${email}','${code}','${authRequestId}');
+        COMMIT;`) === 't';
+    },
+    create(credentials) {
+      assert.deepEqual(Object.keys(credentials).sort(), ['email', 'password']);
+      providerCalls++;
+      return JSON.parse(runInside(runner, signupWithPrivateProvider, credentials, callback.href));
+    },
+    reconcile({authRequestId, userId: id}) {
+      assert.match(authRequestId, userId);
+      assert.match(id, userId);
+      // Supabase's response alone is not proof of persistence.
+      return sql(`SELECT EXISTS(SELECT FROM p6one_admin_invite_claim.pre_auth_proofs p
+        JOIN auth.users u ON u.id='${id}' AND lower(u.email)=p.recipient_email
+        WHERE p.organization_id='${tenant}' AND p.invitation_id='${invitation}' AND p.auth_request_id='${authRequestId}'
+          AND u.created_at>=p.reserved_at AND u.email_confirmed_at IS NULL
+          AND NOT EXISTS(SELECT FROM public.organization_members m WHERE m.user_id=u.id AND m.organization_id=p.organization_id));`) === 't';
+    },
+  };
+  function observe() {
+    return {providerCalls,...JSON.parse(sql(`SELECT jsonb_build_object(
+      'accounts',(SELECT count(*) FROM auth.users WHERE email='${recipientEmail}'),
+      'memberships',(SELECT count(*) FROM public.organization_members m JOIN auth.users u ON u.id=m.user_id WHERE u.email='${recipientEmail}'),
+      'reservations',(SELECT count(*) FROM p6one_admin_invite_claim.pre_auth_proofs WHERE invitation_id='${invitation}' AND reserved_at IS NOT NULL));`))};
+  }
+  await verifyAdmissionTransport({payload, adapters, observe});
+  console.log('ADM04_LOCAL_PRE_AUTH_TRANSPORT_PASS', JSON.stringify({
+    networkInternal: true, proofSentToProvider: false, externalMail: false, providerAccountPersisted: true,
+    replayDenied: true, indeterminateReceiptNotRetried: true, membershipCreated: false,
+  }));
 }
