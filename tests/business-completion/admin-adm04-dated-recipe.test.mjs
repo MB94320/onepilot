@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {datedCompanyId,datedMembershipEnd,isHandoverMember,parseDatedInvitationMode} from "../../scripts/admin-adm04-dated-recipe.mjs";
+import {datedCompanyId,datedMembershipEnd,hostedInvitationProofExpiryIsValid,isHandoverMember,parseDatedInvitationMode} from "../../scripts/admin-adm04-dated-recipe.mjs";
 import {partialTargetTenant} from "../../scripts/admin-adm04-partial-recipe.mjs";
 
 test("the dated recipe preserves legacy modes and binds mutations to the synthetic company and exact invitation",()=>{
@@ -57,4 +57,15 @@ test("cleanup refuses an owner, an administrator or a non-active membership",()=
  for(const replacement of [{role:"owner"},{role:"admin"},{status:"suspended"},{id:partialTargetTenant}]){
   assert.equal(isHandoverMember([{...candidate,...replacement}]),false);
  }
+});
+
+test("hosted pre-Auth proof expiry uses the server clock even when the proxy is two seconds ahead or behind",()=>{
+ const expiresAt="2026-12-05T15:42:10.747Z";
+ for(const serverDate of ["Sat, 05 Dec 2026 15:37:08 GMT","Sat, 05 Dec 2026 15:37:10 GMT","Sat, 05 Dec 2026 15:37:12 GMT"]){
+  assert.equal(hostedInvitationProofExpiryIsValid(expiresAt,serverDate),true);
+ }
+ const serverDate="Sat, 05 Dec 2026 15:37:10 GMT";
+ assert.equal(hostedInvitationProofExpiryIsValid("2026-12-05T15:42:13.000Z",serverDate),false);
+ assert.equal(hostedInvitationProofExpiryIsValid("2026-12-05T15:37:10.000Z",serverDate),false);
+ assert.equal(hostedInvitationProofExpiryIsValid(expiresAt,"missing"),false);
 });

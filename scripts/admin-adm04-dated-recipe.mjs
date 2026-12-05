@@ -51,6 +51,19 @@ export function datedMembershipEnd(serverDate,now=Date.now()){
  return new Date(Math.floor((server+19*60_000)/60_000)*60_000).toISOString();
 }
 
+
+// The HTTP Date header has second precision and may come from the proxy.
+// Supabase enforces the exact five-minute limit when reserving the proof.
+export function hostedInvitationProofExpiryIsValid(expiresAt,serverDate){
+ const expires=Date.parse(expiresAt);
+ const server=Date.parse(serverDate);
+ const maxProofAge=5*60_000;
+ const clockTolerance=2_000;
+ const headerPrecision=1_000;
+ return Number.isFinite(expires)&&Number.isFinite(server)&&expires>server&&
+  expires<server+maxProofAge+clockTolerance+headerPrecision;
+}
+
 export function isHandoverMember(memberships){
  return memberships.some(row=>row.id===handover.tenant&&row.role==="member"&&row.status==="active");
 }
