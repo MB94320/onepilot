@@ -1,4 +1,4 @@
-param([switch]$Workflow)
+param([switch]$Workflow,[switch]$Evidence)
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -7,7 +7,14 @@ $container = Split-Path -Leaf $stage
 $started = $false
 try {
   New-Item -ItemType Directory -Path $stage | Out-Null
-  if ($Workflow) {
+  if ($Evidence) {
+    $source=[IO.File]::ReadAllText((Join-Path $root 'finance-expense-workflow.test.pg.sql'))
+    $stop=$source.IndexOf('CREATE FUNCTION pg_temp.assert_eq')
+    if($stop -lt 0){throw 'Missing qualified workflow fixture'}
+    [IO.File]::WriteAllText((Join-Path $stage 'finance-expense-line-evidence-base.fixture.sql'),$source.Substring(0,$stop))
+    Copy-Item (Join-Path $root '*.sql') $stage
+    $test='finance-expense-line-evidence.test.pg.sql'
+  } elseif ($Workflow) {
     $files = @('finance-expense-draft.fixture.sql','finance-expense-draft.sql',
       'finance-expense-workflow.sql','finance-expense-workflow-rollback.sql','finance-expense-workflow.test.pg.sql')
     foreach ($file in $files) { Copy-Item (Join-Path $root $file) $stage }

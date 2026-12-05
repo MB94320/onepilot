@@ -7,6 +7,7 @@ import {P6DataTable} from "@/components/p6/P6DataTable";
 import {createClient} from "@/lib/supabase/client";
 import {formatP6Date} from "@/lib/p6-ui/formatters";
 import {getFinanceExpenseCopy} from "./financeExpenseCopy";
+import {FinanceExpenseLineEvidence} from "./FinanceExpenseLineEvidence";
 
 type WorkflowScope = {organizationId:string;actorId:string;month:string;language:"FR"|"EN"};
 type WorkflowAction = "submit"|"manager_approve";
@@ -15,7 +16,7 @@ type WorkflowRow = {id:string;number:string;status:WorkflowStatus;amount:number;
 type WorkflowDetail = {
  reportId:string;reportNumber:string;status:WorkflowStatus;revision:string;auditId:string|null;
  canSubmit:boolean;canManagerApprove:boolean;
- lines:{date:string;nature:string;justification:string|null;gross:number;receiptStatus:string}[];
+ lines:{id:string|null;date:string;nature:string;justification:string|null;gross:number;receiptStatus:string}[];
 };
 type WorkflowReply<T> = {kind:"ready";data:T}|{kind:"unavailable"};
 const client=createClient();
@@ -69,7 +70,7 @@ async function requestWorkflow(scope:WorkflowScope,reportId:string,action:"get"|
   if(!object(line)||typeof line.date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(line.date)||typeof line.nature!=="string"||
     (line.justification!==null&&typeof line.justification!=="string")||typeof line.gross!=="number"||
     !Number.isFinite(line.gross)||typeof line.receiptStatus!=="string")throw Error("WORKFLOW_UNCONFIRMED");
-  return {date:line.date,nature:line.nature,justification:line.justification,gross:line.gross,receiptStatus:line.receiptStatus};
+  return {id:isId(line.id)?line.id:null,date:line.date,nature:line.nature,justification:line.justification,gross:line.gross,receiptStatus:line.receiptStatus};
  });
  return {kind:"ready",data:{reportId,reportNumber:data.reportNumber,status:data.status,revision:data.revision,
   auditId:data.auditId,canSubmit:data.canSubmit,canManagerApprove:data.canManagerApprove,lines}};
@@ -110,11 +111,13 @@ export function FinanceExpenseWorkflowDetail({scope,reportId,onUpdated}:{scope:W
    {detail.canManagerApprove&&!failed&&<P6Button disabled={busy||query.isFetching} onClick={()=>void transition("manager_approve")}>{copy.approve}</P6Button>}
   </div>}
   {detail&&detail.lines.length>0&&<dl className="mt-2 space-y-2" aria-label={expenses.editor.lineTitle}>
-   {detail.lines.map((line,index)=><div key={line.date+"-"+index} className="grid gap-1">
+   {detail.lines.map((line,index)=><div key={line.id??line.date+"-"+index} className="grid gap-1">
     <dt className="font-semibold">{formatP6Date(line.date,{locale:scope.language==="FR"?"fr":"en"})} · {line.nature} · {currency.format(line.gross)}</dt>
     <dd>{line.justification??"—"}</dd>
     <dd>{expenses.editor.receipt} · {Object.hasOwn(expenses.editor.receipts,line.receiptStatus)
       ?expenses.editor.receipts[line.receiptStatus as keyof typeof expenses.editor.receipts]:line.receiptStatus}</dd>
+    {line.id&&detail.status!=="draft"&&<dd><FinanceExpenseLineEvidence scope={{...scope,lineId:line.id}}
+      onReviewed={()=>void query.refetch()}/></dd>}
    </div>)}
   </dl>}
   {(failed||query.isError)&&<div className="mt-2 flex flex-wrap items-center gap-2">
