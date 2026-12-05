@@ -17,6 +17,34 @@ const operating = [
 const nonOperating = [row("nonOperatingReceivables", 45), row("nonOperatingPayables", 65)];
 const turnover = {amountMinor: 2400, from: "2026-01-01", to: scope.asOf, sourceLine: "journal/net-revenue"};
 const snapshot = {version: 1, scope, sourceDocument: "reconciled-balance", balances: [...operating, ...nonOperating], turnover};
+const cashConversion = {
+  from: "2026-01-01", to: scope.asOf,
+  averageInventory: {amountMinor: 1000, sourceLine: "cash/average-stock"},
+  averageTradeReceivables: {amountMinor: 500, sourceLine: "cash/average-receivables"},
+  averageTradePayables: {amountMinor: 300, sourceLine: "cash/average-payables"},
+  costOfSales: {amountMinor: 3000, sourceLine: "cash/cost-of-sales"},
+  creditSales: {amountMinor: 2250, sourceLine: "cash/credit-sales"},
+  creditPurchases: {amountMinor: 2700, sourceLine: "cash/credit-purchases"},
+};
+
+test("cash conversion uses documented averages and credit flows over one cut-off period", () => {
+  assert.equal(workingCapitalFromSnapshot(snapshot, scope).cashConversion, null);
+  const result = workingCapitalFromSnapshot({...snapshot, cashConversion}, scope);
+  assert.deepEqual(result.cashConversion, {periodDays: 90, inventoryDays: 30, receivableDays: 20, payableDays: 10, cycleDays: 40});
+  const partial = workingCapitalFromSnapshot({...snapshot, cashConversion: {
+    ...cashConversion, creditPurchases: {...cashConversion.creditPurchases, amountMinor: 0},
+  }}, scope);
+  assert.equal(partial.cashConversion?.payableDays, null);
+  assert.equal(partial.cashConversion?.cycleDays, null);
+});
+
+test("cash conversion refuses duplicate evidence and mismatched reporting dates", () => {
+  assert.throws(() => importWorkingCapitalSnapshot({...snapshot, cashConversion: {...cashConversion, to: "2026-03-30"}}, scope),
+    /cashConversion\.period$/);
+  assert.throws(() => importWorkingCapitalSnapshot({...snapshot, cashConversion: {
+    ...cashConversion, creditSales: {...cashConversion.creditSales, sourceLine: turnover.sourceLine.toUpperCase()},
+  }}, scope), /cashConversion\.creditSales\.sourceLine$/);
+});
 
 test("BFR at cut-off uses classified balances and turnover on the same perimeter", () => {
   const result = workingCapitalFromSnapshot(snapshot, scope);

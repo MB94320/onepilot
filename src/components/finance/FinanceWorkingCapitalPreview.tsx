@@ -8,7 +8,7 @@ import {useAuth} from "@/lib/AuthContext";
 import {
   readWorkingCapitalSnapshotFile, workingCapitalBalanceReview, workingCapitalFromSnapshot, workingCapitalTemplate, WorkingCapitalImportError, WORKING_CAPITAL_FILE_LIMIT,
   type WorkingCapitalScope, type WorkingCapitalSnapshot,
-  workingCapitalOperatingAssets, workingCapitalOperatingLiabilities, workingCapitalNonOperating,
+  cashConversionSources, workingCapitalOperatingAssets, workingCapitalOperatingLiabilities, workingCapitalNonOperating,
 } from "@/lib/finance/workingCapitalSnapshot";
 
 const copy = {
@@ -20,6 +20,12 @@ const copy = {
     currency: "Devise", noSelection: "Choisir une devise", date: "Date d’arrêté", format: "Format du fichier JSON",
     schema: "Version 1. Renseignez sourceDocument et balances. Chaque poste comporte category, sourceLine, amountMinor (entier en unités mineures) et treatment (reconciled ou not_applicable). Un poste non applicable exige zéro et une explication.",
     turnover: "Pour le BFR en jours de CA, ajoutez turnover avec amountMinor, from, to et sourceLine. La date to doit correspondre à la date d’arrêté.",
+    cashFormat: "Pour le cycle de conversion de trésorerie, ajoutez cashConversion avec from, to et les six mesures ci-dessous. Chaque mesure comporte amountMinor et sourceLine. Les dates couvrent la même période et se terminent à l’arrêté.",
+    cashConversion: "Cycle de conversion de trésorerie (jours)",
+    inventoryDays: "Jours de stock", receivableDays: "Jours de créances", payableDays: "Jours de dettes",
+    cashFormula: "Jours de stock + jours de créances − jours de dettes. Sans flux positif pour chaque mesure, le cycle reste indisponible.",
+    averageInventory: "Stock moyen", averageTradeReceivables: "Créances clients moyennes", averageTradePayables: "Dettes fournisseurs moyennes",
+    costOfSales: "Coût des ventes", creditSales: "Ventes à crédit", creditPurchases: "Achats à crédit",
     file: "Fichier JSON de soldes rapprochés (32 Kio maximum)", paste: "Coller le JSON", preview: "Prévisualiser le texte",
     download: "Télécharger le modèle JSON", template: "Renseignez les montants documentés et retirez les postes sans source.", revision: "Révision enregistrée",
     reading: "Lecture locale en cours…",
@@ -48,6 +54,12 @@ const copy = {
     currency: "Currency", noSelection: "Choose a currency", date: "Reporting date", format: "JSON file format",
     schema: "Version 1. Supply sourceDocument and balances. Each balance has category, sourceLine, amountMinor (integer in minor units) and treatment (reconciled or not_applicable). A non-applicable balance needs zero and an explanation.",
     turnover: "For working capital in revenue days, add turnover with amountMinor, from, to and sourceLine. The to date must match the reporting date.",
+    cashFormat: "For the cash conversion cycle, add cashConversion with from, to and the six measures below. Each measure includes amountMinor and sourceLine. All inputs cover the same period ending on the reporting date.",
+    cashConversion: "Cash conversion cycle (days)",
+    inventoryDays: "Inventory days", receivableDays: "Receivable days", payableDays: "Payable days",
+    cashFormula: "Inventory days + receivable days − payable days. The cycle requires a positive flow for each measure.",
+    averageInventory: "Average inventory", averageTradeReceivables: "Average trade receivables", averageTradePayables: "Average trade payables",
+    costOfSales: "Cost of sales", creditSales: "Credit sales", creditPurchases: "Credit purchases",
     file: "JSON file of reconciled balances (32 KiB maximum)", paste: "Paste JSON", preview: "Preview text",
     download: "Download the JSON template", template: "Enter documented amounts and remove balances without a source.", revision: "Saved revision",
     reading: "Reading the file locally…",
@@ -110,6 +122,7 @@ export function FinanceWorkingCapitalPreview({language, scope}: {language: "FR" 
   const balanceReview = activePreview ? workingCapitalBalanceReview(activePreview.snapshot, selection, activePreview.comparison?.snapshot) : [];
   const comparison = activePreview?.comparison;
   const turnover = activePreview?.snapshot.turnover;
+  const cashConversionSource = activePreview?.snapshot.cashConversion;
 
   function clear() {
     setError(null);
@@ -215,6 +228,10 @@ export function FinanceWorkingCapitalPreview({language, scope}: {language: "FR" 
           <ul className="mt-1 flex flex-wrap gap-x-3">
             {categories.map(category => <li key={category}><code>{category}</code></li>)}
           </ul>
+          <p className="mt-1">{labels.cashFormat}</p>
+          <ul className="mt-1 flex flex-wrap gap-x-3">
+            {cashConversionSources.map(key => <li key={key}><code>{key}</code></li>)}
+          </ul>
         </details>
       </>}
       {reading && <p role="status">{labels.reading}</p>}
@@ -229,6 +246,27 @@ export function FinanceWorkingCapitalPreview({language, scope}: {language: "FR" 
             [labels.days, formatP6Number(result.operatingDays, {locale, precision: 1, fallback: labels.unavailable})],
           ] as const).map(([label, amount]) => <div key={label}><dt>{label}</dt><dd className="font-medium tabular-nums">{amount}</dd></div>)}
         </dl>
+        {result.cashConversion && cashConversionSource && <section aria-label={labels.cashConversion} className="space-y-2 border-t border-slate-200 pt-2 dark:border-slate-700">
+          <dl className="grid gap-2 sm:grid-cols-4">
+            {([
+              [labels.cashConversion, result.cashConversion.cycleDays],
+              [labels.inventoryDays, result.cashConversion.inventoryDays],
+              [labels.receivableDays, result.cashConversion.receivableDays],
+              [labels.payableDays, result.cashConversion.payableDays],
+            ] as const).map(([label, amount]) => <div key={label}>
+              <dt>{label}</dt>
+              <dd className="font-medium tabular-nums">{formatP6Number(amount, {locale, precision: 1, fallback: labels.unavailable})}</dd>
+            </div>)}
+          </dl>
+          <p>{labels.cashFormula}</p>
+          <p>{formatP6Date(cashConversionSource.from, {locale})} – {formatP6Date(cashConversionSource.to, {locale})}</p>
+          <dl className="grid gap-2 sm:grid-cols-2">
+            {cashConversionSources.map(key => <div key={key} className="min-w-0 break-words">
+              <dt>{labels[key]}</dt>
+              <dd>{minorMoney(cashConversionSource[key].amountMinor, currency, locale, labels.unavailable)} · {cashConversionSource[key].sourceLine}</dd>
+            </div>)}
+          </dl>
+        </section>}
         {result.missingOperating.length > 0 && <p>{labels.missingOperating} · {result.missingOperating.map(key => labels[key]).join(", ")}</p>}
         {result.missingNonOperating.length > 0 && <p>{labels.missingOther} · {result.missingNonOperating.map(key => labels[key]).join(", ")}</p>}
         {result.overflow && <p>{labels.overflow}</p>}

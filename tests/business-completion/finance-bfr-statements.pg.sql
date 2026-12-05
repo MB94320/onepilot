@@ -59,7 +59,14 @@ $$;
 CREATE FUNCTION public.p6one_authorize(p_tenant uuid,p_module text,p_permission text,p_scope text DEFAULT 'tenant',p_id uuid DEFAULT NULL)
 RETURNS boolean LANGUAGE sql STABLE AS $$
  SELECT public.is_organization_member(p_tenant) AND p_module='finance'
+    AND (NOT public.is_platform_superadmin() OR current_setting('fixture.founder_scope',true)='approved')
     AND (p_permission IN ('READ','APPROVE') OR p_permission='WRITE' AND current_setting('fixture.readonly',true) IS DISTINCT FROM 'yes')
+$$;
+CREATE FUNCTION public.p6one_authorization_decision(p_tenant uuid,p_module text,p_permission text,p_scope text,p_id uuid)
+RETURNS jsonb LANGUAGE sql STABLE AS $$
+ SELECT jsonb_build_object('source',CASE
+  WHEN public.p6one_authorize(p_tenant,p_module,p_permission,p_scope,p_id) IS NOT TRUE THEN 'tenant_boundary'
+  WHEN public.is_platform_superadmin() THEN 'founder_demo_tenant' ELSE 'role' END)
 $$;
 
 \ir ../../docs/p6one-v18/candidates/finance-bfr-statements.sql
@@ -153,7 +160,11 @@ DECLARE
  "version":1,"scope":{"organizationId":"00000000-0000-0000-0000-000000000001","legalEntityId":null,"asOf":"2026-03-31","currency":"EUR"},"sourceDocument":"DEMO balance",
  "balances":[{"category":"tradeReceivables","sourceLine":"account 411","amountMinor":800,"treatment":"reconciled"},
  {"category":"inventoryAndWorkInProgress","sourceLine":"account 33","amountMinor":0,"treatment":"not_applicable","explanation":"No inventory"}],
- "turnover":{"amountMinor":12000,"from":"2026-01-01","to":"2026-03-31","sourceLine":"account 7"}}';
+ "turnover":{"amountMinor":12000,"from":"2026-01-01","to":"2026-03-31","sourceLine":"account 7"},
+ "cashConversion":{"from":"2026-01-01","to":"2026-03-31",
+ "averageInventory":{"amountMinor":0,"sourceLine":"average inventory"},"averageTradeReceivables":{"amountMinor":500,"sourceLine":"average receivables"},
+ "averageTradePayables":{"amountMinor":300,"sourceLine":"average payables"},"costOfSales":{"amountMinor":3000,"sourceLine":"cost of sales"},
+ "creditSales":{"amountMinor":2250,"sourceLine":"credit sales"},"creditPurchases":{"amountMinor":2700,"sourceLine":"credit purchases"}}}';
  v_modified jsonb := jsonb_set(v_snapshot,'{balances,0,amountMinor}','900');
  v_state jsonb;
 BEGIN
@@ -170,8 +181,14 @@ BEGIN
  PERFORM set_config('fixture.founder','yes',true);
  BEGIN
   PERFORM public.p6one_finance_bfr_statement(v_tenant,v_date,'EUR','get');
-  RAISE EXCEPTION 'BFR_FOUNDER_ACCEPTED';
+  RAISE EXCEPTION 'BFR_FOUNDER_OUTSIDE_SCOPE_ACCEPTED';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('fixture.founder_scope','approved',true);
+ PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000012',true);
+ v_state := public.p6one_finance_bfr_statement(v_tenant,v_date,'EUR','get');
+ IF v_state->>'canWrite' IS DISTINCT FROM 'true'
+ THEN RAISE EXCEPTION 'BFR_CANONICAL_FOUNDER_AUTHORITY_NOT_USED'; END IF;
+ PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000011',true);
  PERFORM set_config('fixture.founder','no',true);
  v_state := public.p6one_finance_bfr_statement(v_tenant,DATE '2026-04-30','EUR','get');
  IF v_state->>'canWrite' IS DISTINCT FROM 'false' OR v_state->>'reportingPolicy' IS DISTINCT FROM 'not_configured' THEN
@@ -198,6 +215,16 @@ BEGIN
     jsonb_set(v_snapshot,'{balances,1,sourceLine}','"ACCOUNT 411"'));
   RAISE EXCEPTION 'BFR_DOUBLE_COUNT_ACCEPTED';
  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN
+  PERFORM public.p6one_finance_bfr_statement(v_tenant,v_date,'EUR','save',0,
+    jsonb_set(v_snapshot,'{cashConversion,creditSales,sourceLine}','"ACCOUNT 7"'));
+  RAISE EXCEPTION 'BFR_CASH_CONVERSION_DOUBLE_COUNT_ACCEPTED';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN
+  PERFORM public.p6one_finance_bfr_statement(v_tenant,v_date,'EUR','save',0,
+    jsonb_set(v_snapshot,'{cashConversion,to}','"2026-03-30"'));
+  RAISE EXCEPTION 'BFR_CASH_CONVERSION_PAST_CUTOFF_ACCEPTED';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  v_state := public.p6one_finance_bfr_statement(v_tenant,v_date,'EUR','save',0,v_snapshot);
  IF v_state->>'selectedRevision' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'BFR_WRITE_UNCONFIRMED'; END IF;
  v_state := public.p6one_finance_bfr_statement(v_tenant,v_date,'EUR','save',0,v_snapshot);
@@ -213,15 +240,35 @@ BEGIN
  v_state := public.p6one_finance_bfr_statement(v_tenant,v_date,'EUR','get',1);
  IF v_state->>'selectedRevision' IS DISTINCT FROM '1' OR v_state->>'currentRevision' IS DISTINCT FROM '2'
     OR v_state#>>'{snapshot,balances,1,amountMinor}' IS DISTINCT FROM '800'
+    OR v_state#>'{snapshot,cashConversion}' IS DISTINCT FROM v_snapshot->'cashConversion'
     OR v_state->>'canWrite' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'BFR_PRIOR_REVISION_NOT_PRESERVED'; END IF;
  BEGIN
   PERFORM public.p6one_finance_bfr_statement(v_tenant,v_date,'EUR','save',2,v_snapshot);
   RAISE EXCEPTION 'BFR_READONLY_WRITE_ACCEPTED';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
- RAISE NOTICE 'PASS BFR AAL2, tenant, Founder refusal, Treasury scope, reporting currency, payload, idempotence, conflict, older revision';
+ RAISE NOTICE 'PASS BFR AAL2, tenant and Founder scope, Treasury, dated currency, cash conversion, idempotence and older revision';
 END
 $fixture$;
 COMMIT;
+
+BEGIN;
+INSERT INTO public.platform_access_grants VALUES
+ ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000012',NULL,
+  'finance',ARRAY['finance.cash'],ARRAY['view'],'view',NULL,'deny','active',NULL,NULL,clock_timestamp()-interval '1 minute',NULL);
+SET LOCAL ROLE authenticated;
+SET LOCAL fixture.actor='00000000-0000-0000-0000-000000000012';
+SET LOCAL fixture.founder='yes';
+SET LOCAL fixture.founder_scope='approved';
+SET LOCAL fixture.aal='aal2';
+DO $founder_deny$
+BEGIN
+ BEGIN
+  PERFORM public.p6one_finance_bfr_statement('00000000-0000-0000-0000-000000000001','2026-03-31','EUR','get');
+  RAISE EXCEPTION 'BFR_FOUNDER_CASH_DENY_IGNORED';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END
+$founder_deny$;
+ROLLBACK;
 
 \ir ../../docs/p6one-v18/candidates/finance-bfr-statements-rollback.sql
 

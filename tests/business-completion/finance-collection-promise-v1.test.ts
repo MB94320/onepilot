@@ -44,7 +44,7 @@ test('the active Finance workflow exposes canonical expected collection dates, b
  assert.doesNotMatch(page,/\{localizedRegister&&<label[^]*?value=\{financeForm\.forecast_collection_date\}/);
  assert.match(page,/collectionsCopy\.columns\.expectedCollection/);
  assert.match(page,/financeCollectionPromiseSummary\(scopedRows\.flatMap/);
- assert.match(page,/setWorkspace\(\{finance_view:'pilotage',finance_alert:alert\}\)/);
+ assert.match(page,/setWorkspace\(\{finance_section:'operations',finance_view:'pilotage',finance_alert:alert\}\)/);
  assert.match(page,/collectionAlert==='promise'\?financeCollectionPromiseReason\(selectedReceivable,asOf\):null/);
  assert.match(page,/selectedPromiseReason&&<P6CoverageNotice title=\{collectionsCopy\.alerts\.promiseDecision\}/);
  for(const language of ['FR','EN'] as const){

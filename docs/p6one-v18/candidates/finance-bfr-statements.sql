@@ -42,6 +42,11 @@ DECLARE
   v_scope jsonb;
   v_balances jsonb;
   v_turnover jsonb;
+  v_cash_conversion jsonb;
+  v_cash_amount jsonb;
+  v_cash_key text;
+  v_cash_keys constant text[] := ARRAY['averageInventory','averageTradeReceivables','averageTradePayables',
+    'costOfSales','creditSales','creditPurchases'];
   v_line jsonb;
   v_category text;
   v_source text;
@@ -52,7 +57,7 @@ DECLARE
 BEGIN
   IF jsonb_typeof(p_snapshot) IS DISTINCT FROM 'object' OR octet_length(p_snapshot::text)>32768
     OR p_snapshot->'version' IS DISTINCT FROM '1'::jsonb
-    OR (p_snapshot - ARRAY['version','scope','sourceDocument','balances','turnover']) <> '{}'::jsonb
+    OR (p_snapshot - ARRAY['version','scope','sourceDocument','balances','turnover','cashConversion']) <> '{}'::jsonb
     OR p6one_finance_bfr.valid_text(p_snapshot->'sourceDocument',128) IS NOT TRUE THEN
     RAISE EXCEPTION 'FINANCE_BFR_INVALID_SNAPSHOT' USING ERRCODE='22023';
   END IF;
@@ -102,10 +107,41 @@ BEGIN
     IF p_date-v_from NOT BETWEEN 0 AND 365 THEN
       RAISE EXCEPTION 'FINANCE_BFR_INVALID_TURNOVER' USING ERRCODE='22023';
     END IF;
+    v_sources := array_append(v_sources,lower(v_turnover->>'sourceLine'));
+  END IF;
+  v_cash_conversion := coalesce(p_snapshot->'cashConversion','null'::jsonb);
+  IF v_cash_conversion<>'null'::jsonb THEN
+    IF jsonb_typeof(v_cash_conversion) IS DISTINCT FROM 'object'
+      OR (v_cash_conversion - (v_cash_keys || ARRAY['from','to'])) <> '{}'::jsonb
+      OR (v_cash_conversion->>'to') IS DISTINCT FROM v_date
+      OR coalesce(v_cash_conversion->>'from','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN
+      RAISE EXCEPTION 'FINANCE_BFR_INVALID_CASH_CONVERSION' USING ERRCODE='22023';
+    END IF;
+    BEGIN
+      v_from := (v_cash_conversion->>'from')::date;
+    EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow THEN
+      RAISE EXCEPTION 'FINANCE_BFR_INVALID_CASH_CONVERSION' USING ERRCODE='22023';
+    END;
+    IF p_date-v_from NOT BETWEEN 0 AND 365 THEN
+      RAISE EXCEPTION 'FINANCE_BFR_INVALID_CASH_CONVERSION' USING ERRCODE='22023';
+    END IF;
+    FOREACH v_cash_key IN ARRAY v_cash_keys LOOP
+      v_cash_amount := v_cash_conversion->v_cash_key;
+      v_source := lower(v_cash_amount->>'sourceLine');
+      IF jsonb_typeof(v_cash_amount) IS DISTINCT FROM 'object'
+        OR (v_cash_amount - ARRAY['amountMinor','sourceLine']) <> '{}'::jsonb
+        OR p6one_finance_bfr.valid_text(v_cash_amount->'sourceLine',128) IS NOT TRUE
+        OR v_source=ANY(v_sources) OR p6one_finance_bfr.valid_amount(v_cash_amount->'amountMinor') IS NOT TRUE THEN
+        RAISE EXCEPTION 'FINANCE_BFR_INVALID_CASH_CONVERSION' USING ERRCODE='22023';
+      END IF;
+      v_sources := array_append(v_sources,v_source);
+    END LOOP;
   END IF;
   SELECT jsonb_agg(value ORDER BY value->>'category') INTO v_balances FROM jsonb_array_elements(v_balances);
   RETURN jsonb_build_object('version',1,'scope',v_scope,'balances',v_balances,
-    'sourceDocument',p_snapshot->'sourceDocument','turnover',v_turnover);
+    'sourceDocument',p_snapshot->'sourceDocument','turnover',v_turnover)
+    || CASE WHEN v_cash_conversion<>'null'::jsonb
+      THEN jsonb_build_object('cashConversion',v_cash_conversion) ELSE '{}'::jsonb END;
 EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow THEN
   RAISE EXCEPTION 'FINANCE_BFR_INVALID_TURNOVER' USING ERRCODE='22023';
 END
@@ -141,9 +177,13 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $body$
       AND g.status='active' AND g.suspended_at IS NULL AND g.archived_at IS NULL
       AND g.starts_at<=cutoff.checked_at AND (g.ends_at IS NULL OR g.ends_at>cutoff.checked_at)
   )
-  SELECT coalesce(p_action IN ('view','create','edit') AND NOT bool_or(effect='deny' AND matches_action)
-    AND bool_or(effect='allow' AND exact_scope AND matches_action AND
-      (access_level IN ('edit','admin') OR (p_action='view' AND access_level='view'))),false)
+  SELECT p_action IN ('view','create','edit') AND NOT coalesce(bool_or(effect='deny' AND matches_action),false)
+    AND (
+      coalesce(bool_or(effect='allow' AND exact_scope AND matches_action AND
+        (access_level IN ('edit','admin') OR (p_action='view' AND access_level='view'))),false)
+      OR coalesce(public.p6one_authorization_decision(p_tenant,'finance',
+        CASE WHEN p_action='view' THEN 'READ' ELSE 'WRITE' END,'tenant',NULL)->>'source'='founder_demo_tenant',false)
+    )
   FROM eligible;
 $body$;
 REVOKE ALL ON FUNCTION p6one_finance_bfr.cash_allowed(uuid,text) FROM PUBLIC, anon, authenticated, service_role;
@@ -165,7 +205,7 @@ DECLARE
 BEGIN
   PERFORM p6one_session_read.require_active(true);
   IF v_actor IS NULL OR p_tenant IS NULL OR auth.jwt()->>'aal' IS DISTINCT FROM 'aal2'
-    OR public.is_organization_member(p_tenant) IS NOT TRUE OR public.is_platform_superadmin() IS NOT FALSE
+    OR public.is_organization_member(p_tenant) IS NOT TRUE
     OR public.p6one_authorize(p_tenant,'finance','READ') IS NOT TRUE
     OR p6one_finance_bfr.cash_allowed(p_tenant,'view') IS NOT TRUE THEN
     RAISE EXCEPTION 'FINANCE_BFR_DENIED' USING ERRCODE='42501';

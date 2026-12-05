@@ -37,12 +37,21 @@ type Turnover = Readonly<{
   sourceLine: string;
 }>;
 
+export const cashConversionSources = [
+  "averageInventory", "averageTradeReceivables", "averageTradePayables",
+  "costOfSales", "creditSales", "creditPurchases",
+] as const;
+type CashConversionSource = (typeof cashConversionSources)[number];
+type CashConversionAmount = Readonly<{amountMinor: number; sourceLine: string}>;
+type CashConversion = Readonly<{from: string; to: string} & Record<CashConversionSource, CashConversionAmount>>;
+
 export type WorkingCapitalSnapshot = Readonly<{
   version: 1;
   scope: WorkingCapitalScope;
   sourceDocument: string;
   balances: readonly SourceBalance[];
   turnover: Turnover | null;
+  cashConversion?: CashConversion;
 }>;
 
 export class WorkingCapitalImportError extends Error {
@@ -85,11 +94,31 @@ function importDate(value: unknown, path: string): string {
   throw new WorkingCapitalImportError(path);
 }
 
+function importCashConversion(value: unknown, reportingDate: string, consumedLines: Set<string>): CashConversion | undefined {
+  if (value === null || value === undefined) return undefined;
+  const fields = importObject(value, "cashConversion", ["from", "to", ...cashConversionSources]);
+  const from = importDate(fields.from, "cashConversion.from");
+  const to = importDate(fields.to, "cashConversion.to");
+  const days = dateDay(to) - dateDay(from) + 1;
+  if (to !== reportingDate || days < 1 || days > 366) throw new WorkingCapitalImportError("cashConversion.period");
+
+  const amounts = Object.fromEntries(cashConversionSources.map(key => {
+    const path = `cashConversion.${key}`;
+    const amount = importObject(fields[key], path, ["amountMinor", "sourceLine"]);
+    const sourceLine = importText(amount.sourceLine, `${path}.sourceLine`);
+    const lineKey = sourceLine.toLowerCase();
+    if (consumedLines.has(lineKey)) throw new WorkingCapitalImportError(`${path}.sourceLine`);
+    consumedLines.add(lineKey);
+    return [key, {amountMinor: importAmount(amount.amountMinor, `${path}.amountMinor`), sourceLine}];
+  })) as Record<CashConversionSource, CashConversionAmount>;
+  return {from, to, ...amounts};
+}
+
 /** Parse an import supplied for a scope already resolved and authorised by the
  * caller. Source references are identifiers for reconciliation, not proof of
  * approval or permission to write an accounting record. */
 export function importWorkingCapitalSnapshot(input: unknown, expected: WorkingCapitalScope): WorkingCapitalSnapshot {
-  const snapshot = importObject(input, "snapshot", ["version", "scope", "sourceDocument", "balances", "turnover"]);
+  const snapshot = importObject(input, "snapshot", ["version", "scope", "sourceDocument", "balances", "turnover", "cashConversion"]);
   if (snapshot.version !== 1) throw new WorkingCapitalImportError("version");
   const importedScope = importObject(snapshot.scope, "scope", ["organizationId", "legalEntityId", "asOf", "currency"]);
   const scope = {
@@ -139,9 +168,26 @@ export function importWorkingCapitalSnapshot(input: unknown, expected: WorkingCa
     if (to !== scope.asOf || coverageDays < 1 || coverageDays > 366) throw new WorkingCapitalImportError("turnover.period");
     const sourceLine = importText(item.sourceLine, "turnover.sourceLine");
     if (consumedLines.has(sourceLine.toLowerCase())) throw new WorkingCapitalImportError("turnover.sourceLine");
+    consumedLines.add(sourceLine.toLowerCase());
     turnover = {amountMinor: importAmount(item.amountMinor, "turnover.amountMinor"), from, to, sourceLine};
   }
-  return {version: 1, scope: {...scope, currency: scope.currency}, sourceDocument, balances, turnover};
+  const cashConversion = importCashConversion(snapshot.cashConversion, scope.asOf, consumedLines);
+  return {version: 1, scope: {...scope, currency: scope.currency}, sourceDocument, balances, turnover,
+    ...(cashConversion ? {cashConversion} : {})};
+}
+
+function measureCashConversion(source: CashConversion) {
+  const periodDays = dateDay(source.to) - dateDay(source.from) + 1;
+  const days = (balance: CashConversionAmount, flow: CashConversionAmount) =>
+    flow.amountMinor > 0 ? balance.amountMinor / flow.amountMinor * periodDays : null;
+  const inventoryDays = days(source.averageInventory, source.costOfSales);
+  const receivableDays = days(source.averageTradeReceivables, source.creditSales);
+  const payableDays = days(source.averageTradePayables, source.creditPurchases);
+  return {
+    periodDays, inventoryDays, receivableDays, payableDays,
+    cycleDays: inventoryDays !== null && receivableDays !== null && payableDays !== null
+      ? inventoryDays + receivableDays - payableDays : null,
+  };
 }
 
 function signedBalance(ledger: ReadonlyMap<Category, number>, additions: readonly Category[], deductions: readonly Category[]) {
@@ -176,6 +222,7 @@ export function workingCapitalFromSnapshot(input: unknown, expected: WorkingCapi
   return {
     scope: snapshot.scope, sourceDocument: snapshot.sourceDocument,
     operatingMinor, overallMinor, operatingDays, turnoverDays,
+    cashConversion: snapshot.cashConversion ? measureCashConversion(snapshot.cashConversion) : null,
     missingOperating, missingNonOperating,
     overflow: (operatingAmount !== null && operatingMinor === null) || (totalAmount !== null && overallMinor === null),
   };
@@ -249,5 +296,6 @@ export function workingCapitalTemplate(scope: WorkingCapitalScope) {
     sourceDocument: "",
     balances: categories.map(category => ({category, sourceLine: "", amountMinor: null, treatment: "reconciled"})),
     turnover: null,
+    cashConversion: null,
   }, null, 2);
 }
