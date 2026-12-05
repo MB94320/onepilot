@@ -1,6 +1,7 @@
 'use client';
 import {useRef,useState, type ReactNode} from 'react';
 import {useQuery} from '@tanstack/react-query';
+import {useSearchParams} from 'next/navigation';
 import {P6Accordion, P6Button, P6Drawer, P6EmptyState, P6PropertyGrid, P6SectionCard} from '@/components/p6/P6Primitives';
 import {P6BusinessForm} from '@/components/p6/P6BusinessForm';
 import {P6DateInput} from '@/components/p6/P6DateInput';
@@ -13,7 +14,7 @@ import {useAuth} from '@/lib/AuthContext';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {goldenInputClassName, goldenDatasetSelectClassName} from '@/components/golden/GoldenPage';
 import {formatP6Date, formatP6DateTime, formatP6Number} from '@/lib/p6-ui/formatters';
-import {canOperateProjectRecord,findProjectRecordReceipt,hasProjectRecordScope,projectRecordFields,projectRecordKinds,projectRecordLabels,sendProjectRecordIntent,validateProjectRecordRequest,type ProjectRecordIntent,type ProjectRecordContent,type ProjectRecordKind,type ProjectRecordOperation,type RaciRow} from '@/lib/business/projectGovernance';
+import {canOperateProjectRecord,findProjectRecordReceipt,hasProjectRecordScope,projectRecordFields,projectRecordKinds,projectRecordLabels,projectGovernanceVersion,projectGovernanceVersionKey,sendProjectRecordIntent,validateProjectRecordRequest,type ProjectRecordIntent,type ProjectRecordContent,type ProjectRecordKind,type ProjectRecordOperation,type RaciRow} from '@/lib/business/projectGovernance';
 import {CanonicalQualityRecordForm} from '@/components/quality/CanonicalQualityRecordForm';
 import {projectCollaboratorResponsibilities} from '@/lib/projects/projectCollaboratorResponsibilities';
 
@@ -43,6 +44,8 @@ function ProjectGovernanceForScope({orgId,projectId,canExport=false,activeOrgani
   const english=useP6SelectorLanguage()==='EN';
   const text=(fr:string,en:string)=>english?en:fr;
   const canonicalProjectId=projectId.toLowerCase();
+  const searchParams=useSearchParams();
+  const requestedVersion=searchParams.getAll(projectGovernanceVersionKey);
   const url = `/api/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/governance`;
   const query = useQuery<Detail>({queryKey: ['project-governance', activeOrganization, canonicalProjectId, actorId],
    retry:false,refetchOnMount:'always',queryFn:async ({signal})=>{
@@ -63,15 +66,30 @@ function ProjectGovernanceForScope({orgId,projectId,canExport=false,activeOrgani
   const [working,setWorking]=useState(false);
   const inFlight=useRef(false);
   const data = query.isPlaceholderData?undefined:query.data;
-  const selected = data?.versions.find(version => version.id === selectedId);
+  const freshDetail=query.isSuccess&&query.isFetchedAfterMount&&!query.isFetching?data:undefined;
+  const referencedVersion=freshDetail?projectGovernanceVersion(requestedVersion,freshDetail.versions,activeOrganization,canonicalProjectId):null;
+  const selected=requestedVersion.length?referencedVersion:data?.versions.find(version=>version.id===selectedId);
+
+  function replaceVersionReference(versionId:string|null){
+   const url=new URL(window.location.href);
+   if(versionId)url.searchParams.set(projectGovernanceVersionKey,versionId);
+   else url.searchParams.delete(projectGovernanceVersionKey);
+   if(url.href!==window.location.href)window.history.replaceState(null,'',url);
+  }
+  function openVersion(version:Version,verifiedDetail=freshDetail){
+   if(!verifiedDetail)return;
+   const reference=projectGovernanceVersion([version.id],verifiedDetail.versions,activeOrganization,canonicalProjectId);
+   replaceVersionReference(reference?.id??null);
+   setSelectedId(version.id);
+   setViewing(true);
+  }
   const canWriteOperation=(operation:ProjectRecordOperation)=>Boolean(activeOrganization&&actorId&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&
    data&&canOperateProjectRecord(data,operation));
   const canEditRecord=canWriteOperation('CREATE_PROJECT_RECORD');
   const canApproveRecord=canWriteOperation('VALIDATE_PROJECT_RECORD');
   const scopeUnavailable=text('Actualisez la fiche et vérifiez vos droits sur le projet.','Refresh the record and check your access to this project.');
   const people = data?.people ?? [];
-  const collaboration=data&&query.isSuccess&&query.isFetchedAfterMount&&!query.isFetching
-   ? projectCollaboratorResponsibilities(data,activeOrganization,canonicalProjectId) : null;
+  const collaboration=freshDetail?projectCollaboratorResponsibilities(freshDetail,activeOrganization,canonicalProjectId):null;
   const selectedInProject=collaboration?.people.some(member=>member.id===selectedCollaborator)?selectedCollaborator:'';
   const person = (id?: string|null) => people.find(item => item.id === id)?.name ?? (id || 'Non renseigné');
   const personOptions = [{value: '', label: 'Choisir une ressource'}, ...people.map(item => ({value: item.id, label: item.name}))];
@@ -95,13 +113,12 @@ function ProjectGovernanceForScope({orgId,projectId,canExport=false,activeOrgani
     const refreshed=await query.refetch().catch(()=>null);
     const version=refreshed?.isSuccess&&!refreshed.isPlaceholderData&&Array.isArray(refreshed.data?.versions)&&
      findProjectRecordReceipt(intent,receiptId,refreshed.data.currentSnapshot?.project?.id??'',refreshed.data.versions);
-    if(!version)return;
-    setSelectedId(version.id);
+    if(!version||!refreshed?.data)return;
+    openVersion(version,refreshed.data);
     setEditor(null);
     setPending(null);
     setRecovery(null);
     setReason('');
-    setViewing(true);
    }finally{
     inFlight.current=false;
     setWorking(false);
@@ -119,6 +136,7 @@ function ProjectGovernanceForScope({orgId,projectId,canExport=false,activeOrgani
   }
   function closeDrawer(){
    if(inFlight.current)return;
+   replaceVersionReference(null);
    setEditor(null);setViewing(false);setPending(null);
   }
   function start(kind: ProjectRecordKind, version: Version|null = null) {
@@ -219,15 +237,19 @@ function ProjectGovernanceForScope({orgId,projectId,canExport=false,activeOrgani
         {key:'kind',label:'Compte rendu',value:row=>projectRecordLabels[row.kind]}, {key:'version',label:'Version',value:row=>`V${row.version}`},
         {key:'title',label:'Titre',value:row=>row.content.title || 'Brouillon'}, {key:'date',label:'Date',value:row=>row.content.date,render:row=>formatP6Date(row.content.date)},
         {key:'status',label:'État',value:row=>row.status==='VALIDATED'?'Validé':'Brouillon',render:row=><P6SemanticBadge label={row.status==='VALIDATED'?'Validé':'Brouillon'} tone={row.status==='VALIDATED'?'success':'neutral'}/>},
-      ]} actions={row=><P6Button disabled={working||Boolean(recovery)} onClick={()=>{setSelectedId(row.id);setViewing(true);}}>Voir</P6Button>}/>
-      {!recovery&&(editor || viewing && selected || pending) && <P6Drawer title={projectRecordLabels[editor?.kind ?? pending?.version.kind ?? selected!.kind]} subtitle={data.currentSnapshot.project.code} onClose={closeDrawer} maxWidthClassName="max-w-5xl">
+      ]} actions={row=><P6Button disabled={working||Boolean(recovery)||!freshDetail} onClick={()=>openVersion(row)}>Voir</P6Button>}/>
+      {freshDetail&&requestedVersion.length>0&&!referencedVersion&&<p role="status" className="text-sm">{text('Version indisponible dans ce projet.','Version unavailable in this project.')}</p>}
+      {!recovery&&(editor || (viewing || referencedVersion) && selected || pending) && <P6Drawer title={projectRecordLabels[editor?.kind ?? pending?.version.kind ?? selected!.kind]} subtitle={data.currentSnapshot.project.code} onClose={closeDrawer} maxWidthClassName="max-w-5xl">
         {pending ? <P6BusinessForm dirty={Boolean(reason.trim())} valid={Boolean(reason.trim())} submitLabel={pending.operation==='VALIDATE_PROJECT_RECORD'?'Valider':'Créer la nouvelle version'} onCancel={()=>setPending(null)} onSave={()=>command(pending.operation,pending.version.id,pending.operation==='VALIDATE_PROJECT_RECORD'?{revision:pending.version.revision}:{})}>
           <p className="text-sm">{pending.operation==='VALIDATE_PROJECT_RECORD'?'La validation fige cette version, son snapshot et son signataire. Elle ne constitue pas une décision GO de gate.':'La nouvelle version conserve le compte rendu validé et repart en brouillon sans signature copiée.'}</p><label className="block text-sm">Motif *<input required className={goldenInputClassName} value={reason} onChange={event=>setReason(event.target.value)} maxLength={2000}/></label>
         </P6BusinessForm> : editor ? <P6BusinessForm dirty={dirty} valid={Boolean(reason.trim() && content.title?.trim())} onCancel={()=>setEditor(null)} onSave={()=>command(editor.version?'SAVE_PROJECT_RECORD':'CREATE_PROJECT_RECORD',editor.version?.id ?? projectId,editor.version?{revision:editor.version.revision,content:editor.content}:{kind:editor.kind,content:editor.content})}>
           <p className="text-xs">Brouillon progressif. Le serveur contrôle chaque référence au même tenant/projet ; la validation requiert les informations obligatoires. Les sources WBS restent en lecture seule.</p>{editor.kind==='BASELINE'&&snapshot&&<ProjectBaselineSnapshot snapshot={snapshot} people={people} canExport={canExport}/>} {sections}<label className="block text-sm">Motif *<input required className={goldenInputClassName} value={reason} onChange={event=>setReason(event.target.value)} maxLength={2000}/></label>
         </P6BusinessForm> : selected && <>
           <div className="mb-3 flex flex-wrap gap-2">{canEditRecord && selected.status==='DRAFT' && <P6Button onClick={()=>start(selected.kind,selected)}>Modifier</P6Button>}{canEditRecord && <P6Button onClick={()=>{setPending({operation:'REVISE_PROJECT_RECORD',version:structuredClone(selected)});setReason('');}}>Nouvelle version</P6Button>}{canApproveRecord && selected.status==='DRAFT' && <P6Button onClick={()=>{setPending({operation:'VALIDATE_PROJECT_RECORD',version:structuredClone(selected)});setReason('');}}>Valider</P6Button>}</div>
-          <label className="mb-3 block text-sm">Version<select className={`${goldenDatasetSelectClassName} ml-2`} value={selected.id} onChange={event=>setSelectedId(event.target.value)}>{data.versions.filter(version=>version.kind===selected.kind).map(version=><option key={version.id} value={version.id}>V{version.version} · {version.status==='VALIDATED'?'Validée':'Brouillon'}</option>)}</select></label>
+          <label className="mb-3 block text-sm">Version<select className={`${goldenDatasetSelectClassName} ml-2`} value={selected.id} disabled={!freshDetail} onChange={event=>{
+           const version=data.versions.find(item=>item.id===event.target.value);
+           if(version)openVersion(version);
+          }}>{data.versions.filter(version=>version.kind===selected.kind).map(version=><option key={version.id} value={version.id}>V{version.version} · {version.status==='VALIDATED'?'Validée':'Brouillon'}</option>)}</select></label>
           <P6PropertyGrid columns={2} items={[{label:'État',value:selected.status==='VALIDATED'?'Validé':'Brouillon'},{label:'Auteur',value:selected.created_by},{label:'Mis à jour',value:formatP6DateTime(selected.updated_at)},{label:'Validation',value:selected.validated_at?`${formatP6DateTime(selected.validated_at)} · ${selected.validated_by}`:'Non validé'},{label:'Motif',value:selected.reason}]}/>{selected.kind==='BASELINE'&&<ProjectBaselineSnapshot snapshot={selected.snapshot} people={people} canExport={canExport}/>} {sections}
         </>}
       </P6Drawer>}
