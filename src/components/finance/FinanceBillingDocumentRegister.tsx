@@ -10,6 +10,7 @@ import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {useAuth} from '@/lib/AuthContext';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
+import {FinanceBillingBlAvailabilityLookup} from './FinanceBillingBlReceipt';
 import {createClient} from '@/lib/supabase/client';
 import type {BillingDraftKind} from '@/lib/finance/billingDraftRead';
 import {
@@ -84,6 +85,7 @@ function BillingRegisterView(props:Props&{actorId:string}) {
         {english?'Issued documents · Steering':'Documents émis · COPIL'}
       </P6Button>
     </div>}
+    {props.kind==='bl'&&<FinanceBillingBlAvailabilityLookup organizationId={props.organizationId} language={english?'EN':'FR'} canRecord/>}
     <BillingDocumentRegister key={view} {...props} view={view}/>
   </>;
 }

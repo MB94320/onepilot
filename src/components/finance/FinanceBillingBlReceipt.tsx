@@ -34,7 +34,7 @@ const copy = {
     loading: 'Lecture du BL…', retry: 'Réessayer', receivedOn: 'Acceptation constatée le',
     line: 'Ligne BL', unit: 'Unité', qty: 'Quantité restante', amount: 'Solde HT',
     units: ['Heure', 'Jour', 'Unité', 'Forfait', '%'],
-    reference: 'Référence du BL', lookup: 'Consulter le solde', oldReference: 'Référence BL introuvable.',
+    reference: 'Référence du BL', lookup: 'Consulter le solde', open: 'Ouvrir le BL émis', oldReference: 'Référence BL introuvable.',
     selectLine: 'Choisir cette ligne', currencyMismatch: 'Devise différente du BdF.',
     unitMismatch: 'Unité différente de la ligne BdF.', consumed: 'Quantité restante épuisée.',
     proof: 'Preuve PDF et version GED', select: 'Choisir une preuve', view: 'Consulter la preuve dans la GED',
@@ -58,7 +58,7 @@ const copy = {
     loading: 'Loading delivery note…', retry: 'Retry', receivedOn: 'Acceptance recorded for',
     line: 'Delivery line', unit: 'Unit', qty: 'Remaining quantity', amount: 'Balance excl. tax',
     units: ['Hour', 'Day', 'Unit', 'Fixed price', '%'],
-    reference: 'Delivery note reference', lookup: 'Check balance', oldReference: 'Delivery note not found.',
+    reference: 'Delivery note reference', lookup: 'Check balance', open: 'Open issued delivery note', oldReference: 'Delivery note not found.',
     selectLine: 'Choose this line', currencyMismatch: 'Currency differs from the billing request.',
     unitMismatch: 'Unit differs from the billing request line.', consumed: 'No quantity remains on this line.',
     proof: 'PDF evidence and document version', select: 'Choose evidence', view: 'Open the evidence catalogue entry',
@@ -94,21 +94,23 @@ function useBlAvailability(organizationId: string, reference: string | null) {
   return {query, key, userId: rawUser?.id};
 }
 
-export function FinanceBillingBlAvailabilityLookup({organizationId, language, allocation}: Scope & {allocation?: AllocationChoice}) {
+export function FinanceBillingBlAvailabilityLookup({organizationId, language, allocation, canRecord = false}: Scope & {
+  allocation?: AllocationChoice; canRecord?: boolean;
+}) {
   const labels = copy[language];
   const [typed, setTyped] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const reference = billingBlReference(typed);
-  return <section className="space-y-2" aria-label={labels.billable}>
+  return <section className="space-y-2" aria-label={canRecord ? labels.title : labels.billable}>
     <div className="flex flex-wrap items-end gap-2">
       <label className="text-sm">{labels.reference}
         <input className={goldenInputClassName} placeholder="BL-2026-001" value={typed} maxLength={billingBlReferenceMaxLength}
           onChange={event => {setTyped(event.target.value); setSelected(null);}}
           onKeyDown={event => {if (event.key === 'Enter') {event.preventDefault(); if (reference) setSelected(reference);}}} />
       </label>
-      <P6Button type="button" disabled={!reference} onClick={() => setSelected(reference)}>{labels.lookup}</P6Button>
+      <P6Button type="button" disabled={!reference} onClick={() => setSelected(reference)}>{canRecord ? labels.open : labels.lookup}</P6Button>
     </div>
-    {selected && <BlAvailability key={selected} organizationId={organizationId} reference={selected} language={language} allocation={allocation} />}
+    {selected && <BlAvailability key={selected} organizationId={organizationId} reference={selected} language={language} allocation={allocation} canRecord={canRecord} />}
   </section>;
 }
 

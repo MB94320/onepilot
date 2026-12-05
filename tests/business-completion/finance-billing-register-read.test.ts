@@ -114,6 +114,8 @@ function renderRegister(language:'FR'|'EN',queryError?:string,activeTenant=tenan
    '@/lib/p6-ui/formatters':formatters,
    '@/lib/supabase/client':{createClient:()=>assert.fail('SSR should never send a live request')},
    '@/lib/finance/billingDocumentRegister':billing,
+   './FinanceBillingBlReceipt':{FinanceBillingBlAvailabilityLookup:(props:{organizationId:string;canRecord:boolean})=>
+     React.createElement('span',{'data-evidence-tenant':props.organizationId,'data-evidence-review':props.canRecord})},
  };
  const fallback=createRequire(import.meta.url);
  const exported:{FinanceBillingDocumentRegister?:React.ComponentType<{organizationId:string;kind:'bl';projects:never[]}>}={};
@@ -128,6 +130,7 @@ test('mounts the read-only register with guarded copy and pagination and separat
  assert.equal(queryCount,1);
  assert.match(html,/data-copy="true" data-export="false"/);
  assert.match(html,/N° BL BL-2026-001/);
+ assert.match(html,/data-evidence-tenant="10000000-0000-0000-0000-000000000001" data-evidence-review="true"/);
  assert.match(html,/Page<!-- --> 1|Page 1|Page <!-- -->1/);
  assert.match(html,/Suivante/);
  assert.match(renderRegister('FR','PGRST202').html,/indisponible sur ce serveur/);
