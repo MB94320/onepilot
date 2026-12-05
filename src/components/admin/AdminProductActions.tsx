@@ -161,9 +161,11 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
  const currentExpiry=membership?.ends_at?Date.parse(membership.ends_at):0;
  const validExpiry=Number.isFinite(expiryTime)&&expiryTime>currentExpiry;
  const auditRules=options.auditDelegations?.filter(grant=>grant.user_id===row.id)??[];
+ const recipientRole=membership?.role??"";
+ const recipientDelegationOptions=adminDelegationOptionsForRecipient(context.accessDelegationOptions??[],recipientRole);
  const delegationAvailable=context.scope==="tenant"&&Boolean(context.activeTenantId&&context.tenantReference)&&
-  Array.isArray(context.accessDelegationOptions)&&["manager","member","user","external"].includes(membership?.role??"");
- const recipientDelegationOptions=adminDelegationOptionsForRecipient(context.accessDelegationOptions??[],membership?.role??"");
+  Array.isArray(context.accessDelegationOptions)&&
+  (["manager","member","user","external"].includes(recipientRole)||recipientDelegationOptions.length>0);
  const auditAvailable=context.scope==="tenant"&&context.canManageAuditDelegations===true&&options.auditDelegations!==undefined;
  const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState("");const [success,setSuccess]=useState("");
  const actorProtected=row.id===context.actorId || String(row.role).includes("Platform Superadmin") || !eligible.length;
