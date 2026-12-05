@@ -2,7 +2,6 @@
 
 import {useState} from "react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
-import {FinanceWorkingCapitalCurrency} from "@/components/finance/FinanceWorkingCapitalCurrency";
 import {P6Button, P6CoverageNotice} from "@/components/p6/P6Primitives";
 import {formatP6Date, formatP6Number} from "@/lib/p6-ui/formatters";
 import {createClient} from "@/lib/supabase/client";
@@ -100,6 +99,10 @@ async function statementRequest(scope: WorkingCapitalScope, action: "get" | "sav
 
 export type WorkingCapitalStatementRevision = {snapshot: WorkingCapitalSnapshot; revision: number};
 
+export function workingCapitalHistoryQueryKey(actorId: string, scope: WorkingCapitalScope) {
+  return ["finance-bfr-statements", actorId, scope.organizationId, scope.asOf, scope.currency];
+}
+
 type Props = {
   language: Language; actorId: string; scope: WorkingCapitalScope; candidate: WorkingCapitalSnapshot | null;
   formatMinor: (value: number | null) => string;
@@ -119,7 +122,7 @@ export function FinanceWorkingCapitalHistory({language, actorId, scope, candidat
   const [comparisonDate, setComparisonDate] = useState("");
   const [priorDate, setPriorDate] = useState("");
   const cache = useQueryClient();
-  const key = ["finance-bfr-statements", actorId, scope.organizationId, scope.asOf, scope.currency];
+  const key = workingCapitalHistoryQueryKey(actorId, scope);
   const history = useQuery({queryKey: key, queryFn: ({signal}) => statementRequest(scope, "get", undefined, undefined, signal),
     enabled: opened, retry: false, gcTime: 0});
   const comparison = useQuery({queryKey: ["finance-bfr-comparison", actorId, scope.organizationId, scope.legalEntityId, priorDate, scope.currency],
@@ -192,9 +195,6 @@ export function FinanceWorkingCapitalHistory({language, actorId, scope, candidat
         {error.message !== "42501" && <P6Button onClick={reload} disabled={busy}>{labels.reload}</P6Button>}
       </P6CoverageNotice>}
       {state && !history.isError && <>
-        {state.reportingPolicy !== "unavailable" && <FinanceWorkingCapitalCurrency
-          key={`${actorId}:${scope.organizationId}:${scope.asOf}:${scope.currency}`}
-          language={language} actorId={actorId} scope={scope} onChanged={() => {void history.refetch();}} />}
         {state.canWrite ? candidate && <>
           <p>{labels.sending}</p>
           <P6Button variant="primary" loading={save.isPending} disabled={busy || !!save.error}

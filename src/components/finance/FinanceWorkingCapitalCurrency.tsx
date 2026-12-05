@@ -20,7 +20,8 @@ const copy = {
     negative: "Autoriser les montants négatifs", yes: "Oui", no: "Non", propose: "Proposer la règle", approve: "Approuver la révision", reject: "Rejeter la révision",
     pending: "Proposition à approuver par un second acteur habilité.", approved: "Règle approuvée.",
     rejected: "Dernière proposition rejetée.", loading: "Lecture de la règle…",
-    error: "Configuration de devise indisponible.", conflict: "La règle a changé. Rechargez avant de poursuivre.",
+    error: "Configuration de devise indisponible.", denied: "La règle de devise exige une session AAL2 et le droit de lecture Finance.",
+    conflict: "La règle a changé. Rechargez avant de poursuivre.",
     saved: "Proposition enregistrée.", confirmed: "Révision approuvée.", reload: "Recharger",
     wrongScope: "Sélectionnez la devise et un arrêté couvert par cette proposition pour l’approuver."},
   EN: {title: "Reporting currency", from: "Effective from", to: "Effective until (optional)", decimals: "Decimal places",
@@ -28,16 +29,20 @@ const copy = {
     negative: "Allow negative amounts", yes: "Yes", no: "No", propose: "Propose policy", approve: "Approve revision", reject: "Reject revision",
     pending: "An authorised second actor must approve this proposal.", approved: "Policy approved.",
     rejected: "The latest proposal was rejected.", loading: "Loading policy…",
-    error: "Reporting currency configuration is unavailable.", conflict: "The policy changed. Reload before continuing.",
+    error: "Reporting currency configuration is unavailable.", denied: "The currency policy requires an AAL2 session and Finance read access.",
+    conflict: "The policy changed. Reload before continuing.",
     saved: "Proposal saved.", confirmed: "Revision approved.", reload: "Reload",
     wrongScope: "Select the proposal’s currency and a reporting date it covers to approve it."},
 } as const;
 
 async function readPolicy(tenant: string, signal: AbortSignal) {
   const db = createClient();
-  const decision = (permission: "WRITE" | "APPROVE") => db.rpc("p6one_authorize" as never, {
+  const decision = (permission: "READ" | "WRITE" | "APPROVE") => db.rpc("p6one_authorize" as never, {
     p_organization_id: tenant, p_module_key: "finance", p_permission_key: permission, p_scope_key: "tenant", p_scope_id: null,
   } as never).abortSignal(signal);
+  const [assurance, read] = await Promise.all([db.auth.mfa.getAuthenticatorAssuranceLevel(), decision("READ")]);
+  if (assurance.error || read.error) throw Error("FINANCE_REPORTING_POLICY_UNAVAILABLE");
+  if (assurance.data.currentLevel !== "aal2" || read.data !== true) throw Error("42501");
   const [record, write, approve] = await Promise.all([
     db.from("p6_money_configuration_versions" as never)
       .select("organization_id,kind,record_id,revision,state,document,proposed_by")
@@ -104,7 +109,7 @@ export function FinanceWorkingCapitalCurrency({language, actorId, scope, onChang
     <summary className="cursor-pointer rounded font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">{labels.title}</summary>
     {opened && <>
       {lookup.isFetching && <p role="status">{labels.loading}</p>}
-      {error && <P6CoverageNotice title={error.message === "40001" ? labels.conflict : labels.error} tone="warning">
+      {error && <P6CoverageNotice title={error.message === "42501" ? labels.denied : error.message === "40001" ? labels.conflict : labels.error} tone="warning">
         <P6Button onClick={() => {mutation.reset(); void lookup.refetch();}} disabled={busy}>{labels.reload}</P6Button>
       </P6CoverageNotice>}
       {policy && <p role="status">{policy.document.reporting_currency} · {formatP6Date(policy.document.effective_from, {locale})}

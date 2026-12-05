@@ -1,7 +1,9 @@
 "use client";
 
 import {useState, type ChangeEvent} from "react";
-import {FinanceWorkingCapitalHistory, type WorkingCapitalStatementRevision} from "./FinanceWorkingCapitalHistory";
+import {useQueryClient} from "@tanstack/react-query";
+import {FinanceWorkingCapitalCurrency} from "./FinanceWorkingCapitalCurrency";
+import {FinanceWorkingCapitalHistory, workingCapitalHistoryQueryKey, type WorkingCapitalStatementRevision} from "./FinanceWorkingCapitalHistory";
 import {P6Button, P6CoverageNotice} from "@/components/p6/P6Primitives";
 import {formatP6Date, formatP6Number} from "@/lib/p6-ui/formatters";
 import {useAuth} from "@/lib/AuthContext";
@@ -107,6 +109,7 @@ function minorMoney(value: number | null, currency: string, locale: string, fall
 export function FinanceWorkingCapitalPreview({language, scope}: {language: "FR" | "EN"; scope: FinanceWorkingCapitalScope}) {
   const labels = copy[language];
   const {rawUser} = useAuth();
+  const queryClient = useQueryClient();
   const locale = language === "FR" ? "fr" : "en";
   const [currency, setCurrency] = useState(scope.currencies.length === 1 ? scope.currencies[0] : "");
   const [date, setDate] = useState(scope.reportingDate);
@@ -299,6 +302,9 @@ export function FinanceWorkingCapitalPreview({language, scope}: {language: "FR" 
         </details>
         <P6Button onClick={clear}>{labels.clear}</P6Button>
       </section>}
+      {canPreview && rawUser?.id && <FinanceWorkingCapitalCurrency key={JSON.stringify([rawUser.id, scope.organizationId, date, currency])}
+        language={language} actorId={rawUser.id} scope={selection}
+        onChanged={() => {void queryClient.invalidateQueries({queryKey: workingCapitalHistoryQueryKey(rawUser.id, selection), exact: true});}} />}
       {canPreview && rawUser?.id && <FinanceWorkingCapitalHistory key={JSON.stringify([rawUser.id, scope.organizationId, date, currency])}
         language={language} actorId={rawUser.id} scope={selection}
         formatMinor={amount => minorMoney(amount, currency, locale, labels.unavailable)}
