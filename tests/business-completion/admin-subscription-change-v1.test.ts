@@ -34,7 +34,7 @@ function moduleFor(file:string,deps:Record<string,unknown>){
  return exports;
 }
 
-function mountHandler({before=former,after=fresh,received=receipt,denied=false}={}){
+function mountHandler({before=former,after=fresh,received=receipt,denied=false,cutoverRequired=false}={}){
  let writes=0;
  const reads:Array<{columns:string;equals:Record<string,unknown>}>=[];
  const from=(table:string)=>{
@@ -57,13 +57,14 @@ function mountHandler({before=former,after=fresh,received=receipt,denied=false}=
    assert.equal(args.p_target,old);
    assert.equal(args.p_tenant,tenant);
    writes++;
+   if(cutoverRequired)return {error:{code:'42501',message:'ADMIN_CUTOVER_REQUIRED'},data:null};
    return {error:null,data:{result:received}};
   }})},
   '@/lib/subscription/accountSubscriptionConfirmation':{accountSubscriptionReceipt},
  });
  const handle=mod.handleAdminCommand as (request:Request,scope:'platform')=>Promise<Response>;
- const submit=()=>handle(new Request('http://example.test/api/platform/admin/commands',{
-  method:'POST',headers:{origin:'http://example.test','sec-fetch-site':'same-origin'},body:JSON.stringify(command),
+ const submit=(input:unknown=command)=>handle(new Request('http://example.test/api/platform/admin/commands',{
+  method:'POST',headers:{origin:'http://example.test','sec-fetch-site':'same-origin'},body:JSON.stringify(input),
  }),'platform');
  return {submit,reads,writes:()=>writes};
 }
@@ -83,6 +84,23 @@ test('the command checks the displayed current contract and verifies the exact n
  const denied=mountHandler({denied:true});
  assert.equal((await denied.submit()).status,403);
  assert.equal(denied.writes(),0);
+});
+
+test('a provider cutover denial has no fallback and a user-supplied attestation never reaches the database',async()=>{
+ const provider={...former,source:'stripe'};
+ const protectedContract=mountHandler({before:provider,cutoverRequired:true});
+ const rejected=await protectedContract.submit();
+ assert.equal(rejected.status,403);
+ assert.equal((await rejected.json()).error,'ADMIN_CUTOVER_REQUIRED');
+ assert.equal(protectedContract.writes(),1);
+ assert.deepEqual(protectedContract.reads.map(read=>read.equals),[{organization_id:tenant,is_current:true}]);
+
+ const untrusted=mountHandler({before:provider});
+ const forged=await untrusted.submit({...command,payload:{...command.payload,provider_event_id:'local-fixture-event'}});
+ assert.equal(forged.status,400);
+ assert.equal((await forged.json()).error,'VALIDATION_ERROR');
+ assert.equal(untrusted.writes(),0);
+ assert.equal(untrusted.reads.length,0);
 });
 
 test('a historical, foreign or mismatched replacement leaves verification pending',async()=>{
