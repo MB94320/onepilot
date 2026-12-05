@@ -3,6 +3,9 @@
 \set billing_bl_keep_public on
 \ir ../../../../tests/business-completion/billing-bl-acceptance.pg.sql
 
+CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE
+ AS $auth$ SELECT jsonb_build_object('aal',coalesce(current_setting('p6one.test_jwt_aal',true),'aal2')) $auth$;
+
 ALTER TABLE public.platform_document_catalog ADD COLUMN phase text, ADD COLUMN version text;
 ALTER TABLE public.document_versions ADD COLUMN classification text;
 ALTER TABLE storage.objects ADD COLUMN owner_id text;
@@ -13,7 +16,7 @@ INSERT INTO storage.buckets VALUES ('p6one-demo360-private',false);
 ALTER TABLE public.platform_document_catalog ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.document_versions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA storage,auth TO authenticated;
+GRANT USAGE ON SCHEMA storage,auth,p6one_session_read TO authenticated;
 GRANT SELECT,INSERT,UPDATE,DELETE ON public.platform_document_catalog,public.document_versions,storage.objects TO authenticated;
 CREATE POLICY fixture_documents_broad ON public.platform_document_catalog FOR ALL TO authenticated USING (true) WITH CHECK(true);
 CREATE POLICY fixture_versions_broad ON public.document_versions FOR ALL TO authenticated USING (true) WITH CHECK(true);
@@ -38,6 +41,7 @@ CREATE OR REPLACE FUNCTION public.p6one_authorize(org uuid, module text, permiss
 $fixture$;
 SET LOCAL p6one.test_actor='10000000-0000-0000-0000-000000000011';
 SET LOCAL p6one.test_aal2='yes';
+SET LOCAL p6one.test_jwt_aal='aal2';
 SET LOCAL p6one.test_customer_read='yes';
 SET LOCAL p6one.test_approval='yes';
 SET LOCAL p6one.test_document_read='yes';
@@ -79,6 +83,17 @@ BEGIN
   RAISE EXCEPTION 'AAL1 reservation allowed';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('p6one.test_aal2','yes',true);
+ PERFORM set_config('p6one.test_jwt_aal','aal1',true);
+ PERFORM p6one_session_read.require_active(true);
+ BEGIN
+  PERFORM public.p6one_billing_document_prepare_bl_evidence_intake(v_tenant,v_ref,v_request);
+  RAISE EXCEPTION 'AAL1 without an active factor passed explicit intake guard';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+  PERFORM public.p6one_billing_document_bl_evidence_diagnostic(v_tenant,v_ref);
+  RAISE EXCEPTION 'AAL1 without an active factor passed explicit diagnostic guard';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('p6one.test_jwt_aal','aal2',true);
  PERFORM set_config('p6one.test_document_write','no',true);
  BEGIN
   PERFORM public.p6one_billing_document_prepare_bl_evidence_intake(v_tenant,v_ref,v_request);
@@ -118,6 +133,13 @@ BEGIN
    VALUES(v_data->>'bucket',v_data->>'path','historical-writer','{}');
   RAISE EXCEPTION 'Another actor reserved path accepted';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('p6one.test_jwt_aal','aal1',true);
+ BEGIN
+  INSERT INTO storage.objects(bucket_id,name,owner_id,metadata)
+   VALUES(v_data->>'bucket',v_data->>'path',auth.uid()::text,'{"mimetype":"application/pdf","size":1000}');
+  RAISE EXCEPTION 'AAL1 without an active factor bypassed Storage intake guard';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('p6one.test_jwt_aal','aal2',true);
  INSERT INTO storage.objects(bucket_id,name,owner_id,metadata)
    VALUES(v_data->>'bucket',v_data->>'path',auth.uid()::text,'{"mimetype":"application/pdf","size":1000}');
  IF public.p6one_billing_document_prepare_bl_evidence_intake(v_tenant,v_ref,v_request)->>'status'<>'uploaded_unverified'

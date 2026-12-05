@@ -16,7 +16,8 @@ DECLARE
  v_bl uuid;
  v_status text;
 BEGIN
- IF public.p6one_authorize(p_tenant,'documents','WRITE','tenant',NULL) IS NOT TRUE
+ IF (auth.jwt()->>'aal') IS DISTINCT FROM 'aal2'
+ OR public.p6one_authorize(p_tenant,'documents','WRITE','tenant',NULL) IS NOT TRUE
  THEN RAISE EXCEPTION 'BL_EVIDENCE_INTAKE_DENIED' USING ERRCODE='42501'; END IF;
  v_bl:=(p6one_billing_drafts.read_accepted_bl_source(p_tenant,p_reference,false)->>'id')::uuid;
  WITH documents AS MATERIALIZED (

@@ -27,6 +27,7 @@ CREATE OR REPLACE FUNCTION p6one_finance_period.scope_allowed(org uuid, scope te
 BEGIN;
 SET LOCAL p6one.test_actor='10000000-0000-0000-0000-000000000011';
 SET LOCAL p6one.test_aal2='yes';
+SET LOCAL p6one.test_jwt_aal='aal2';
 SET LOCAL p6one.test_customer_read='yes';
 SET LOCAL p6one.test_approval='yes';
 SET LOCAL p6one.test_export='yes';
@@ -71,6 +72,14 @@ BEGIN
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  IF EXISTS(SELECT FROM storage.objects WHERE name=v_path) THEN RAISE EXCEPTION 'AAL1 exposed the PDF'; END IF;
  PERFORM set_config('p6one.test_aal2','yes',true);
+ PERFORM set_config('p6one.test_jwt_aal','aal1',true);
+ PERFORM p6one_session_read.require_active(true);
+ BEGIN
+  PERFORM public.p6one_billing_document_bl_evidence_reviews(v_tenant,v_ref);
+  RAISE EXCEPTION 'AAL1 without an active factor bypassed explicit reviewer guard';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ IF EXISTS(SELECT FROM storage.objects WHERE name=v_path) THEN RAISE EXCEPTION 'AAL1 without an active factor previewed the PDF'; END IF;
+ PERFORM set_config('p6one.test_jwt_aal','aal2',true);
 
  BEGIN
   PERFORM public.p6one_billing_document_bl_evidence_reviews(v_other,v_ref);
@@ -98,6 +107,12 @@ BEGIN
   PERFORM public.p6one_billing_document_approve_bl_evidence(v_tenant,v_ref,v_doc,v_version,v_object,v_uploaded-interval '1 second');
   RAISE EXCEPTION 'Stale file was approved';
  EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ PERFORM set_config('p6one.test_jwt_aal','aal1',true);
+ BEGIN
+  PERFORM public.p6one_billing_document_approve_bl_evidence(v_tenant,v_ref,v_doc,v_version,v_object,v_uploaded);
+  RAISE EXCEPTION 'AAL1 without an active factor approved the verified PDF';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('p6one.test_jwt_aal','aal2',true);
  v_result:=public.p6one_billing_document_approve_bl_evidence(v_tenant,v_ref,v_doc,v_version,v_object,v_uploaded);
  IF v_result->>'status' IS DISTINCT FROM 'approved' OR v_result->>'auditId' IS NULL
  OR v_result->>'objectId' IS DISTINCT FROM v_object::text
@@ -134,4 +149,4 @@ BEGIN
  THEN RAISE EXCEPTION 'Review rollback left extra access or lost data'; END IF;
 END
 $checkpoint$;
-SELECT 'BL_EVIDENCE_REVIEW_ACCEPTANCE_BDF_PASS' AS proof;
+SELECT 'BL_EVIDENCE_REVIEW_ACCEPTANCE_BDF_AAL2_PASS' AS proof;

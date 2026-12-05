@@ -32,14 +32,16 @@ CREATE FUNCTION p6one_billing_drafts.prepare_bl_evidence_intake(p_tenant uuid,p_
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET row_security=off AS $prepare$
 DECLARE
  v_actor uuid:=auth.uid();
- v_bl uuid := (p6one_billing_drafts.read_accepted_bl_source(p_tenant,p_reference,false)->>'id')::uuid;
+ v_bl uuid;
  v_doc uuid;
  v_version uuid;
  v_intake p6one_billing_drafts.bl_evidence_intakes%ROWTYPE;
 BEGIN
  IF p_request IS NULL THEN RAISE EXCEPTION 'BL_EVIDENCE_INTAKE_INVALID' USING ERRCODE='22023'; END IF;
- IF public.p6one_authorize(p_tenant,'documents','WRITE','tenant',NULL) IS NOT TRUE
+ IF (auth.jwt()->>'aal') IS DISTINCT FROM 'aal2'
+ OR public.p6one_authorize(p_tenant,'documents','WRITE','tenant',NULL) IS NOT TRUE
  THEN RAISE EXCEPTION 'BL_EVIDENCE_INTAKE_DENIED' USING ERRCODE='42501'; END IF;
+ v_bl:=(p6one_billing_drafts.read_accepted_bl_source(p_tenant,p_reference,false)->>'id')::uuid;
  PERFORM pg_advisory_xact_lock(hashtextextended(concat('bl-evidence-intake:',p_tenant,':',v_actor,':',p_request),0));
  SELECT * INTO v_intake FROM p6one_billing_drafts.bl_evidence_intakes
  WHERE organization_id=p_tenant AND reserved_by=v_actor AND client_request=p_request;
@@ -91,7 +93,8 @@ BEGIN
  IF p_bucket IS DISTINCT FROM 'p6one-demo360-private' OR p_path IS NULL THEN RETURN p_mode='protect'; END IF;
  SELECT * INTO v_intake FROM p6one_billing_drafts.bl_evidence_intakes WHERE path=p_path;
  IF NOT FOUND THEN RETURN p_mode='protect'; END IF;
- IF p_mode NOT IN ('protect','insert') OR auth.uid() IS DISTINCT FROM v_intake.reserved_by
+ IF p_mode NOT IN ('protect','insert') OR (auth.jwt()->>'aal') IS DISTINCT FROM 'aal2'
+    OR auth.uid() IS DISTINCT FROM v_intake.reserved_by
     OR p_owner IS DISTINCT FROM v_intake.reserved_by::text OR v_intake.expires_at<=clock_timestamp()
     OR public.p6one_authorize(v_intake.organization_id,'documents','WRITE','tenant',NULL) IS NOT TRUE
     OR public.p6one_authorize(v_intake.organization_id,'documents','WRITE','document',v_intake.document_id) IS NOT TRUE

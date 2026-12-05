@@ -31,7 +31,8 @@ DECLARE
  v_bl uuid;
 BEGIN
  PERFORM p6one_session_read.require_active(true);
- IF v_actor IS NULL OR public.p6one_authorize(p_tenant,'documents','APPROVE','tenant',NULL) IS NOT TRUE
+ IF v_actor IS NULL OR (auth.jwt()->>'aal') IS DISTINCT FROM 'aal2'
+ OR public.p6one_authorize(p_tenant,'documents','APPROVE','tenant',NULL) IS NOT TRUE
  THEN RAISE EXCEPTION 'BL_EVIDENCE_REVIEW_DENIED' USING ERRCODE='42501'; END IF;
  v_bl:=(p6one_billing_drafts.read_accepted_bl_source(p_tenant,p_reference,false)->>'id')::uuid;
  RETURN QUERY
