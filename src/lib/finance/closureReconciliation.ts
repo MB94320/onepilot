@@ -1,4 +1,5 @@
 import {dateDay} from "../business/calendar.ts";
+import {closureJournalActions} from "./closureJournalCommands.ts";
 import {financeCollectionCurrencyCode} from "./collectionCurrencyCoverage.ts";
 
 type CutOffKind = "PCA" | "FAE" | "FNP" | "CCA";
@@ -167,7 +168,7 @@ export function importClosureJournal(text: string, scope: {organizationId: strin
 
 export function readClosureJournalSnapshot(value: unknown, scope: {organizationId: string; month: string}) {
   const doc = importObject(value, "journal", ["organizationId", "journalId", "month", "locked", "revision",
-    "completeCoverage", "entries", "limitExceeded"]);
+    "completeCoverage", "entries", "limitExceeded", "canValidate", "canApprove", "reversibleEntryIds", "history"]);
   if (doc.organizationId !== scope.organizationId || doc.journalId !== scope.organizationId) {
     throw new ClosureJournalImportError("organizationId");
   }
@@ -183,7 +184,33 @@ export function readClosureJournalSnapshot(value: unknown, scope: {organizationI
     organizationId: scope.organizationId, journalId: scope.organizationId, month, sourceDocument: "",
   }, true);
   if (!doc.limitExceeded && !reconciled.coverageComplete) throw new ClosureJournalImportError("coverage");
-  return {...reconciled, locked: doc.locked, revision: doc.revision, limitExceeded: doc.limitExceeded};
+  const canValidate = doc.canValidate ?? false;
+  const canApprove = doc.canApprove ?? false;
+  const reversibleEntryIds = doc.reversibleEntryIds ?? [];
+  const rawHistory = doc.history ?? [];
+  if (typeof canValidate !== "boolean" || typeof canApprove !== "boolean" || !Array.isArray(reversibleEntryIds) ||
+      reversibleEntryIds.length > IMPORT_LIMIT_ENTRIES || !Array.isArray(rawHistory) || rawHistory.length > 20 ||
+      ((!doc.locked || doc.limitExceeded || !canValidate) && reversibleEntryIds.length > 0)) {
+    throw new ClosureJournalImportError("journal");
+  }
+  const unreversed = new Set(reconciled.rows.filter(row => row.status === "missing").map(row => row.entryId));
+  const eligible = reversibleEntryIds.map(id => {
+    if (typeof id !== "string" || !unreversed.delete(id)) throw new ClosureJournalImportError("reversibleEntryIds");
+    return id;
+  });
+  const history = rawHistory.map(item => {
+    const event = importObject(item, "history", ["id", "at", "bySelf", "action", "entryId", "reason"]);
+    const action = closureJournalActions.find(action => action === event.action);
+    if (!action || typeof event.id !== "string" || !/^\d{1,20}$/u.test(event.id) ||
+        typeof event.at !== "string" || !Number.isFinite(Date.parse(event.at)) ||
+        typeof event.bySelf !== "boolean" || (event.entryId !== null && typeof event.entryId !== "string") ||
+        (event.reason !== null && (typeof event.reason !== "string" || event.reason.length > 500))) {
+      throw new ClosureJournalImportError("history");
+    }
+    return {id: event.id, at: event.at, bySelf: event.bySelf, action, entryId: event.entryId, reason: event.reason};
+  });
+  return {...reconciled, locked: doc.locked, revision: doc.revision, limitExceeded: doc.limitExceeded,
+    canValidate, canApprove, reversibleEntryIds: eligible, history};
 }
 
 function reconcileJournalDocument(rawEntries: unknown, rawCoverage: unknown,

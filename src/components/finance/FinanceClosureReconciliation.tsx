@@ -8,6 +8,7 @@ import {useAuth} from "@/lib/AuthContext";
 import {CLOSURE_JOURNAL_IMPORT_LIMIT, ClosureJournalImportError, importClosureJournal, readClosureJournalSnapshot} from "@/lib/finance/closureReconciliation";
 import {authorizeP6Copy, authorizeP6Export, type P6ExportPolicy} from "@/lib/p6-ui/exportAuthorization";
 import {createClient} from "@/lib/supabase/client";
+import {FinanceClosureJournalActions} from "./FinanceClosureJournalActions";
 
 const copy = {
   FR: {
@@ -134,6 +135,15 @@ export function FinanceClosureReconciliation({language, organizationId, defaultM
     }
   }
 
+  async function readBackJournal(minimumRevision: number, auditId: string) {
+    if (!actor || !snapshot) return false;
+    const fresh = await requestJournal(organizationId, snapshot.month);
+    if (fresh.revision < minimumRevision || !fresh.history.some(event => event.id === auditId && event.bySelf)) return false;
+    setJournal(current => current?.actor === actor && current.snapshot.month === fresh.month
+      && current.snapshot.revision <= fresh.revision ? {actor, snapshot: fresh} : current);
+    return true;
+  }
+
   async function checkJournalForRestitution() {
     const fresh = await requestJournal(organizationId, month + "-01");
     if (!snapshot || fresh.limitExceeded || fresh.revision !== snapshot.revision ||
@@ -212,6 +222,9 @@ export function FinanceClosureReconciliation({language, organizationId, defaultM
         <p className="break-words font-medium">{snapshot ? labels.journal : result.sourceDocument + " · " + result.journalId} · {result.month}</p>
         {snapshot && <p>{snapshot.locked ? labels.locked : labels.unlocked}</p>}
         <p role="status">{snapshot ? labels.serverCoverage : result.coverageComplete ? labels.complete : labels.partial}</p>
+        {snapshot && !snapshot.limitExceeded && (snapshot.canValidate || snapshot.canApprove || snapshot.history.length > 0) &&
+          <FinanceClosureJournalActions key={actor + ":" + snapshot.month} language={language}
+            scope={{organizationId, month: snapshot.month}} snapshot={snapshot} onReadback={readBackJournal} />}
         {result.rows.length ? closureReconciliationTable(<P6DataTable contextKey="finance-closure-reversals" label={labels.title}
           rows={result.rows.map((row, index) => ({...row, id: String(index)}))} initialDensity="compact"
           canCopy={canCopy} canExport={canExport} exportConfig={{fileName: "p6one-finance-closure-reversals", sheetName: labels.title}}

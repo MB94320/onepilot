@@ -5,7 +5,7 @@
 CREATE TABLE public.canonical_audit_events (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   actor_user_id uuid, organization_id uuid, action_key text, target_type text,
-  target_id uuid, result text, metadata jsonb NOT NULL
+  target_id uuid, result text, metadata jsonb NOT NULL,occurred_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 -- Model the hosted signature without changing the existing review fixture.
 DROP FUNCTION p6one_session_read.require_active(boolean);
@@ -160,11 +160,21 @@ BEGIN
   '{"forecast_to_complete":0,"payment_terms_days":30,"production_amount":150}');
  PERFORM set_config('fixture.action','READ',true);
  BEGIN
+  PERFORM public.p6one_finance_closure_journal(tenant,month,'source',p_source_key=>'BL-2026-001',p_source_line_number=>1);
+  RAISE EXCEPTION 'READ_EXPOSED_FAE_SOURCE';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
   PERFORM public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FAE','EUR',12345,'BL-2026-001',p_evidence_version_id=>evidence,p_source_line_number=>1,p_justification=>evidence_note);
   RAISE EXCEPTION 'READ_CAN_POST';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 
  PERFORM set_config('fixture.action','VALIDATE',true);
+ result := public.p6one_finance_closure_journal(tenant,month,'source',p_source_key=>'BL-2026-001',p_source_line_number=>1);
+ IF result->>'evidenceVersionId' IS DISTINCT FROM evidence::text OR result->>'maximumMinorUnits' IS DISTINCT FROM '15000'
+   OR result->>'ref' IS NOT NULL OR result ? 'binding' OR result ? 'sourceEvidence'
+   OR result->>'lineNumber' IS DISTINCT FROM '1' THEN
+  RAISE EXCEPTION 'UNVERIFIED_OR_EXCESSIVE_FAE_PREVIEW %',result;
+ END IF;
  BEGIN
   PERFORM public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FAE','EUR',0,'BL-2026-001',p_evidence_version_id=>evidence,p_source_line_number=>1,p_justification=>evidence_note);
   RAISE EXCEPTION 'ZERO_ACCEPTED';
@@ -193,7 +203,7 @@ BEGIN
  PERFORM set_config('fixture.documents','allowed',true);
  receipt := public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FAE','EUR',12345,'BL-2026-001',p_evidence_version_id=>evidence,p_source_line_number=>1,p_justification=>evidence_note);
  original := (receipt->>'entryId')::uuid;
- IF original IS NULL OR receipt->>'revision' <> '1' THEN RAISE EXCEPTION 'POST_FAILED'; END IF;
+ IF original IS NULL OR receipt->>'revision' <> '1' OR receipt->>'auditId' IS NULL THEN RAISE EXCEPTION 'POST_FAILED'; END IF;
  IF public.p6one_finance_closure_journal(tenant,month,'post',post_key,0,'FAE','EUR',12345,'BL-2026-001',p_evidence_version_id=>evidence,p_source_line_number=>1,p_justification=>evidence_note) <> receipt THEN
   RAISE EXCEPTION 'REPLAY_WRONG_RECEIPT';
  END IF;
@@ -223,7 +233,9 @@ BEGIN
  EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
  PERFORM set_config('fixture.project','denied',true);
  result := public.p6one_finance_closure_journal(tenant,month,'get');
- IF jsonb_array_length(result->'entries')<>0 THEN RAISE EXCEPTION 'JOURNAL_LEAKED_PROJECT'; END IF;
+ IF jsonb_array_length(result->'entries')<>0 OR jsonb_array_length(result->'history')<>0 THEN
+  RAISE EXCEPTION 'JOURNAL_LEAKED_PROJECT';
+ END IF;
  BEGIN
   PERFORM public.p6one_finance_closure_journal(tenant,month,'lock',lock_key,1);
   RAISE EXCEPTION 'ORGANIZATION_LOCK_IGNORED_PROJECT_AUTHORITY';
@@ -231,6 +243,16 @@ BEGIN
  PERFORM set_config('fixture.project','allowed',true);
  result := public.p6one_finance_closure_journal(tenant,month,'lock',lock_key,1);
  IF result->>'locked' <> 'true' THEN RAISE EXCEPTION 'LOCK_FAILED'; END IF;
+ result := public.p6one_finance_closure_journal(tenant,month,'get');
+ IF result#>>'{reversibleEntryIds,0}' IS DISTINCT FROM original::text OR result#>>'{history,0,action}' IS DISTINCT FROM 'lock'
+   OR result#>>'{history,1,action}' IS DISTINCT FROM 'post' OR result#>>'{history,1,bySelf}' IS DISTINCT FROM 'true'
+   OR result#>>'{history,1,id}' IS DISTINCT FROM receipt->>'auditId' THEN
+  RAISE EXCEPTION 'WRONG_CLOSURE_ACTIONS_OR_AUDIT %',result;
+ END IF;
+ BEGIN
+  PERFORM public.p6one_finance_closure_journal(tenant,month,'source',p_source_key=>'BL-2026-001',p_source_line_number=>1);
+  RAISE EXCEPTION 'LOCKED_MONTH_OFFERS_FAE_PROOF';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
  BEGIN
   PERFORM public.p6_finance_period_command(tenant,project,'update',month,'{"production_amount":160}',
    (period_receipt->>'id')::uuid,(period_receipt->>'updatedAt')::timestamptz);
@@ -273,7 +295,8 @@ BEGIN
   RAISE EXCEPTION 'DOUBLE_REVERSE_ACCEPTED';
  EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
  result := public.p6one_finance_closure_journal(tenant,month,'get');
- IF result#>>'{completeCoverage,through}' IS DISTINCT FROM '2027-01-31'
+ IF jsonb_array_length(result->'reversibleEntryIds')<>0 OR result#>>'{history,0,action}' IS DISTINCT FROM 'reverse'
+  OR result#>>'{completeCoverage,through}' IS DISTINCT FROM '2027-01-31'
   OR result#>>'{entries,0,signedMinorUnits}' IS DISTINCT FROM '12345'
   OR result#>>'{entries,1,signedMinorUnits}' IS DISTINCT FROM '-12345'
   OR result#>>'{entries,1,postedOn}' IS DISTINCT FROM '2027-01-01'

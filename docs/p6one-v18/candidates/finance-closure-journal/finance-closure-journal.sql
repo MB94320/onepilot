@@ -36,10 +36,14 @@ CREATE TABLE p6one_finance_closure.journal_commands (
   organization_id uuid NOT NULL REFERENCES public.organizations(id),
   command_id uuid NOT NULL,
   actor_id uuid NOT NULL,
+  journal_month date NOT NULL,
+  audit_id bigint NOT NULL REFERENCES public.canonical_audit_events(id),
   request jsonb NOT NULL,
   response jsonb NOT NULL,
   PRIMARY KEY (organization_id,command_id)
 );
+CREATE INDEX finance_closure_command_history
+  ON p6one_finance_closure.journal_commands(organization_id,journal_month,audit_id DESC);
 ALTER TABLE p6one_finance_closure.journal_periods ENABLE ROW LEVEL SECURITY;
 ALTER TABLE p6one_finance_closure.journal_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE p6one_finance_closure.journal_commands ENABLE ROW LEVEL SECURITY;
@@ -126,7 +130,7 @@ BEGIN
   v_bl := p6one_billing_drafts.read_accepted_bl_source(p_tenant,p_reference,false);
   SELECT accepted.* INTO v_acceptance FROM p6one_billing_drafts.bl_acceptances accepted
     WHERE accepted.organization_id=p_tenant AND accepted.bl_reference=p_reference
-      AND accepted.evidence_version_id=p_version;
+      AND (p_version IS NULL OR accepted.evidence_version_id=p_version);
   IF NOT FOUND THEN RAISE EXCEPTION 'FINANCE_CLOSURE_BL_NOT_ATTESTED' USING ERRCODE='PT409'; END IF;
   v_binding := p6one_billing_drafts.bl_evidence_binding(p_tenant,(v_bl->>'id')::uuid,
     v_acceptance.evidence_document_id,v_acceptance.evidence_version_id);
@@ -134,18 +138,20 @@ BEGIN
     RAISE EXCEPTION 'FINANCE_CLOSURE_BL_EVIDENCE_CHANGED' USING ERRCODE='PT409';
   END IF;
   IF public.p6one_authorize(p_tenant,'documents','READ','document',v_acceptance.evidence_document_id) IS NOT TRUE
-    OR public.p6one_authorize(p_tenant,'documents','READ','document',p_version) IS NOT TRUE THEN
+    OR public.p6one_authorize(p_tenant,'documents','READ','document',v_acceptance.evidence_version_id) IS NOT TRUE THEN
     RAISE EXCEPTION 'FINANCE_CLOSURE_JOURNAL_DENIED' USING ERRCODE='42501';
   END IF;
   v_line := (v_bl->'lines')->(p_line-1);
   IF v_line IS NULL OR v_line->>'orderLineId' IS NULL
     OR coalesce(v_line->>'projectId',v_bl->>'projectId') IS NULL OR v_line->>'orderId' IS NULL
-    OR v_bl->>'currency' IS DISTINCT FROM p_currency
+    OR (p_currency IS NOT NULL AND v_bl->>'currency' IS DISTINCT FROM p_currency)
+    OR coalesce(v_bl->>'currency','') !~ '^[A-Z]{3}$'
     OR (v_bl->>'periodStart')::date IS NULL OR (v_bl->>'periodEnd')::date IS NULL
     OR (v_bl->>'periodStart')::date<p_month OR (v_bl->>'periodEnd')::date>=p_month+interval '1 month'
     OR (v_bl->>'periodEnd')::date<(v_bl->>'periodStart')::date
     OR v_acceptance.accepted_on<p_month OR v_acceptance.accepted_on>=p_month+interval '1 month'
-    OR (CASE WHEN v_line->>'totalCents' ~ '^[0-9]{1,16}$' THEN p_amount>(v_line->>'totalCents')::bigint
+    OR (CASE WHEN v_line->>'totalCents' ~ '^[0-9]{1,16}$' THEN coalesce(p_amount,1)>(v_line->>'totalCents')::bigint
+      OR (v_line->>'totalCents')::bigint>9007199254740991
       ELSE true END) THEN
     RAISE EXCEPTION 'FINANCE_CLOSURE_BL_LINE_INVALID' USING ERRCODE='22023';
   END IF;
@@ -163,10 +169,29 @@ BEGIN
   RETURN jsonb_build_object('type','acceptedBl','blReference',p_reference,'blLineNumber',p_line,
     'orderId',v_order,'orderLineId',v_line->>'orderLineId','projectId',v_project,
     'acceptedOn',v_acceptance.accepted_on,'documentId',v_acceptance.evidence_document_id,
-    'documentVersionId',p_version,'binding',v_acceptance.evidence_binding,'justification',btrim(p_justification));
+    'documentVersionId',v_acceptance.evidence_version_id,'binding',v_acceptance.evidence_binding,
+    'currency',v_bl->>'currency','maximumMinorUnits',(v_line->>'totalCents')::bigint,'justification',btrim(p_justification));
 END;
 $body$;
 REVOKE ALL ON FUNCTION p6one_finance_closure.validate_fae_evidence(uuid,date,text,integer,uuid,text,bigint,text)
+  FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION p6one_finance_closure.can_approve_journal_month(p_tenant uuid,p_month date) RETURNS boolean
+LANGUAGE sql SET search_path=pg_catalog AS $body$
+  SELECT NOT EXISTS (
+    SELECT FROM (
+      SELECT p.project_id FROM public.project_financial_periods p
+      WHERE p.organization_id=p_tenant AND p.archived_at IS NULL
+        AND p.period_start<p_month+interval '1 month' AND p.period_end>=p_month
+      UNION
+      SELECT j.project_id FROM p6one_finance_closure.journal_entries j
+      WHERE j.organization_id=p_tenant AND j.month=p_month
+    ) project
+    WHERE public.p6one_authorize(p_tenant,'finance','APPROVE','project',project.project_id) IS NOT TRUE
+       OR public.p6one_authorize(p_tenant,'projects','READ','project',project.project_id) IS NOT TRUE
+  );
+$body$;
+REVOKE ALL ON FUNCTION p6one_finance_closure.can_approve_journal_month(uuid,date)
   FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE FUNCTION public.p6one_finance_closure_journal(
@@ -184,10 +209,13 @@ DECLARE
   v_prior p6one_finance_closure.journal_commands%ROWTYPE;
   v_original p6one_finance_closure.journal_entries%ROWTYPE;
   v_entry uuid;
+  v_audit_id bigint;
   v_request jsonb;
   v_result jsonb;
   v_required text;
   v_evidence jsonb;
+  v_can_validate boolean;
+  v_can_approve boolean;
 BEGIN
   IF v_actor IS NULL OR auth.jwt()->>'aal' IS DISTINCT FROM 'aal2' OR p_tenant IS NULL
     OR public.is_organization_member(p_tenant) IS NOT TRUE
@@ -200,14 +228,19 @@ BEGIN
   END IF;
   IF p_month IS NULL OR p_month < DATE '1900-01-01' OR p_month >= DATE '2199-12-01'
     OR extract(day FROM p_month)<>1 OR p_action IS NULL
-    OR p_action NOT IN ('get','post','lock','reopen','reverse') THEN
+    OR p_action NOT IN ('get','source','post','lock','reopen','reverse') THEN
     RAISE EXCEPTION 'FINANCE_CLOSURE_JOURNAL_INPUT' USING ERRCODE='22023';
   END IF;
   v_next := (p_month+interval '1 month')::date;
 
   IF p_action='get' THEN
+    v_can_validate := public.p6one_authorize(p_tenant,'finance','VALIDATE') IS TRUE
+      AND p6one_finance_period.scope_allowed(p_tenant,'finance.margins','edit') IS TRUE;
+    v_can_approve := public.p6one_authorize(p_tenant,'finance','APPROVE') IS TRUE
+      AND p6one_finance_period.scope_allowed(p_tenant,'finance.margins','edit') IS TRUE
+      AND p6one_finance_closure.can_approve_journal_month(p_tenant,p_month) IS TRUE;
     WITH entries AS (
-      SELECT e.id,e.posted_on,e.kind,e.currency,e.signed_minor_units,e.source_key,e.reverses_entry_id
+      SELECT e.id,e.month,e.project_id,e.posted_on,e.kind,e.currency,e.signed_minor_units,e.source_key,e.reverses_entry_id
       FROM p6one_finance_closure.journal_entries e
       WHERE e.organization_id=p_tenant AND e.month IN (p_month,v_next)
         AND public.p6one_authorize(p_tenant,'finance','READ','project',e.project_id) IS TRUE
@@ -220,10 +253,35 @@ BEGIN
         'kind',e.kind,'currency',e.currency,'signedMinorUnits',e.signed_minor_units,
         'reconciliationKey',e.source_key,'status','posted','reversesEntryId',e.reverses_entry_id
       ) ORDER BY e.posted_on,e.id) AS rows FROM entries e
+    ), recent_audit AS (
+      SELECT audit.id,audit.occurred_at,audit.actor_user_id,audit.action_key,audit.target_id,
+        audit.metadata->>'reopenReason' AS reason
+      FROM p6one_finance_closure.journal_commands command
+      JOIN public.canonical_audit_events audit ON audit.id=command.audit_id AND audit.organization_id=command.organization_id
+      WHERE command.organization_id=p_tenant AND command.journal_month=p_month
+        AND audit.target_type='finance_closure_journal' AND audit.result='success'
+        AND audit.action_key IN ('finance.closure.journal.post','finance.closure.journal.reverse',
+          'finance.closure.journal.lock','finance.closure.journal.reopen')
+        AND ((audit.target_id IS NULL AND (audit.actor_user_id=v_actor OR v_can_approve))
+          OR EXISTS (SELECT FROM entries e WHERE e.id=audit.target_id))
+      ORDER BY command.audit_id DESC LIMIT 20
     )
     SELECT jsonb_build_object(
       'organizationId',p_tenant,'journalId',p_tenant,'month',p_month,
       'locked',coalesce(p.locked,false),'revision',coalesce(p.revision,0),
+      'canValidate',v_can_validate,'canApprove',v_can_approve,
+      'reversibleEntryIds',CASE WHEN s.entry_count<=500 AND p.locked AND v_can_validate THEN coalesce((
+        SELECT jsonb_agg(e.id ORDER BY e.id)
+        FROM entries e
+        WHERE e.month=p_month AND e.reverses_entry_id IS NULL
+          AND public.p6one_authorize(p_tenant,'finance','VALIDATE','project',e.project_id) IS TRUE
+          AND NOT EXISTS (SELECT FROM entries reversed WHERE reversed.reverses_entry_id=e.id)
+          AND NOT EXISTS (SELECT FROM p6one_finance_closure.journal_periods later
+            WHERE later.organization_id=p_tenant AND later.month=v_next AND later.locked)
+      ),'[]'::jsonb) ELSE '[]'::jsonb END,
+      'history',coalesce((SELECT jsonb_agg(jsonb_build_object('id',h.id::text,'at',h.occurred_at,
+        'bySelf',h.actor_user_id IS NOT DISTINCT FROM v_actor,'action',split_part(h.action_key,'.',4),
+        'entryId',h.target_id,'reason',h.reason) ORDER BY h.occurred_at DESC,h.id DESC) FROM recent_audit h),'[]'::jsonb),
       'completeCoverage',CASE WHEN s.entry_count<=500 THEN
         jsonb_build_object('from',p_month,'through',(v_next+interval '1 month')::date-1) END,
       'entries',CASE WHEN s.entry_count<=500 THEN coalesce(s.rows,'[]'::jsonb) ELSE '[]'::jsonb END,
@@ -234,10 +292,25 @@ BEGIN
     RETURN v_result;
   END IF;
 
-  v_required := CASE WHEN p_action IN ('post','reverse') THEN 'VALIDATE' ELSE 'APPROVE' END;
+  v_required := CASE WHEN p_action IN ('source','post','reverse') THEN 'VALIDATE' ELSE 'APPROVE' END;
   IF public.p6one_authorize(p_tenant,'finance',v_required) IS NOT TRUE
     OR p6one_finance_period.scope_allowed(p_tenant,'finance.margins','edit') IS NOT TRUE THEN
     RAISE EXCEPTION 'FINANCE_CLOSURE_JOURNAL_DENIED' USING ERRCODE='42501';
+  END IF;
+  IF p_action='source' THEN
+    IF p_source_key IS NULL OR length(p_source_key) NOT BETWEEN 1 AND 145
+      OR p_source_line_number IS NULL OR p_source_line_number NOT BETWEEN 1 AND 200 THEN
+      RAISE EXCEPTION 'FINANCE_CLOSURE_JOURNAL_INPUT' USING ERRCODE='22023';
+    END IF;
+    IF EXISTS (SELECT FROM p6one_finance_closure.journal_periods p
+      WHERE p.organization_id=p_tenant AND p.month=p_month AND p.locked) THEN
+      RAISE EXCEPTION 'FINANCE_CLOSURE_INVALID_STATE' USING ERRCODE='PT409';
+    END IF;
+    v_evidence := p6one_finance_closure.validate_fae_evidence(p_tenant,p_month,p_source_key,p_source_line_number,
+      NULL,NULL,NULL,NULL);
+    RETURN jsonb_build_object('organizationId',p_tenant,'month',p_month,'reference',p_source_key,
+      'lineNumber',p_source_line_number,'acceptedOn',v_evidence->'acceptedOn','currency',v_evidence->'currency',
+      'maximumMinorUnits',v_evidence->'maximumMinorUnits','evidenceVersionId',v_evidence->'documentVersionId');
   END IF;
   IF p_command_id IS NULL OR p_expected_revision IS NULL OR p_expected_revision<0
     OR (p_action='post' AND (
@@ -303,18 +376,8 @@ BEGIN
     RAISE EXCEPTION 'FINANCE_CLOSURE_INVALID_STATE' USING ERRCODE='PT409';
   END IF;
 
-  IF p_action IN ('lock','reopen') AND EXISTS (
-    SELECT FROM (
-      SELECT p.project_id FROM public.project_financial_periods p
-      WHERE p.organization_id=p_tenant AND p.archived_at IS NULL
-        AND p.period_start<v_next AND p.period_end>=p_month
-      UNION
-      SELECT j.project_id FROM p6one_finance_closure.journal_entries j
-      WHERE j.organization_id=p_tenant AND j.month=p_month
-    ) project
-    WHERE public.p6one_authorize(p_tenant,'finance','APPROVE','project',project.project_id) IS NOT TRUE
-       OR public.p6one_authorize(p_tenant,'projects','READ','project',project.project_id) IS NOT TRUE
-  ) THEN
+  IF p_action IN ('lock','reopen')
+    AND p6one_finance_closure.can_approve_journal_month(p_tenant,p_month) IS NOT TRUE THEN
     RAISE EXCEPTION 'FINANCE_CLOSURE_JOURNAL_DENIED' USING ERRCODE='42501';
   END IF;
 
@@ -373,9 +436,11 @@ BEGIN
       v_entry,'success',jsonb_strip_nulls(jsonb_build_object('month',p_month,
         'revision',v_period.revision,'commandId',p_command_id,'reopenReason',btrim(p_reopen_reason),
         'reversesEntryId',p_original_entry_id,'evidenceVersionId',p_evidence_version_id,
-        'sourceLineNumber',p_source_line_number)));
-  INSERT INTO p6one_finance_closure.journal_commands(organization_id,command_id,actor_id,request,response)
-    VALUES (p_tenant,p_command_id,v_actor,v_request,v_result);
+        'sourceLineNumber',p_source_line_number)))
+    RETURNING id INTO v_audit_id;
+  v_result := v_result || jsonb_build_object('auditId',v_audit_id::text);
+  INSERT INTO p6one_finance_closure.journal_commands(organization_id,command_id,actor_id,journal_month,audit_id,request,response)
+    VALUES (p_tenant,p_command_id,v_actor,p_month,v_audit_id,v_request,v_result);
   RETURN v_result;
 END;
 $body$;

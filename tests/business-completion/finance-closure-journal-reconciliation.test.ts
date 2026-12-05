@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {closureAmountMinorUnits, closureJournalWriteArgs, closureSourceArgs, confirmClosureJournalWrite, readVerifiedClosureSource} from "../../src/lib/finance/closureJournalCommands.ts";
 import {FinancePeriodCommandError, throwFinancePeriodConflict} from "../../src/lib/finance/periodCommandServer.ts";
 import {importClosureJournal, readClosureJournalSnapshot} from "../../src/lib/finance/closureReconciliation.ts";
 
@@ -67,4 +68,56 @@ test("locked accounting periods keep a distinct HTTP conflict from stale revisio
         error.code === "FINANCE_PERIOD_CONFLICT" && error.status === 409);
   }
   assert.doesNotThrow(() => throwFinancePeriodConflict({code: "42501", message: "denied"}));
+});
+
+const canonicalScope = {organizationId: "00000000-0000-0000-0000-000000000001", month: "2026-12-01"};
+const canonicalEvidence = "00000000-0000-0000-0000-000000000701";
+const canonicalSelection = {...canonicalScope, reference: "BL-2026-001", lineNumber: 1};
+const verifiedSource = {...canonicalSelection, acceptedOn: "2026-12-30", currency: "EUR", maximumMinorUnits: 15000,
+  evidenceVersionId: canonicalEvidence};
+
+test("the FAE source and the actual write use the same verified BL line and exact evidence version", () => {
+  const request = closureSourceArgs(canonicalSelection);
+  assert.deepEqual(request, {p_tenant: canonicalScope.organizationId, p_month: canonicalScope.month,
+    p_action: "source", p_source_key: canonicalSelection.reference, p_source_line_number: 1});
+  assert.deepEqual(readVerifiedClosureSource(verifiedSource, canonicalSelection), verifiedSource);
+  assert.throws(() => readVerifiedClosureSource({...verifiedSource, lineNumber: 2}, canonicalSelection), /INVALID_RESPONSE/);
+  assert.throws(() => readVerifiedClosureSource({...verifiedSource, acceptedOn: "2027-01-01"}, canonicalSelection), /INVALID_RESPONSE/);
+  const post = {scope: canonicalScope, commandId: "00000000-0000-0000-0000-000000000801", revision: 1,
+    action: "post" as const, source: verifiedSource, amount: 12505, justification: "Vérifié avec les justificatifs"};
+  assert.deepEqual(closureJournalWriteArgs(post), {
+    ...request, p_action: "post", p_command_id: post.commandId, p_expected_revision: 1,
+    p_kind: "FAE", p_currency: "EUR", p_signed_minor_units: 12505, p_evidence_version_id: canonicalEvidence,
+    p_justification: post.justification,
+  });
+  assert.throws(() => closureJournalWriteArgs({...post, amount: 15001}), /JOURNAL_INPUT/);
+  assert.throws(() => closureJournalWriteArgs({...post, scope: {...canonicalScope, month: "2026-11-01"}}), /JOURNAL_INPUT/);
+  assert.throws(() => closureJournalWriteArgs({...post, justification: " "}), /JOURNAL_INPUT/);
+  assert.throws(() => confirmClosureJournalWrite({month: canonicalScope.month, locked: false, revision: 1, entryId: null}, post),
+    /INVALID_RESPONSE/);
+  assert.equal(confirmClosureJournalWrite({month: canonicalScope.month, locked: false,
+    revision: 2, entryId: canonicalEvidence, auditId: "77"}, post).entryId, canonicalEvidence);
+});
+
+test("French and English amount input use exact cents and reject ambiguous amounts", () => {
+  assert.equal(closureAmountMinorUnits("42,09"), 4209);
+  assert.equal(closureAmountMinorUnits("42.09"), 4209);
+  assert.equal(closureAmountMinorUnits("12"), 1200);
+  assert.equal(closureAmountMinorUnits("1 000,00"), null);
+  assert.equal(closureAmountMinorUnits("0"), null);
+  assert.equal(closureAmountMinorUnits("12,095"), null);
+  assert.equal(closureAmountMinorUnits("90071992547409.92"), null);
+});
+
+test("journal controls default closed and only expose extourne targets for unlocked N+1", () => {
+  assert.equal(readClosureJournalSnapshot(snapshot, scope).canValidate, false);
+  assert.equal(readClosureJournalSnapshot(snapshot, scope).canApprove, false);
+  const audit = {id: "998", at: "2026-12-31T12:00:00Z", bySelf: true, action: "lock", entryId: null, reason: null};
+  const openCandidate = {...snapshot, entries: [original], canValidate: true, canApprove: false,
+    reversibleEntryIds: [original.id], history: [audit]};
+  assert.deepEqual(readClosureJournalSnapshot(openCandidate, scope).reversibleEntryIds, [original.id]);
+  assert.deepEqual(readClosureJournalSnapshot(openCandidate, scope).history, [audit]);
+  assert.throws(() => readClosureJournalSnapshot({...openCandidate, locked: false}, scope), /journal/);
+  assert.throws(() => readClosureJournalSnapshot({...openCandidate, entries: [original, reversal]}, scope), /reversibleEntryIds/);
+  assert.throws(() => readClosureJournalSnapshot({...openCandidate, history: [{...audit, action: "other"}]}, scope), /history/);
 });
