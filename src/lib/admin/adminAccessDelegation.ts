@@ -10,6 +10,7 @@ export type AdminProjectDelegationOffer = AdminAccessDelegationOption & {max_end
 export type AdminProjectDelegationScope = "project" | "projects.planning" | "projects.governance" | "resources.staffing" | "resources.absences";
 export const PILOTAGE_ACCESS_SHARING_SCOPE = "pilotage.access_sharing";
 export const FINANCE_OVERVIEW_DELEGATION_SCOPE = "finance.overview";
+export const MANAGER_TEAM_VALIDATION_SCOPE = "team";
 export type AdminTenantDelegationScope = typeof PILOTAGE_ACCESS_SHARING_SCOPE | typeof FINANCE_OVERVIEW_DELEGATION_SCOPE;
 export function isAdminTenantDelegationScope(value:unknown):value is AdminTenantDelegationScope{
  return value===PILOTAGE_ACCESS_SHARING_SCOPE||value===FINANCE_OVERVIEW_DELEGATION_SCOPE;
@@ -98,6 +99,11 @@ export function isAdminAccessDelegationAction(action:string):action is AdminAcce
 }
 function object(value:unknown){
  return value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null;
+}
+export function adminManagerTeamValidation(value:unknown,tenant:string,recipient:string):boolean|null{
+ const row=object(value);
+ return row&&Object.keys(row).length===4&&row.organization_id===tenant&&row.user_id===recipient
+  &&row.scope_key===MANAGER_TEAM_VALIDATION_SCOPE&&typeof row.validated==="boolean"?row.validated:null;
 }
 function option(value:unknown):AdminAccessDelegationOption|null {
  const row=object(value);

@@ -13,7 +13,7 @@ import {delegatedStaffingRelativePath} from "@/lib/business/navigation";
 import {thirdPartyConsultationHref,thirdPartyDelegationObject} from "@/lib/business/thirdPartyConsultation";
 import {isProjectObjectScope,projectObjectConsultationHref,projectObjectDelegationId} from "@/lib/projects/projectObjectConsultation";
 import {
- adminAccessDelegationRule,adminBusinessObjectDelegationOffers,adminDelegationObjectId,adminDelegationExpiry,adminTenantDelegationOffers,adminProjectDelegationOffers,canReactivateDelegation,canShortenDelegation,isShorterDelegationExpiry,isAdminBusinessObjectDelegationOption,isAdminBusinessObjectDelegationScope,isAdminTenantDelegationOption,isAdminTenantDelegationScope,isAdminProjectDelegationOption,isAdminProjectDelegationScope,isAdminPublishedOrderDelegationOption,FINANCE_OVERVIEW_DELEGATION_SCOPE,PILOTAGE_ACCESS_SHARING_SCOPE,PUBLISHED_ORDER_DELEGATION_SCOPE,publishedOrderDelegationObject,sameDelegationOption,validAdminAccessDelegationPayload,
+ adminAccessDelegationRule,adminBusinessObjectDelegationOffers,adminDelegationObjectId,adminDelegationExpiry,adminManagerTeamValidation,adminTenantDelegationOffers,adminProjectDelegationOffers,canReactivateDelegation,canShortenDelegation,isShorterDelegationExpiry,isAdminBusinessObjectDelegationOption,isAdminBusinessObjectDelegationScope,isAdminTenantDelegationOption,isAdminTenantDelegationScope,isAdminProjectDelegationOption,isAdminProjectDelegationScope,isAdminPublishedOrderDelegationOption,FINANCE_OVERVIEW_DELEGATION_SCOPE,MANAGER_TEAM_VALIDATION_SCOPE,PILOTAGE_ACCESS_SHARING_SCOPE,PUBLISHED_ORDER_DELEGATION_SCOPE,publishedOrderDelegationObject,sameDelegationOption,validAdminAccessDelegationPayload,
  type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminAccessDelegationRule,type AdminProjectDelegationOffer,
 } from "@/lib/admin/adminAccessDelegation";
 
@@ -52,6 +52,8 @@ const fr={
  checkingProjectObject:"Vérification de l’objet et de l’échéance…",projectObjectUnavailable:"Impossible de vérifier l’offre pour cet objet.",
  projectObjectDenied:"La lecture de cet objet ne peut pas être attribuée à ce compte.",
  documentScope:"Version GED publiée",documentField:"Identifiant de la version GED",
+ teamCheck:"Vérifier le périmètre Équipe",teamChecking:"Vérification du périmètre Équipe…",
+ teamValid:"Équipe du bénéficiaire confirmée.",teamUnverified:"Aucun périmètre Équipe confirmé pour ce compte.",
  documentRead:"Ce droit couvre une seule version du fichier. Le bénéficiaire doit déjà disposer de la lecture GED et d’une session MFA.",
  checkingProject:"Vérification des droits sur ce projet…",projectUnavailable:"Le catalogue de ce projet est indisponible.",
  projectDenied:"Cette permission ne peut pas être attribuée sur le projet sélectionné.",finishBy:"Échéance maximale",
@@ -89,6 +91,8 @@ const en:typeof fr={
  checkingProjectObject:"Checking the object and expiry…",projectObjectUnavailable:"The offer for this object could not be verified.",
  projectObjectDenied:"Read access for this object cannot be granted to this account.",
  documentScope:"Published document version",documentField:"Document version ID",
+ teamCheck:"Verify team scope",teamChecking:"Checking team scope…",
+ teamValid:"The recipient’s team scope is confirmed.",teamUnverified:"No team scope could be confirmed for this account.",
  documentRead:"This grants access to one file version. The recipient must already have document read access and a verified MFA session.",
  checkingProject:"Checking access to this project…",projectUnavailable:"The catalogue for this project is unavailable.",
  projectDenied:"This permission cannot be granted for the selected project.",finishBy:"Latest expiry",
@@ -104,9 +108,9 @@ function instant(value:string){
  return Number.isFinite(parsed.getTime())?parsed.toISOString():null;
 }
 
-export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientId,recipient,options,projects,canCreate,language,onClose,onSubmit}:{
+export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientId,recipient,options,projects,canCreate,canValidateManagerTeam,language,onClose,onSubmit}:{
  tenantId:string;tenantReference:string;recipientId:string;recipient:string;options:readonly AdminAccessDelegationOption[];
- projects:readonly Project[];canCreate:boolean;language:"FR"|"EN";onClose:()=>void;onSubmit:(input:Input)=>Promise<void>;
+ projects:readonly Project[];canCreate:boolean;canValidateManagerTeam:boolean;language:"FR"|"EN";onClose:()=>void;onSubmit:(input:Input)=>Promise<void>;
 }){
  const copy=adminAccessDelegationCopy[language];
  const locale=language==="EN"?"en":"fr";
@@ -116,6 +120,28 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  const registerKey=JSON.stringify([tenantId,tenantReference,recipientId,readAttempt]);
  const currentRegister=register?.key===registerKey?register:null;
  const rows=currentRegister?.kind==="ready"?currentRegister.rows:null;
+ const [teamRequest,setTeamRequest]=useState<{key:string}|null>(null);
+ const [teamResult,setTeamResult]=useState<{key:string;validated:boolean}|null>(null);
+ const teamStatus=teamResult?.key===registerKey?teamResult:null;
+ const checkingTeam=teamRequest?.key===registerKey&&!teamStatus;
+ useEffect(()=>{
+  if(!canValidateManagerTeam||teamRequest?.key!==registerKey)return;
+  const controller=new AbortController();
+  const query=new URLSearchParams({recipient:recipientId,scope:MANAGER_TEAM_VALIDATION_SCOPE});
+  const url="/api/organizations/"+encodeURIComponent(tenantReference)+"/admin/delegations?"+query;
+  async function checkTeam(){
+   try{
+    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(delegationRegisterTimeoutMs)]);
+    const response=await fetch(url,{cache:"no-store",signal});
+    const validated=response.ok?adminManagerTeamValidation(await response.json(),tenantId,recipientId):null;
+    if(!controller.signal.aborted)setTeamResult({key:registerKey,validated:validated===true});
+   }catch{
+    if(!controller.signal.aborted)setTeamResult({key:registerKey,validated:false});
+   }
+  }
+  void checkTeam();
+  return ()=>controller.abort();
+ },[canValidateManagerTeam,recipientId,registerKey,teamRequest,tenantId,tenantReference]);
  const [operation,setOperation]=useState<"create"|"extend"|"shorten"|"suspend"|"reactivate"|"revoke">("create");
  const [moduleKey,setModuleKey]=useState("");
  const [optionSelection,setOptionSelection]=useState("");
@@ -278,6 +304,14 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
      })}
     </ul>}
    </section>
+   {canValidateManagerTeam&&<div className="space-y-1">
+    <P6Button type="button" disabled={saving||checkingTeam} onClick={()=>{setTeamResult(null);setTeamRequest({key:registerKey});}}>
+     {copy.teamCheck}
+    </P6Button>
+    {(checkingTeam||teamStatus)&&<p role="status" className="text-xs">
+     {checkingTeam?copy.teamChecking:teamStatus?.validated?copy.teamValid:copy.teamUnverified}
+    </p>}
+   </div>}
    {Boolean(selectableOptions.length||rows.length)&&<label className="grid gap-1 text-sm">
     {copy.operation}<select value={operation} disabled={saving} className={goldenInputClassName}
      onChange={event=>{const value=event.target.value;if(value==="create"||value==="extend"||value==="shorten"||value==="suspend"||value==="reactivate"||value==="revoke"){setOperation(value);setGrantId("");setEndsAt("");setDuration("");setError("");}}}>

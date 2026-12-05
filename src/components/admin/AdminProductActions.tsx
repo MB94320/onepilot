@@ -250,6 +250,7 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
    <AdminAccessDelegationDialog tenantId={context.activeTenantId} tenantReference={context.tenantReference}
     recipientId={row.id} recipient={String(row.full_name??row.id)} options={recipientDelegationOptions} projects={options.projects}
     canCreate={membership?.status==="active"&&recipientDelegationOptions.length>0}
+    canValidateManagerTeam={membership?.status==="active"&&["manager","member","user"].includes(recipientRole)}
     language={english?"EN":"FR"} onClose={()=>setDelegationsOpen(false)} onSubmit={async input=>{
      await runCommand(context,input);setDelegationsOpen(false);
      setSuccess(english?"Delegation saved, audited and verified.":"Délégation enregistrée, auditée et confirmée par seconde lecture.");

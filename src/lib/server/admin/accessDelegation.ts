@@ -1,11 +1,21 @@
 import "server-only";
 import {adminAccessDelegationGrantIds,adminAccessDelegationRule,adminBusinessObjectDelegationOffers,adminDelegationObjectId,adminTenantDelegationOffers,adminProjectDelegationOffers,isAdminBusinessObjectDelegationOption,isAdminBusinessObjectDelegationScope,isAdminTenantDelegationOption,isAdminTenantDelegationScope,sameDelegationOption,type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminBusinessObjectDelegationScope,type AdminProjectDelegationScope,type AdminTenantDelegationScope} from "@/lib/admin/adminAccessDelegation";
 import type {createClient} from "@/lib/supabase/server";
+import {adminManagerTeamValidation,MANAGER_TEAM_VALIDATION_SCOPE} from "@/lib/admin/adminAccessDelegation";
 
 type Database=Awaited<ReturnType<typeof createClient>>;
 type GrantProjection={effect?:unknown};
 function allowProjection(value:unknown){
  return value!==null&&typeof value==="object"&&(value as GrantProjection).effect==="allow";
+}
+
+export async function readAdminManagerTeamValidation(db:Database,tenantId:string,recipientId:string){
+ const result=await db.rpc("p6_admin_access_delegation_options_for_object" as never,{
+  p_tenant:tenantId,p_recipient:recipientId,p_scope:MANAGER_TEAM_VALIDATION_SCOPE,p_scope_id:null,
+ } as never);
+ if(result.error)return {ok:false,status:result.error.code==="42501"?403:503} as const;
+ const validated=adminManagerTeamValidation(result.data,tenantId,recipientId);
+ return validated===null?{ok:false,status:503} as const:{ok:true,validated} as const;
 }
 
 export async function readAdminProjectDelegationOffers(db:Database,tenantId:string,recipientId:string,projectId:string,scope:AdminProjectDelegationScope="project"){
