@@ -39,7 +39,7 @@ const copy = {
  FR:{
   title:"Créer une entreprise de recette",description:"Créez une entreprise synthétique et confiez-en l’administration à un compte DEMO existant.",
   name:"Nom de l’entreprise",slug:"Identifiant d’URL",owner:"Référence Auth du premier administrateur",reason:"Motif de création",
-  details:"Identifiant commençant par qa-. Le compte désigné devient propriétaire de la nouvelle entreprise.",
+  details:"Utilisez des minuscules, des chiffres et des tirets. Le compte désigné devient propriétaire de la nouvelle entreprise.",
   save:"Créer l’entreprise",back:"Retour au registre",open:"Afficher l’entreprise dans le registre",
   created:"Entreprise créée. Le propriétaire est rattaché. Aucune licence n’a été attribuée.",
   mfa:"Validez le double facteur avant de relancer la création.",
@@ -53,7 +53,7 @@ const copy = {
  EN:{
   title:"Create a test organization",description:"Create a synthetic organization and give initial administration to an existing DEMO account.",
   name:"Organization name",slug:"URL identifier",owner:"First administrator’s Auth reference",reason:"Reason for creation",
-  details:"Enter an identifier beginning with qa-. The selected account becomes the organization owner.",
+  details:"Use lowercase letters, digits and hyphens. The selected account becomes the organization owner.",
   save:"Create organization",back:"Back to register",open:"Find the organization in the register",
   created:"Organization created. The owner was attached. No license was assigned.",
   mfa:"Complete two-factor verification before retrying.",
@@ -137,7 +137,7 @@ export function AdminPlatformOrganizationCreate({actorId,verified}:{actorId:stri
        <input className={goldenInputClassName} name="name" required minLength={3} maxLength={120}/>
       </label>
       <label className="grid gap-1 text-[13px]">{labels.slug}
-       <input className={goldenInputClassName} name="slug" required minLength={7} maxLength={63} aria-describedby="organization-create-scope"/>
+       <input className={goldenInputClassName} name="slug" required minLength={3} maxLength={63} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" aria-describedby="organization-create-scope"/>
       </label>
       <label className="grid gap-1 text-[13px] sm:col-span-2">{labels.owner}
        <input className={goldenInputClassName} name="ownerId" required minLength={36} maxLength={36} autoComplete="off"/>

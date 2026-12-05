@@ -1,6 +1,12 @@
 
 import {invitationClaimRecord,normalizeInvitationClaimId} from "./adminInvitationClaim";
 
+const reservedOrganizationSlugs = new Set([
+ "access-denied", "api", "auth", "brand", "demo", "forgot-password", "help", "internal",
+ "invitation-rattachement", "login", "logout", "p6-geography", "platform", "profile",
+ "reset-password", "select-organization", "templates",
+]);
+
 export function parsePlatformOrganizationCreate(value: unknown) {
  const row = invitationClaimRecord(value);
  if (!row || Object.keys(row).some(key => !["id", "name", "slug", "ownerId", "reason"].includes(key))) return null;
@@ -9,8 +15,8 @@ export function parsePlatformOrganizationCreate(value: unknown) {
  const name = typeof row.name === "string" ? row.name.trim() : "";
  const slug = typeof row.slug === "string" ? row.slug.trim() : "";
  const reason = typeof row.reason === "string" ? row.reason.trim() : "";
- if (!id || !ownerId || name.length < 3 || name.length > 120 || slug.length < 7 || slug.length > 63 ||
-     !/^qa-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || reason.length < 12 || reason.length > 500) return null;
+ if (!id || !ownerId || name.length < 3 || name.length > 120 || slug.length < 3 || slug.length > 63 ||
+     !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || reservedOrganizationSlugs.has(slug) || reason.length < 12 || reason.length > 500) return null;
  return {id, ownerId, name, slug, reason};
 }
 

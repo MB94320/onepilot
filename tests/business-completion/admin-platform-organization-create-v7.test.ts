@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import {readdirSync,readFileSync} from "node:fs";
 import {createRequire} from "node:module";
 import test from "node:test";
 import ts from "typescript";
@@ -78,9 +78,20 @@ test("origin, simulation, platform authority, AAL2, and synthetic input are chec
  }
  const route=mount();
  assert.equal((await route.post(request,"https://other.example.test")).status,403);
- assert.equal((await route.post({...request,slug:"real-company"})).status,400);
+ for(const slug of ["login","platform","api","bad--slug","uppercase-Slug"]){
+  assert.equal((await route.post({...request,slug})).status,400);
+ }
  assert.equal((await route.post({...request,role:"admin"})).status,400);
  assert.deepEqual(route.calls,[]);
+});
+
+test("an ordinary identifier is submitted through the same bounded provisioning RPC",async()=>{
+ const slug="atelier-synthetique";
+ const route=mount({response:{data:{...project,slug},error:null}});
+ const response=await route.post({...request,slug});
+ assert.equal(response.status,200);
+ assert.equal((await response.json()).slug,slug);
+ assert.equal(route.calls.length,1);
 });
 
 test("missing RPC, mismatched receipt and unique collision are not presented as success",async()=>{
@@ -128,4 +139,17 @@ test("an interrupted creation recovers only its exact normalized request ID from
  }
  assert.equal(recovery.platformOrganizationCreationId(input,null,previous),input.id);
  assert.equal(recovery.parsePlatformOrganizationCreationReference('{"id":"../../admin","fingerprint":"bad"}'),null);
+});
+
+test("top-level app and public paths stay reserved in the application and provisioning SQL",()=>{
+ const reservedFromApp=readdirSync("src/app",{withFileTypes:true})
+  .filter(entry=>entry.isDirectory()&&!entry.name.startsWith("[")&&!entry.name.startsWith("(")).map(entry=>entry.name);
+ const reservedFromPublic=readdirSync("public",{withFileTypes:true})
+  .filter(entry=>entry.isDirectory()).map(entry=>entry.name);
+ const sql=readFileSync("docs/p6one-v18/candidates/admin-platform-company-slug.sql","utf8");
+ const parser=contract as {parsePlatformOrganizationCreate(input:unknown):unknown};
+ for(const slug of [...reservedFromApp,...reservedFromPublic]){
+  assert.equal(parser.parsePlatformOrganizationCreate({...request,slug}),null,slug);
+  assert.match(sql,new RegExp("'"+slug+"'"));
+ }
 });
