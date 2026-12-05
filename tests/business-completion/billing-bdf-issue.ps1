@@ -1,5 +1,5 @@
-param([switch]$AcceptanceOnly, [switch]$ReferenceWidth, [switch]$TenantMode, [switch]$EvidenceReview, [switch]$EvidenceObjectReview)
-if (@($AcceptanceOnly,$ReferenceWidth,$TenantMode,$EvidenceReview,$EvidenceObjectReview).Where({$_}).Count -gt 1) {
+param([switch]$AcceptanceOnly, [switch]$ReferenceWidth, [switch]$TenantMode, [switch]$EvidenceReview, [switch]$EvidenceObjectReview, [switch]$EvidenceObjectGrant)
+if (@($AcceptanceOnly,$ReferenceWidth,$TenantMode,$EvidenceReview,$EvidenceObjectReview,$EvidenceObjectGrant).Where({$_}).Count -gt 1) {
   throw 'Select exactly one specialty on the full BL/BdF chain'
 }
 
@@ -78,6 +78,13 @@ try {
       "$candidates/finance-billing-bl-evidence-object-review.test.pg.sql"
     )
   }
+  if ($EvidenceObjectGrant) {
+    $paths += @(
+      "$candidates/finance-billing-bl-evidence-object-grant.sql",
+      "$candidates/finance-billing-bl-evidence-object-grant-rollback.sql",
+      "$candidates/finance-billing-bl-evidence-object-grant.test.pg.sql"
+    )
+  }
   foreach ($path in $paths) {
     docker cp $path "$($name):/fixture/$path"
     if ($LASTEXITCODE) { throw "Could not load fixture path $path" }
@@ -111,7 +118,8 @@ try {
     if (!$LASTEXITCODE) { break }
     Start-Sleep -Seconds 1
   }
-  $suite = if ($EvidenceObjectReview) { "$candidates/finance-billing-bl-evidence-object-review.test.pg.sql" }
+  $suite = if ($EvidenceObjectGrant) { "$candidates/finance-billing-bl-evidence-object-grant.test.pg.sql" }
+    elseif ($EvidenceObjectReview) { "$candidates/finance-billing-bl-evidence-object-review.test.pg.sql" }
     elseif ($EvidenceReview) { "$candidates/finance-billing-bl-evidence-review.test.pg.sql" }
     elseif ($AcceptanceOnly) { "$tests/billing-bl-acceptance.pg.sql" } else { "$tests/billing-bdf-issue.pg.sql" }
   $mode = if ($ReferenceWidth) { @('-v','billing_reference_width=on') }

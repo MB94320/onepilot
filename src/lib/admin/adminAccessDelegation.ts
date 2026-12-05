@@ -81,7 +81,8 @@ export function isAdminPublishedOrderDelegationOption(value:AdminAccessDelegatio
 }
 
 export function isAdminBusinessObjectDelegationOption(value:AdminAccessDelegationOption){
- if(value.scope_key==="document")return value.module_key==="documents"&&value.permission_key==="EXPORT";
+ if(value.scope_key==="document")return (value.module_key==="documents"&&value.permission_key==="EXPORT")
+  ||(value.module_key==="finance"&&value.permission_key==="READ");
  return value.permission_key==="READ"&&isAdminBusinessObjectDelegationScope(value.scope_key)
   &&value.module_key===(isProjectObjectScope(value.scope_key)?"projects":"commerce");
 }

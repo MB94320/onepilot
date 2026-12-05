@@ -52,6 +52,8 @@ const fr={
  checkingProjectObject:"Vérification de l’objet et de l’échéance…",projectObjectUnavailable:"Impossible de vérifier l’offre pour cet objet.",
  projectObjectDenied:"La lecture de cet objet ne peut pas être attribuée à ce compte.",
  documentScope:"Version GED publiée",documentField:"Identifiant de la version GED",
+ billingReviewScope:"Revue d’un BL émis", billingReviewField:"Identifiant du BL émis",
+ billingReviewRead:"La règle vise ce seul BL. Le réviseur conserve ses droits GED et ses restrictions sur les projets.",
  teamCheck:"Vérifier le périmètre Équipe",teamChecking:"Vérification du périmètre Équipe…",
  teamValid:"Équipe du bénéficiaire confirmée.",teamUnverified:"Aucun périmètre Équipe confirmé pour ce compte.",
  documentRead:"Ce droit couvre une seule version du fichier. Le bénéficiaire doit déjà disposer de la lecture GED et d’une session MFA.",
@@ -91,6 +93,8 @@ const en:typeof fr={
  checkingProjectObject:"Checking the object and expiry…",projectObjectUnavailable:"The offer for this object could not be verified.",
  projectObjectDenied:"Read access for this object cannot be granted to this account.",
  documentScope:"Published document version",documentField:"Document version ID",
+ billingReviewScope:"Review an issued delivery note", billingReviewField:"Issued delivery note ID",
+ billingReviewRead:"This rule applies to this delivery note only. Document review permissions and project restrictions still apply.",
  teamCheck:"Verify team scope",teamChecking:"Checking team scope…",
  teamValid:"The recipient’s team scope is confirmed.",teamUnverified:"No team scope could be confirmed for this account.",
  documentRead:"This grants access to one file version. The recipient must already have document read access and a verified MFA session.",
@@ -192,9 +196,10 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
   ? selected.scope_key : null;
  const projectScope=isAdminProjectDelegationScope(selected?.scope_key)?selected.scope_key:null;
  const projectObject=isProjectObjectScope(objectScope);
- const documentVersion=objectScope==="document";
+ const documentObject=objectScope==="document";
+ const billingReview=documentObject&&selected?.module_key==="finance";
  const exactVersion=objectInput.trim();
- const objectId=documentVersion?(adminDelegationObjectId(exactVersion)?exactVersion.toLowerCase():"")
+ const objectId=documentObject?(adminDelegationObjectId(exactVersion)?exactVersion.toLowerCase():"")
   :publishedOrder?publishedOrderDelegationObject(objectInput,tenantReference)
   : (projectObject?projectObjectDelegationId(objectInput,tenantReference,objectScope)
       :thirdPartyDelegationObject(objectInput,tenantReference,objectScope))??"";
@@ -259,7 +264,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
   client:copy.clientScope,supplier:copy.supplierScope,portfolio:copy.portfolioScope,lot:copy.lotScope,document:copy.documentScope,project:copy.project,
  } as Record<string,string>)[scope]??scope;
  const ruleTitle=(rule:AdminAccessDelegationRule)=>[
-  domainLabel(rule.module_key,locale),rule.permission_key,scopeTitle(rule.scope_key),
+  domainLabel(rule.module_key,locale),rule.permission_key,(rule.scope_key==="document"&&rule.module_key==="finance" ? copy.billingReviewScope : scopeTitle(rule.scope_key)),
   isAdminTenantDelegationOption(rule)?tenantReference:eligibleProjects.find(project=>project.id===rule.scope_id)?.name??rule.scope_id,
  ].join(" · ");
 
@@ -333,7 +338,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
      <select className={goldenInputClassName} value={optionSelection} disabled={!moduleKey||saving}
       onChange={event=>{setOptionSelection(event.target.value);setProjectId("");setObjectInput("");}}>
       <option value="">{copy.select}</option>
-      {moduleOptions.map(option=><option key={optionKey(option)} value={optionKey(option)}>{option.permission_key} · {scopeTitle(option.scope_key)}</option>)}
+      {moduleOptions.map(option=><option key={optionKey(option)} value={optionKey(option)}>{option.permission_key} · {(option.scope_key==="document"&&option.module_key==="finance" ? copy.billingReviewScope : scopeTitle(option.scope_key))}</option>)}
      </select>
     </label>
     {selected?.scope_key==="projects.planning"&&<p className="text-xs sm:col-span-2">{copy.planningRead}</p>}
@@ -344,8 +349,8 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
     </p>}
     {selected?.scope_key==="project"&&selected.permission_key==="APPROVE"&&<p className="text-xs sm:col-span-2">{copy.projectApproval}</p>}
     {tenantScope?<p className="text-xs sm:col-span-2">{tenantScope===FINANCE_OVERVIEW_DELEGATION_SCOPE?copy.financeOverviewRead:copy.pilotageRead}</p>:objectScope?<label className="grid gap-1 text-sm sm:col-span-2">
-     {publishedOrder?copy.orderField:projectObject?copy.projectObjectField:documentVersion?copy.documentField:copy.partyField}<input className={goldenInputClassName} value={objectInput} disabled={saving} onChange={event=>setObjectInput(event.target.value)}/>
-     <span className="text-xs">{publishedOrder?copy.orderRead:projectObject?copy.projectObjectRead:documentVersion?copy.documentRead:copy.partyRead}</span>
+     {publishedOrder?copy.orderField:projectObject?copy.projectObjectField:documentObject?(billingReview?copy.billingReviewField:copy.documentField):copy.partyField}<input className={goldenInputClassName} value={objectInput} disabled={saving} onChange={event=>setObjectInput(event.target.value)}/>
+     <span className="text-xs">{publishedOrder?copy.orderRead:projectObject?copy.projectObjectRead:documentObject?(billingReview?copy.billingReviewRead:copy.documentRead):copy.partyRead}</span>
     </label>:<label className="grid gap-1 text-sm sm:col-span-2">{copy.project}
      <select className={goldenInputClassName} value={projectId} disabled={!selected||saving} onChange={event=>setProjectId(event.target.value)}>
       <option value="">{copy.select}</option>
@@ -353,9 +358,9 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
      </select>
     </label>}
     {projectKey&&(checkedProject===null
-     ?<p role="status" className="text-xs sm:col-span-2">{tenantScope?copy.checkingPilotage:publishedOrder?copy.checkingOrder:projectObject||documentVersion?copy.checkingProjectObject:objectScope?copy.checkingParty:copy.checkingProject}</p>
-     :checkedProject.offers===null?<p role="alert" className="text-xs sm:col-span-2">{tenantScope?copy.pilotageUnavailable:publishedOrder?copy.orderUnavailable:projectObject||documentVersion?copy.projectObjectUnavailable:objectScope?copy.partyUnavailable:copy.projectUnavailable}</p>
-     :!permittedOffer?<p role="status" className="text-xs sm:col-span-2">{tenantScope?copy.pilotageDenied:publishedOrder?copy.orderDenied:projectObject||documentVersion?copy.projectObjectDenied:objectScope?copy.partyDenied:copy.projectDenied}</p>:null)}
+     ?<p role="status" className="text-xs sm:col-span-2">{tenantScope?copy.checkingPilotage:publishedOrder?copy.checkingOrder:projectObject||documentObject?copy.checkingProjectObject:objectScope?copy.checkingParty:copy.checkingProject}</p>
+     :checkedProject.offers===null?<p role="alert" className="text-xs sm:col-span-2">{tenantScope?copy.pilotageUnavailable:publishedOrder?copy.orderUnavailable:projectObject||documentObject?copy.projectObjectUnavailable:objectScope?copy.partyUnavailable:copy.projectUnavailable}</p>
+     :!permittedOffer?<p role="status" className="text-xs sm:col-span-2">{tenantScope?copy.pilotageDenied:publishedOrder?copy.orderDenied:projectObject||documentObject?copy.projectObjectDenied:objectScope?copy.partyDenied:copy.projectDenied}</p>:null)}
     <label className="grid gap-1 text-sm">{copy.start}<input className={goldenInputClassName} type="datetime-local" value={startsAt} disabled={saving} onChange={event=>setStartsAt(event.target.value)}/></label>
     {permittedOffer&&maxEnd===null&&<label className="grid gap-1 text-sm">{copy.duration}
      <select className={goldenInputClassName} value={duration} disabled={saving} onChange={event=>{
