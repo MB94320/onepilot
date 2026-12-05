@@ -421,6 +421,18 @@ test("the GED audience offer binds a timed EXPORT to a single internal actor and
  assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...option,scope_id:project,permission_key:"WRITE",ends_at:end}),false);
 });
 
+test("GED delivery evidence approval consumes a server offer for one exact dated version",()=>{
+ const approval={module_key:"documents",permission_key:"APPROVE",scope_key:"document"};
+ const offer={organization_id:tenant,user_id:user,scope_key:approval.scope_key,scope_id:project,
+  checked_at:start,options:[{...approval,max_ends_at:end}]};
+ assert.deepEqual(contract.adminBusinessObjectDelegationOffers(offer,tenant,user,project,"document"),offer.options);
+ assert.equal(contract.adminBusinessObjectDelegationOffers(offer,tenant,user,other,"document"),null);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([approval],"external"),[]);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...approval,scope_id:project,ends_at:end}),true);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...approval,scope_id:project,ends_at:null}),false);
+ assert.equal(contract.isAdminBusinessObjectDelegationOption({...approval,scope_key:"tenant"}),false);
+});
+
 test("the finance overview offer is tenant-bound, timed and limited to the DAF profile",()=>{
  const option={module_key:"finance",permission_key:"READ",scope_key:"finance.overview"};
  const projectOption={module_key:"finance",permission_key:"READ",scope_key:"project"};

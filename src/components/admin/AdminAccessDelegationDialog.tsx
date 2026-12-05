@@ -53,6 +53,8 @@ const fr={
  checkingProjectObject:"Vérification de l’objet et de l’échéance…",projectObjectUnavailable:"Impossible de vérifier l’offre pour cet objet.",
  projectObjectDenied:"La lecture de cet objet ne peut pas être attribuée à ce compte.",
  documentScope:"Version GED publiée",documentField:"Identifiant de la version GED",
+ billingEvidenceScope:"Preuve GED de livraison en attente",
+ billingEvidenceApproval:"Cette règle permet de consulter et d’approuver le fichier exact dans la revue du BL. Les droits GED et le périmètre du BL restent nécessaires.",
  billingReviewScope:"Revue d’un BL émis", billingReviewField:"Identifiant du BL émis",
  billingReviewRead:"La règle vise ce seul BL. Le réviseur conserve ses droits GED et ses restrictions sur les projets.",
  teamCheck:"Vérifier le périmètre Équipe",teamChecking:"Vérification du périmètre Équipe…",
@@ -95,6 +97,8 @@ const en:typeof fr={
  checkingProjectObject:"Checking the object and expiry…",projectObjectUnavailable:"The offer for this object could not be verified.",
  projectObjectDenied:"Read access for this object cannot be granted to this account.",
  documentScope:"Published document version",documentField:"Document version ID",
+ billingEvidenceScope:"Pending delivery evidence version",
+ billingEvidenceApproval:"This rule allows the recipient to open and approve the exact file in the delivery note review. Document permissions and delivery note access are still required.",
  billingReviewScope:"Review an issued delivery note", billingReviewField:"Issued delivery note ID",
  billingReviewRead:"This rule applies to this delivery note only. Document review permissions and project restrictions still apply.",
  teamCheck:"Verify team scope",teamChecking:"Checking team scope…",
@@ -200,6 +204,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  const projectObject=isProjectObjectScope(objectScope);
  const documentObject=objectScope==="document";
  const billingReview=documentObject&&selected?.module_key==="finance";
+ const billingEvidence=documentObject&&selected?.module_key==="documents"&&selected.permission_key==="APPROVE";
  const exactVersion=objectInput.trim();
  const objectId=documentObject?(adminDelegationObjectId(exactVersion)?exactVersion.toLowerCase():"")
   :publishedOrder?publishedOrderDelegationObject(objectInput,tenantReference)
@@ -266,8 +271,13 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
   "resources.staffing":copy.staffingScope,"resources.absences":copy.absenceScope,[PUBLISHED_ORDER_DELEGATION_SCOPE]:copy.orderScope,
   client:copy.clientScope,supplier:copy.supplierScope,portfolio:copy.portfolioScope,lot:copy.lotScope,document:copy.documentScope,project:copy.project,
  } as Record<string,string>)[scope]??scope;
+ const optionScopeTitle=(option:AdminAccessDelegationOption)=>{
+  if(option.scope_key!=="document")return scopeTitle(option.scope_key);
+  if(option.module_key==="finance")return copy.billingReviewScope;
+  return option.permission_key==="APPROVE"?copy.billingEvidenceScope:copy.documentScope;
+ };
  const ruleTitle=(rule:AdminAccessDelegationRule)=>[
-  domainLabel(rule.module_key,locale),rule.permission_key,(rule.scope_key==="document"&&rule.module_key==="finance" ? copy.billingReviewScope : scopeTitle(rule.scope_key)),
+  domainLabel(rule.module_key,locale),rule.permission_key,optionScopeTitle(rule),
   isAdminTenantDelegationOption(rule)?tenantReference:eligibleProjects.find(project=>project.id===rule.scope_id)?.name??rule.scope_id,
  ].join(" · ");
 
@@ -341,7 +351,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
      <select className={goldenInputClassName} value={optionSelection} disabled={!moduleKey||saving}
       onChange={event=>{setOptionSelection(event.target.value);setProjectId("");setObjectInput("");}}>
       <option value="">{copy.select}</option>
-      {moduleOptions.map(option=><option key={optionKey(option)} value={optionKey(option)}>{option.permission_key} · {(option.scope_key==="document"&&option.module_key==="finance" ? copy.billingReviewScope : scopeTitle(option.scope_key))}</option>)}
+      {moduleOptions.map(option=><option key={optionKey(option)} value={optionKey(option)}>{option.permission_key} · {optionScopeTitle(option)}</option>)}
      </select>
     </label>
     {selected?.scope_key==="projects.planning"&&<p className="text-xs sm:col-span-2">{copy.planningRead}</p>}
@@ -354,7 +364,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
     {tenantScope?<p className="text-xs sm:col-span-2">{tenantScope===FINANCE_EXPENSES_DELEGATION_SCOPE?copy.financeExpensesScopeLimit:
       tenantScope===FINANCE_OVERVIEW_DELEGATION_SCOPE?copy.financeOverviewRead:copy.pilotageRead}</p>:objectScope?<label className="grid gap-1 text-sm sm:col-span-2">
      {publishedOrder?copy.orderField:projectObject?copy.projectObjectField:documentObject?(billingReview?copy.billingReviewField:copy.documentField):copy.partyField}<input className={goldenInputClassName} value={objectInput} disabled={saving} onChange={event=>setObjectInput(event.target.value)}/>
-     <span className="text-xs">{publishedOrder?copy.orderRead:projectObject?copy.projectObjectRead:documentObject?(billingReview?copy.billingReviewRead:copy.documentRead):copy.partyRead}</span>
+     <span className="text-xs">{publishedOrder?copy.orderRead:projectObject?copy.projectObjectRead:documentObject?(billingReview?copy.billingReviewRead:billingEvidence?copy.billingEvidenceApproval:copy.documentRead):copy.partyRead}</span>
     </label>:<label className="grid gap-1 text-sm sm:col-span-2">{copy.project}
      <select className={goldenInputClassName} value={projectId} disabled={!selected||saving} onChange={event=>setProjectId(event.target.value)}>
       <option value="">{copy.select}</option>
