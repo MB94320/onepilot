@@ -9,9 +9,9 @@ import ProjectVisualActions from "@/components/projects/ProjectVisualActions";
 import DataExportMenu,{type ExportColumn} from "@/components/ui/DataExportMenu";
 import {p6CopyDataText} from "@/lib/p6-ui/copyData";
 import {authorizePlatformOrganizationMembersRestitution,platformOrganizationMembersPage,platformOrganizationMembersPath,platformOrganizationMembersRestitutionRows,
- type PlatformOrganizationMembersPage,type PlatformOrganizationMembersQuery} from "@/lib/admin/adminPlatformOrganizationMembers";
+ type CompanyMembershipLifecycleAction,type PlatformOrganizationMembersPage,type PlatformOrganizationMembersQuery} from "@/lib/admin/adminPlatformOrganizationMembers";
 import {normalizeInvitationClaimId} from "@/lib/admin/adminInvitationClaim";
-import {changeCompanyAdministrator} from "@/lib/server/admin/companyAdministratorActions";
+import {changeCompanyAdministrator,changeCompanyMembershipState} from "@/lib/server/admin/companyAdministratorActions";
 
 const copy={
  FR:{open:"Consulter les adhésions de recette",title:"Adhésions administratives",reference:"Référence du compte",role:"Rôle principal",state:"État de l’adhésion",ends:"Échéance (UTC)",
@@ -21,9 +21,9 @@ const copy={
   invalidReference:"Saisissez l’UUID complet du compte.",noMatch:"Ce compte n’a pas d’adhésion dans cette entreprise.",
   denied:"Cette consultation exige une session Super Admin AAL2 et une société de recette autorisée.",
   unavailable:"La consultation des adhésions est indisponible.",active:"Active",suspended:"Suspendue",revoked:"Révoquée",expired:"Expirée",pending:"En attente",none:"Aucune",
-  action:"Administration",grant:"Nommer administrateur",remove:"Retirer le rôle administrateur",cancel:"Annuler",confirm:"Confirmer",reason:"Motif (12 caractères minimum)",
-  conflict:"L’adhésion a changé. Actualisez le registre avant de continuer.",commandError:"Le rôle n’a pas pu être modifié. Actualisez le registre.",saved:"Rôle enregistré, journalisé et relu.",
-  verificationPending:"Le résultat de la commande reste à vérifier. Relisez le rôle de ce compte avant une nouvelle modification.",readRole:"Relire le rôle"},
+  action:"Administration",grant:"Nommer administrateur",remove:"Retirer le rôle administrateur",suspend_membership:"Suspendre",reactivate_membership:"Réactiver",revoke_membership:"Révoquer",cancel:"Annuler",confirm:"Confirmer",reason:"Motif (12 caractères minimum)",
+  conflict:"L’adhésion a changé. Actualisez le registre avant de continuer.",commandError:"L’adhésion n’a pas pu être modifiée. Actualisez le registre.",saved:"Adhésion enregistrée, journalisée et relue.",
+  verificationPending:"Le résultat de la commande reste à vérifier. Relisez l’adhésion de ce compte avant une nouvelle modification.",readRole:"Relire le rôle",readMembership:"Relire l’adhésion"},
  EN:{open:"View test memberships",title:"Administrative memberships",reference:"Account reference",role:"Primary role",state:"Membership status",ends:"Expiry (UTC)",
   next:"Next page",first:"First page",retry:"Retry",empty:"No memberships on this page.",
   search:"Find an account",exactReference:"Account UUID",clear:"Back to list",
@@ -31,11 +31,13 @@ const copy={
   invalidReference:"Enter the full account UUID.",noMatch:"This account has no membership in this organization.",
   denied:"This view requires an AAL2 Super Admin session and an authorized test company.",
   unavailable:"Memberships are unavailable right now.",active:"Active",suspended:"Suspended",revoked:"Revoked",expired:"Expired",pending:"Pending",none:"None",
-  action:"Administration",grant:"Appoint administrator",remove:"Remove administrator role",cancel:"Cancel",confirm:"Confirm",reason:"Reason (12 characters minimum)",
-  conflict:"The membership changed. Refresh the register before continuing.",commandError:"The role could not be changed. Refresh the register.",saved:"Role saved, audited and verified.",
-  verificationPending:"The command result still needs verification. Read this account’s role again before making another change.",readRole:"Read the role again"},
+  action:"Administration",grant:"Appoint administrator",remove:"Remove administrator role",suspend_membership:"Suspend",reactivate_membership:"Reactivate",revoke_membership:"Revoke",cancel:"Cancel",confirm:"Confirm",reason:"Reason (12 characters minimum)",
+  conflict:"The membership changed. Refresh the register before continuing.",commandError:"The membership could not be changed. Refresh the register.",saved:"Membership saved, audited and verified.",
+  verificationPending:"The command result still needs verification. Read this account’s membership again before making another change.",readRole:"Read the role again",readMembership:"Read the membership again"},
 } as const;
 
+type MembershipTarget={id:string;role:"member"|"admin";action:"administrator"}|
+ {id:string;role:"manager"|"member"|"user";action:CompanyMembershipLifecycleAction;revision:string};
 const roles={owner:["Propriétaire","Owner"],admin:["Administrateur","Administrator"],member:["Membre","Member"],
  manager:["Responsable","Manager"],approver:["Approbateur","Approver"],external:["Externe","External"]} as const;
 const firstPage:PlatformOrganizationMembersQuery={after:null,member:null};
@@ -49,12 +51,12 @@ export function AdminPlatformOrganizationMembers({organization,language}:{organi
  const [invalidReference,setInvalidReference]=useState(false);
  const [issue,setIssue]=useState<"denied"|"unavailable"|null>(null);
  const [busy,setBusy]=useState(false);
- const [target,setTarget]=useState<{id:string;role:"member"|"admin"}|null>(null);
+ const [target,setTarget]=useState<MembershipTarget|null>(null);
  const [commandBusy,setCommandBusy]=useState(false);
  const [commandStatus,setCommandStatus]=useState<"saved"|"conflict"|"commandError"|"verificationPending"|null>(null);
  const needsReadback=commandStatus==="verificationPending";
  const surface=useRef<HTMLElement>(null);
- const hasActions=page?.members.some(member=>member.can_manage_administrator)??false;
+ const hasActions=page?.members.some(member=>member.can_manage_administrator||member.lifecycle)??false;
  const dates=new Intl.DateTimeFormat(language==="EN"?"en-GB":"fr-FR",{dateStyle:"short",timeStyle:"short",timeZone:"UTC"});
  const roleLabel=(role:string)=>Object.hasOwn(roles,role)?roles[role as keyof typeof roles][language==="EN"?1:0]:role;
  const expiryLabel=(ends:string|null)=>ends?dates.format(new Date(ends)):labels.none;
@@ -101,7 +103,9 @@ export function AdminPlatformOrganizationMembers({organization,language}:{organi
   const reason=new FormData(event.currentTarget).get("reason");
   setCommandBusy(true);setCommandStatus(null);
   try{
-   const result=await changeCompanyAdministrator({organization,target:target.id,expectedRole:target.role,reason});
+   const result=target.action==="administrator"
+    ?await changeCompanyAdministrator({organization,target:target.id,expectedRole:target.role,reason})
+    :await changeCompanyMembershipState({organization,target:target.id,expectedRole:target.role,expectedRevision:target.revision,action:target.action,reason});
    if(result.state!=="saved"){
     setCommandStatus(result.state==="verification_pending"?"verificationPending":result.state==="conflict"?"conflict":"commandError");
     return;
@@ -136,9 +140,9 @@ export function AdminPlatformOrganizationMembers({organization,language}:{organi
    {invalidReference&&<p role="alert" className="w-full text-[13px]">{labels.invalidReference}</p>}
   </form>}
   {commandStatus&&<p role={commandStatus==="saved"?"status":"alert"} className="text-[13px]">{labels[commandStatus]}</p>}
-  {needsReadback&&<P6Button type="button" loading={busy} onClick={()=>void readRoleAgain()}>{labels.readRole}</P6Button>}
-  {target&&!issue&&!needsReadback&&<form key={target.id} onSubmit={save} className="space-y-2">
-   <p className="text-[13px] font-semibold">{target.role==="admin"?labels.remove:labels.grant} · {target.id}</p>
+  {needsReadback&&<P6Button type="button" loading={busy} onClick={()=>void readRoleAgain()}>{target?.action==="administrator"?labels.readRole:labels.readMembership}</P6Button>}
+  {target&&!issue&&!needsReadback&&<form key={target.id+target.action} onSubmit={save} className="space-y-2">
+   <p className="text-[13px] font-semibold">{target.action==="administrator"?(target.role==="admin"?labels.remove:labels.grant):labels[target.action]} · {target.id}</p>
    <label className="grid max-w-lg gap-1 text-[13px]">{labels.reason}<textarea name="reason" required minLength={12} maxLength={500} disabled={commandBusy} className={goldenInputClassName}/></label>
    <div className="flex flex-wrap gap-2">
     <P6Button type="submit" variant="primary" loading={commandBusy} disabled={commandStatus==="conflict"}>{labels.confirm}</P6Button>
@@ -165,9 +169,15 @@ export function AdminPlatformOrganizationMembers({organization,language}:{organi
       <td className="pr-3">{roleLabel(member.role)}</td>
       <td className="pr-3">{labels[member.state]}</td>
       <td>{member.ends_at?<time dateTime={member.ends_at}>{expiryLabel(member.ends_at)}</time>:labels.none}</td>
-      {hasActions&&<td>{member.can_manage_administrator&&(member.role==="member"||member.role==="admin")&&<P6Button disabled={busy||commandBusy}
-       onClick={()=>{setTarget({id:member.user_id,role:member.role==="admin"?"admin":"member"});setCommandStatus(null);}}>
-       {member.role==="admin"?labels.remove:labels.grant}</P6Button>}</td>}
+      {hasActions&&<td><div className="flex flex-wrap gap-2">{member.can_manage_administrator&&(member.role==="member"||member.role==="admin")&&<P6Button disabled={busy||commandBusy}
+       onClick={()=>{setTarget({id:member.user_id,role:member.role==="admin"?"admin":"member",action:"administrator"});setCommandStatus(null);}}>
+       {member.role==="admin"?labels.remove:labels.grant}</P6Button>}
+       {member.lifecycle&&((member.state==="suspended"?["reactivate_membership","revoke_membership"]:["suspend_membership","revoke_membership"]) as CompanyMembershipLifecycleAction[])
+        .map(action=><P6Button key={action} disabled={busy||commandBusy} onClick={()=>{
+         const lifecycle=member.lifecycle;
+         if(lifecycle){setTarget({id:member.user_id,...lifecycle,action});setCommandStatus(null);}
+        }}>{labels[action]}</P6Button>)}
+      </div></td>}
      </tr>)}</tbody>
     </table>
     </div>

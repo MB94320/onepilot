@@ -3,7 +3,18 @@ import {exportDeniedMessage} from "../p6-ui/exportAuthorization";
 
 const states=["active","suspended","revoked","expired","pending"] as const;
 type MembershipState=(typeof states)[number];
-type PlatformOrganizationMember={user_id:string;role:string;state:MembershipState;ends_at:string|null;can_manage_administrator?:true};
+export const companyMembershipLifecycleStates={
+ suspend_membership:"suspended",reactivate_membership:"active",revoke_membership:"revoked",
+} as const;
+export type CompanyMembershipLifecycleAction=keyof typeof companyMembershipLifecycleStates;
+type LifecycleRole="manager"|"member"|"user";
+function isLifecycleRole(value:unknown):value is LifecycleRole{
+ return value==="manager"||value==="member"||value==="user";
+}
+function isLifecycleRevision(value:unknown):value is string{
+ return typeof value==="string"&&/^[0-9a-f]{32}$/.test(value);
+}
+type PlatformOrganizationMember={user_id:string;role:string;state:MembershipState;ends_at:string|null;can_manage_administrator?:true;lifecycle?:{role:LifecycleRole;revision:string}};
 export type PlatformOrganizationMembersPage={organization_id:string;members:PlatformOrganizationMember[];next_after:string|null};
 export type PlatformOrganizationMembersQuery={after:string|null;member:null}|{after:null;member:string};
 
@@ -40,6 +51,8 @@ export function platformOrganizationMembersPage(value:unknown,organization:strin
   if(!user||(exactMember&&user!==exactMember)||(previous!==null&&user<=previous)||typeof role!=="string"||!/^[a-z][a-z0-9_]{0,62}$/.test(role)||!state||
      (ends!==null&&(typeof ends!=="string"||!Number.isFinite(Date.parse(ends)))))return null;
   members.push({user_id:user,role,state,ends_at:ends,
+   ...((state==="active"||state==="suspended")&&isLifecycleRole(role)&&isLifecycleRevision(member?.lifecycle_revision)
+    ?{lifecycle:{role,revision:member.lifecycle_revision}}:{}),
    ...(member?.can_manage_administrator===true&&state==="active"&&(role==="member"||role==="admin")?{can_manage_administrator:true as const}:{})});
   previous=user;
  }
@@ -77,11 +90,34 @@ export function companyAdministratorActionInput(input:unknown){
  return {organization,target,expectedRole,role:expectedRole==="admin"?"member":"admin",reason} as const;
 }
 
+export function companyMembershipLifecycleInput(input:unknown){
+ const row=invitationClaimRecord(input);
+ const organization=normalizeInvitationClaimId(row?.organization),target=normalizeInvitationClaimId(row?.target);
+ const action=row?.action,expectedRole=row?.expectedRole,expectedRevision=row?.expectedRevision;
+ const reason=typeof row?.reason==="string"?row.reason.trim():"";
+ if(!organization||!target||!(action==="suspend_membership"||action==="reactivate_membership"||action==="revoke_membership")||
+    !isLifecycleRole(expectedRole)||!isLifecycleRevision(expectedRevision)||reason.length<12||reason.length>500)return null;
+ return {organization,target,action,expectedRole,expectedRevision,reason} as const;
+}
+
+export function companyMembershipLifecycleReceipt(raw:unknown,input:NonNullable<ReturnType<typeof companyMembershipLifecycleInput>>,actor:string){
+ const response=invitationClaimRecord(raw),result=invitationClaimRecord(response?.result);
+ const status=companyMembershipLifecycleStates[input.action];
+ if(result?.organization_id!==input.organization||result?.user_id!==input.target||result?.status!==status||
+    !platformMembershipAuditMatches(response?.audit_context,input.organization,actor))return null;
+ return {status};
+}
+
+function platformMembershipAuditMatches(raw:unknown,organization:string,actor:string){
+ const context=invitationClaimRecord(raw);
+ return context?.actor===actor&&context?.target_tenant===organization&&context?.authority_source==="platform_superadmin"&&
+    context?.scope==="platform"&&context?.active_context===null&&Boolean(normalizeInvitationClaimId(context.session_id));
+}
+
 export function companyAdministratorActionReceipt(raw:unknown,input:NonNullable<ReturnType<typeof companyAdministratorActionInput>>,actor:string){
  const response=invitationClaimRecord(raw);
- const result=invitationClaimRecord(response?.result),context=invitationClaimRecord(response?.audit_context);
+ const result=invitationClaimRecord(response?.result);
  if(result?.organization_id!==input.organization||result?.user_id!==input.target||result?.status!=="active"||result?.role!==input.role||
-    context?.actor!==actor||context?.target_tenant!==input.organization||context?.authority_source!=="platform_superadmin"||
-    context?.scope!=="platform"||context?.active_context!==null||!normalizeInvitationClaimId(context.session_id))return null;
+    !platformMembershipAuditMatches(response?.audit_context,input.organization,actor))return null;
  return {role:input.role};
 }
