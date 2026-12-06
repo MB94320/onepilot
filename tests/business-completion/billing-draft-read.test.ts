@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {billingContractLinePrefill, billingDraftHeaderProjectId, billingDraftStorageCapability, readBillingPublishedOrder, readSavedBillingDraft} from '../../src/lib/finance/billingDraftRead.ts';
+import {billingContractLinePrefill, billingDraftHeaderProjectId, billingDraftStorageCapability, readBillingOrderChoices, readBillingPublishedOrder, readSavedBillingDraft} from '../../src/lib/finance/billingDraftRead.ts';
 
 const id = (value: number) => `00000000-0000-0000-0000-${String(value).padStart(12, '0')}`;
 const draftId = id(1), orderId = id(2), clientId = id(3), projectId = id(4), lineId = id(5), deliverableId = id(6);
@@ -107,4 +107,26 @@ test('seules des lignes toutes rattachées au même projet renseignent l’en-t�
   assert.equal(billingDraftHeaderProjectId([projectId, id(100)]), undefined);
   assert.equal(billingDraftHeaderProjectId([projectId, undefined]), undefined);
   assert.equal(billingDraftHeaderProjectId([]), undefined);
+});
+
+
+test('la liste des commandes Finance lie le client, le projet, la devise et la version publiée',async ()=>{
+  const organizationId='20000000-0000-4000-8000-000000000001';
+  const clientId='30000000-0000-4000-8000-000000000001';
+  const projectId='40000000-0000-4000-8000-000000000001';
+  const versionId='50000000-0000-4000-8000-000000000001';
+  const choice={id:orderId,reference:'ORDER-2026-009',title:'Recette FAE',versionId,projectId};
+  const scope={organizationId,clientId,currency:'EUR'};
+  const list={...scope,orders:[choice]};
+  assert.deepEqual(readBillingOrderChoices(list,scope),[choice]);
+  assert.throws(()=>readBillingOrderChoices({...list,clientId:projectId},scope),/SOURCE_UNAVAILABLE/);
+  assert.throws(()=>readBillingOrderChoices({...list,currency:'USD'},scope),/SOURCE_UNAVAILABLE/);
+  assert.throws(()=>readBillingOrderChoices({...list,orders:[choice,choice]},scope),/SOURCE_UNAVAILABLE/);
+  const page={order:{id:orderId,organization_id:organizationId,third_party_id:clientId},versionsTotal:1,
+    versions:[{id:versionId,order_id:orderId,status:'PUBLISHED',totals:{currency:'EUR'},lines:[]}],handover:{projectId,versionId}};
+  const signal=new AbortController().signal;
+  assert.deepEqual(await readBillingPublishedOrder(orderId,'EUR',async()=>page,signal,{...scope,versionId,projectId}),
+    {currency:'EUR',lines:[],projectId});
+  await assert.rejects(readBillingPublishedOrder(orderId,'EUR',async()=>page,signal,{...scope,versionId:projectId,projectId}),/SOURCE_UNAVAILABLE/);
+  await assert.rejects(readBillingPublishedOrder(orderId,'EUR',async()=>page,signal,{...scope,versionId,projectId:null}),/SOURCE_UNAVAILABLE/);
 });

@@ -19,6 +19,8 @@ export type SavedBillingDraft = BillingDraftReceipt & {
 };
 export type BillingPublishedLine = {id: string; lot: string; designation: string; unitPrice: string; unit?: BillingDocumentUnit};
 type PublishedOrder = {currency: string; lines: BillingPublishedLine[]; projectId?: string};
+export type BillingOrderChoice = {id:string;reference:string;title:string;versionId:string;projectId:string|null};
+type BillingOrderScope = {organizationId:string;clientId:string;currency:string};
 
 /** The legacy contract stores a common project on the document header. */
 export function billingDraftHeaderProjectId(projects: readonly (string | undefined)[]) {
@@ -104,9 +106,25 @@ export function readSavedBillingDraft(value: unknown, id: string, kind: BillingD
   };
 }
 
+export function readBillingOrderChoices(value:unknown,scope:BillingOrderScope):BillingOrderChoice[] {
+  const page=asRecord(value);
+  if(!page||page.organizationId!==scope.organizationId||page.clientId!==scope.clientId||page.currency!==scope.currency
+    ||!Array.isArray(page.orders)||page.orders.length>1000) throw invalid();
+  const ids=new Set<string>();
+  return page.orders.map(value=>{
+    const row=asRecord(value),id=commerceRecordId(row?.id),versionId=commerceRecordId(row?.versionId);
+    const projectId=commerceRecordId(row?.projectId);
+    if(!row||!id||ids.has(id)||!versionId||(row.projectId!==null&&!projectId)
+      ||typeof row.reference!=='string'||!row.reference.trim()||typeof row.title!=='string'||!row.title.trim()) throw invalid();
+    ids.add(id);
+    return {id,versionId,projectId,reference:row.reference,title:row.title};
+  });
+}
+
 /** Mirror the draft command's contract source: latest published version in the billing currency. */
 export async function readBillingPublishedOrder(
   orderId: string, currency: string, readPage: (offset: number) => Promise<unknown>, signal: AbortSignal,
+  expected?:{organizationId:string;clientId:string;versionId:string;projectId:string|null},
 ): Promise<PublishedOrder | null> {
   const seen = new Set<string>();
   let total: number | undefined;
@@ -115,14 +133,16 @@ export async function readBillingPublishedOrder(
     signal.throwIfAborted();
     const page = asRecord(await readPage(offset));
     signal.throwIfAborted();
-    if (asRecord(page?.order)?.id !== orderId || typeof page?.versionsTotal !== 'number'
+    const order=asRecord(page?.order);
+    if (order?.id !== orderId || expected&&(order.organization_id!==expected.organizationId||order.third_party_id!==expected.clientId)
+      || typeof page?.versionsTotal !== 'number'
       || !Number.isSafeInteger(page.versionsTotal) || page.versionsTotal < 0
       || (total !== undefined && total !== page.versionsTotal) || !Array.isArray(page.versions)
       || page.versions.length !== Math.min(orderVersionPageSize, Math.max(0, page.versionsTotal - offset))) throw invalid();
     total = page.versionsTotal;
     const handover = asRecord(page.handover);
     const projectId = commerceRecordId(handover?.versionId) ? commerceRecordId(handover?.projectId) : null;
-    if (offset > 0 && projectId !== scopedProjectId) throw invalid();
+    if (offset > 0 && projectId !== scopedProjectId || expected&&projectId!==expected.projectId) throw invalid();
     scopedProjectId = projectId;
 
     for (const rawVersion of page.versions) {
@@ -131,6 +151,7 @@ export async function readBillingPublishedOrder(
       if (!version || version.order_id !== orderId || !id || seen.has(id)) throw invalid();
       seen.add(id);
       if (version.status !== 'PUBLISHED' || asRecord(version.totals)?.currency !== currency) continue;
+      if (expected&&id!==expected.versionId) throw invalid();
       if (!Array.isArray(version.lines)) throw invalid();
       const ids = new Set<string>();
       const lines: BillingPublishedLine[] = [];

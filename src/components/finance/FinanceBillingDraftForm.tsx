@@ -14,14 +14,13 @@ import { useP6SelectorLanguage } from '@/components/p6/p6SelectorLanguage';
 import { useWorkspaceQuery } from '@/components/p6/useWorkspaceQuery';
 import { commerceRecordId } from '@/lib/business/commerceContinuity';
 import { resourcePagedCollection } from '@/lib/hr/resourcePagedCollection';
-import { billingContractLinePrefill, billingDraftHeaderProjectId, billingDraftReceipt, billingDraftStorageCapability, readBillingPublishedOrder, readSavedBillingDraft, type BillingDraftKind, type BillingDraftReceipt, type SavedBillingDraft } from '@/lib/finance/billingDraftRead';
+import { billingContractLinePrefill, billingDraftHeaderProjectId, billingDraftReceipt, billingDraftStorageCapability, readBillingOrderChoices, readBillingPublishedOrder, readSavedBillingDraft, type BillingDraftKind, type BillingDraftReceipt, type SavedBillingDraft } from '@/lib/finance/billingDraftRead';
 import { financeProjectHref } from '@/lib/business/financePeriods';
 import { createClient } from '@/lib/supabase/client';
 import { billingDocumentUnits, evaluateBillingDocumentDraft, type BillingDocumentLineDraft } from '@/lib/finance/billingDocumentDraft';
 
 type Row = Omit<BillingDocumentLineDraft, 'projectId'> & { key: number; projectId?: string | null };
 type ProjectChoice = {id: string; code: string; name: string};
-type OrderChoice = {id: string; reference: string; title: string};
 const workspaceDefaults = {finance_bl_draft: '', finance_bdf_draft: ''};
 const draftGetRpc = 'p6one_billing_document_draft_get';
 const probeId = '00000000-0000-0000-0000-000000000000';
@@ -179,30 +178,31 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
   const lineProjectsAvailable = storage.data === 'line-projects-v1';
   const lineProjectsUnavailable = storage.data === 'legacy'
     && (requiresLineProjects || rows.some(row => Boolean(row.projectId)));
-  const orders = useQuery({queryKey: ['billing-draft-orders', organizationId, clientId], enabled: Boolean(clientId), retry: false, gcTime: 0,
+  const orders = useQuery({queryKey: ['billing-draft-orders', organizationId, clientId, currency], enabled: Boolean(clientId), retry: false, gcTime: 0,
     queryFn: async ({signal}) => {
-      const db = createClient();
-      const access = await db.rpc('p6one_authorize' as never, {
-        p_organization_id: organizationId, p_module_key: 'commerce', p_permission_key: 'READ',
+      const {data,error}=await createClient().rpc('p6one_billing_document_order_source' as never,{
+        p_tenant:organizationId,p_client:clientId,p_currency:currency,
       } as never).abortSignal(signal);
-      if (access.error || access.data !== true) throw Error('BILLING_ORDER_ACCESS_UNAVAILABLE');
-      return resourcePagedCollection<OrderChoice>((from, to) => db.from('commercial_documents' as never)
-        .select('id,reference,title', {count: 'exact'}).eq('organization_id' as never, organizationId)
-        .eq('third_party_id' as never, clientId).eq('document_type' as never, 'order').not('status', 'in', '(ARCHIVED,REVOKED,SUSPENDED)')
-        .order('reference').order('id').range(from, to).abortSignal(signal).overrideTypes<OrderChoice[], {merge: false}>(), row => row.id, 100, 1_000);
+      if(error) throw Error('BILLING_ORDER_ACCESS_UNAVAILABLE');
+      return readBillingOrderChoices(data,{organizationId,clientId,currency});
     },
   });
-  const availableOrderIds = new Set(orders.data?.map(order => order.id));
+  const choicesById = new Map(orders.data?.map(order=>[order.id,order]));
+  const availableOrderIds = new Set(choicesById.keys());
   const linkedOrderIds = [...new Set(rows.flatMap(row => row.orderId && availableOrderIds.has(row.orderId) ? [row.orderId] : []))];
-  const versions = useQueries({queries: linkedOrderIds.map(orderId => ({
-    queryKey: ['billing-draft-order-version', organizationId, orderId, currency], retry: false, gcTime: 0,
-    queryFn: ({signal}: {signal: AbortSignal}) => readBillingPublishedOrder(orderId, currency, async offset => {
-      const params = new URLSearchParams({module: 'commerce', orderDocument: orderId, offset: String(offset)});
-      const response = await fetch(`/api/organizations/${encodeURIComponent(organizationId)}/business?${params}`, {signal, cache: 'no-store'});
-      if (!response.ok) throw Error('BILLING_ORDER_SOURCE_UNAVAILABLE');
-      return response.json();
-    }, signal),
-  }))});
+  const versions = useQueries({queries: linkedOrderIds.map(orderId => {
+    const choice=choicesById.get(orderId)!;
+    return {
+      queryKey: ['billing-draft-order-version', organizationId, clientId, orderId, choice.versionId, currency], retry: false, gcTime: 0,
+      queryFn: ({signal}: {signal: AbortSignal}) => readBillingPublishedOrder(orderId, currency, async () => {
+        const {data,error}=await createClient().rpc('p6one_billing_document_order_source' as never,{
+          p_tenant:organizationId,p_client:clientId,p_currency:currency,p_order:orderId,
+        } as never).abortSignal(signal);
+        if(error) throw Error('BILLING_ORDER_SOURCE_UNAVAILABLE');
+        return data;
+      }, signal,{organizationId,clientId,versionId:choice.versionId,projectId:choice.projectId}),
+    };
+  })});
   const orderVersions = new Map(linkedOrderIds.map((id, index) => [id, versions[index]]));
   const orderProjectIds = [...new Set(versions.flatMap(version => version.data?.projectId ? [version.data.projectId] : []))].sort();
   const legacyProjectIds = lineProjectsAvailable ? [] : orderProjectIds;
@@ -387,7 +387,8 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
           const searchText = orderSearch[row.key] ?? '';
           const normalized = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase(locale);
           const needle = normalized(searchText.trim());
-          const matchingOrders = orders.data?.filter(order => normalized(`${order.reference} ${order.title}`).includes(needle)) ?? [];
+          const matchingOrders = orders.data?.filter(order =>
+            (!lineProjectId||!order.projectId||order.projectId===lineProjectId) && normalized(`${order.reference} ${order.title}`).includes(needle)) ?? [];
           const matchingIds = new Set(matchingOrders.map(order => order.id));
           const visibleOrders = orders.data?.filter(order => order.id === row.orderId || matchingIds.has(order.id)) ?? [];
           return <li key={row.key} className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
