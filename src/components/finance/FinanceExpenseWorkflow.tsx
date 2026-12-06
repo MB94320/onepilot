@@ -9,11 +9,12 @@ import {createClient} from "@/lib/supabase/client";
 import {formatP6Date} from "@/lib/p6-ui/formatters";
 import {getFinanceExpenseCopy} from "./financeExpenseCopy";
 import {FinanceExpenseLineEvidence} from "./FinanceExpenseLineEvidence";
+import {FinanceExpenseReimbursement} from "./FinanceExpenseReimbursement";
 
 type WorkflowScope = {organizationId:string;actorId:string;month:string;language:"FR"|"EN"};
 type WorkflowAction = "submit"|"manager_approve"|"finance_approve"|"finance_reject"|"resume_correction";
 type WorkflowStatus = keyof ReturnType<typeof getFinanceExpenseCopy>["editor"]["statuses"];
-type WorkflowRow = {id:string;number:string;status:WorkflowStatus;amount:number;responsibility:"own"|"team"|"finance"};
+type WorkflowRow = {id:string;number:string;status:WorkflowStatus;amount:number;responsibility:"own"|"team"|"finance"|"treasury"};
 type WorkflowDetail = {
  reportId:string;reportNumber:string;status:WorkflowStatus;revision:string;auditId:string|null;
  canSubmit:boolean;canManagerApprove:boolean;
@@ -33,13 +34,13 @@ const workflowTarget:Record<WorkflowAction,WorkflowStatus>={
 const message={
  FR:{title:"Notes transmises",empty:"Aucune note transmise dans ce périmètre.",next:"Page suivante",back:"Page précédente",
   action:"Ouvrir",submit:"Transmettre au manager",approve:"Valider en tant que manager",audit:"Audit",scope:"Responsabilité",
-  own:"Ma note",team:"Mon équipe",finance:"Validation Finance",error:"La dernière demande n’a pas été confirmée.",reload:"Relire la note",
+  own:"Ma note",team:"Mon équipe",finance:"Validation Finance",treasury:"Trésorerie",error:"La dernière demande n’a pas été confirmée.",reload:"Relire la note",
   approveFinance:"Valider en tant que Finance",rejectFinance:"Refuser avec un motif",resume:"Reprendre la note en correction",
   reason:"Motif du refus Finance",comment:"Commentaire Finance",receiptRequired:"La validation requiert le justificatif approuvé de chaque ligne.",
   detail:"Suivi de la note",unknown:"L’accès à cette note ou à son état n’a pas été confirmé."},
  EN:{title:"Submitted expense reports",empty:"No submitted report in this scope.",next:"Next page",back:"Previous page",
   action:"Open",submit:"Submit to manager",approve:"Approve as manager",audit:"Audit",scope:"Responsibility",
-  own:"My report",team:"My team",finance:"Finance review",error:"The last request was not confirmed.",reload:"Reload the report",
+  own:"My report",team:"My team",finance:"Finance review",treasury:"Treasury",error:"The last request was not confirmed.",reload:"Reload the report",
   approveFinance:"Approve as Finance",rejectFinance:"Reject with a reason",resume:"Reopen the report for correction",
   reason:"Finance rejection reason",comment:"Finance comment",receiptRequired:"Approval requires approved evidence for every line.",
   detail:"Expense report workflow",unknown:"Access to this report or its status could not be confirmed."}
@@ -55,7 +56,7 @@ async function readRegister(scope:WorkflowScope,cursor:string|null,signal:AbortS
    !Array.isArray(data.rows)||data.rows.length>25||(data.next!==null&&!isId(data.next)))throw Error("WORKFLOW_UNCONFIRMED");
  const rows=data.rows.map((row:unknown):WorkflowRow=>{
   if(!object(row)||!isId(row.report_id)||typeof row.report_number!=="string"||!isStatus(row.status)||
-    (row.responsibility!=="own"&&row.responsibility!=="team"&&row.responsibility!=="finance")||typeof row.total_amount!=="number"||
+    (row.responsibility!=="own"&&row.responsibility!=="team"&&row.responsibility!=="finance"&&row.responsibility!=="treasury")||typeof row.total_amount!=="number"||
     !Number.isFinite(row.total_amount))throw Error("WORKFLOW_UNCONFIRMED");
   return {id:row.report_id,number:row.report_number,status:row.status,amount:row.total_amount,responsibility:row.responsibility};
  });
@@ -132,6 +133,11 @@ export function FinanceExpenseWorkflowDetail({scope,reportId,onUpdated}:{scope:W
    {detail.canResumeCorrection&&!failed&&<P6Button disabled={busy||query.isFetching} onClick={()=>void transition("resume_correction")}>{copy.resume}</P6Button>}
   </div>}
  {detail?.financeComment&&<p className="mt-2 text-sm"><strong>{copy.comment}</strong> · {detail.financeComment}</p>}
+ {detail&&(detail.status==="finance_approved"||detail.status==="paid")&&<FinanceExpenseReimbursement scope={scope} reportId={reportId}
+  onRecorded={()=>{
+    void query.refetch();
+    void queryClient.invalidateQueries({queryKey:["finance-expense-workflow-list",scope.organizationId,scope.actorId]});
+  }}/>}
  {detail?.canFinanceReject&&!failed&&<div className="mt-3 flex flex-wrap items-end gap-2">
    {!detail.canFinanceApprove&&<p className="w-full text-sm">{copy.receiptRequired}</p>}
    <label className="grid grow gap-1">{copy.reason}<textarea className={goldenInputClassName} rows={2}
