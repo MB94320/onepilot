@@ -8,6 +8,7 @@ import {documentInternalShareHref} from '@/lib/business/documentSharing';
 import {formatBillingDraftCents} from '@/lib/finance/billingDraftPdf';
 import {useAuth} from '@/lib/AuthContext';
 import {createClient} from '@/lib/supabase/client';
+import {FinanceSourceEvidence} from './FinanceSourceEvidence';
 
 const labels={
  FR:{title:'EBITDA de l’organisation',monthly:'Mois arrêté',ytd:'Cumul annuel',missing:'Non calculable',cover:'Mois attestés',
@@ -96,6 +97,8 @@ export function FinanceOperatingEbitda({reference,language,organizationScope}:{r
   {value&&value.ytd.minorUnits===null&&value.ytd.expected===value.ytd.covered&&<p>{copy.mixed}</p>}
   {value?.monthly&&<Link className="underline" href={proof(value.monthly)} prefetch={false}>{copy.proof}</Link>}
   <p className="text-xs text-slate-700 dark:text-slate-300">{copy.note}</p>
+  {value&&tenant&&actor&&<FinanceSourceEvidence key={actor+':'+tenant+':'+reference} tenant={tenant} actor={actor}
+   period={reference+'-01'} language={language} kind="operating"/>}
   {value?.canPrepare&&<div className="flex flex-wrap items-end gap-2">
    <label>{copy.import}<input type="file" className="block" accept=".json,application/json" disabled={command.isPending}
     onChange={event=>setFile(event.target.files?.[0]??null)}/></label>

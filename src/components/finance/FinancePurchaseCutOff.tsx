@@ -9,6 +9,7 @@ import {formatBillingDraftCents} from '@/lib/finance/billingDraftPdf';
 import {closureJournalWriteArgs,closureSourceArgs,confirmClosureJournalWrite,readVerifiedClosureSource,
  type JournalScope,type JournalWrite,type PurchaseCutoffKind} from '@/lib/finance/closureJournalCommands';
 import {createClient} from '@/lib/supabase/client';
+import {FinanceSourceEvidence} from './FinanceSourceEvidence';
 
 type Evidence={kind:'receipt'|'invoice'|'credit';reference:string;date:string;minorUnits:number;documentId:string;versionId:string};
 type PurchaseLine={id:string;kind:PurchaseCutoffKind;reference:string;lineNumber:number;currency:string;signedMinorUnits:number;
@@ -91,6 +92,8 @@ export function FinancePurchaseCutOff({scope,actorId,revision,canValidate,locked
   <summary className="cursor-pointer font-semibold">{copy.title}</summary>
   {source.error&&<P6CoverageNotice title={copy.title} tone="warning">{copy.failed}</P6CoverageNotice>}
   {source.data&&(!lines.length?<p>{copy.empty}</p>:lines.length>100?<p>{copy.many}</p>:null)}
+  {open&&source.data&&<FinanceSourceEvidence key={actorId+':'+scope.organizationId+':'+scope.month} tenant={scope.organizationId}
+   actor={actorId} period={scope.month} language={language} kind="purchase"/>}
   {source.data?.canPrepare&&!locked&&<div className="flex flex-wrap items-end gap-2">
    <label>{copy.import}<input className="block" type="file" accept=".json,application/json" disabled={operation.isPending}
     onChange={event=>setFile(event.target.files?.[0]??null)}/></label>
