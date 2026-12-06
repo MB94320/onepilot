@@ -3,9 +3,11 @@ BEGIN;
 DO $precondition$
 BEGIN
  IF NOT EXISTS(SELECT FROM pg_proc WHERE oid=to_regprocedure('public.p6_admin_command(text,uuid,text,uuid,text,jsonb)')
-    AND md5(prosrc)='20ff5d888294c81041c035c453245930' AND NOT prosecdef)
+    AND md5(prosrc)='20ff5d888294c81041c035c453245930' AND NOT prosecdef AND provolatile='v' AND pronargdefaults=1
+    AND pg_get_function_arguments(oid)=$args$p_scope text, p_tenant uuid, p_action text, p_target uuid, p_reason text, p_payload jsonb DEFAULT '{}'::jsonb$args$)
    OR NOT EXISTS(SELECT FROM pg_proc WHERE oid=to_regprocedure('public.p6_admin_membership_capabilities(uuid)')
-    AND md5(prosrc)='4fe3841201157aebc4074af4e0266274' AND NOT prosecdef)
+    AND md5(prosrc)='4fe3841201157aebc4074af4e0266274' AND NOT prosecdef AND provolatile='s' AND pronargdefaults=0
+    AND pg_get_function_arguments(oid)='p_tenant uuid')
    OR NOT EXISTS(SELECT FROM pg_proc WHERE oid=to_regprocedure('p6one_admin_membership.require_authority(uuid)')
     AND md5(prosrc)='72182ef4c9aea8f19b59fc9e50374f75' AND prosecdef)
    OR NOT EXISTS(SELECT FROM pg_index i WHERE i.indexrelid=to_regclass('public.hr_employees_user_unique')
@@ -118,7 +120,7 @@ $operation$;
 REVOKE ALL ON FUNCTION p6one_admin_membership.operate_resource_link(text,uuid,text,uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION p6one_admin_membership.operate_resource_link(text,uuid,text,uuid,text,jsonb) TO authenticated;
 
-CREATE OR REPLACE FUNCTION public.p6_admin_command(p_scope text,p_tenant uuid,p_action text,p_target uuid,p_reason text,p_payload jsonb)
+CREATE OR REPLACE FUNCTION public.p6_admin_command(p_scope text,p_tenant uuid,p_action text,p_target uuid,p_reason text,p_payload jsonb DEFAULT '{}'::jsonb)
 RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog AS $command$
  SELECT CASE WHEN p_action IN ('attach_resource','detach_resource')
    THEN p6one_admin_membership.operate_resource_link(p_scope,p_tenant,p_action,p_target,p_reason,p_payload)
@@ -126,7 +128,7 @@ RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog AS $comma
 $command$;
 
 CREATE OR REPLACE FUNCTION public.p6_admin_membership_capabilities(p_tenant uuid)
-RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog AS $capability$
+RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $capability$
  SELECT jsonb_build_object(
    'authority',actor.authority,
    'external_role_transition',true,

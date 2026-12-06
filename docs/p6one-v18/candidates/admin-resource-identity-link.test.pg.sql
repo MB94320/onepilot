@@ -72,12 +72,12 @@ CREATE FUNCTION p6one_admin_membership.operate(text,uuid,text,uuid,text,jsonb) R
   RETURN '{"result":{"predecessor":true}}'::jsonb;
  END
 $$;
-CREATE FUNCTION public.p6_admin_command(p_scope text,p_tenant uuid,p_action text,p_target uuid,p_reason text,p_payload jsonb)
+CREATE FUNCTION public.p6_admin_command(p_scope text,p_tenant uuid,p_action text,p_target uuid,p_reason text,p_payload jsonb DEFAULT '{}'::jsonb)
 RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog AS $command$
  SELECT p6one_admin_membership.operate(p_scope,p_tenant,p_action,p_target,p_reason,p_payload)
 $command$;
 CREATE FUNCTION public.p6_admin_membership_capabilities(p_tenant uuid)
-RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog AS $capability$
+RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $capability$
  SELECT jsonb_build_object(
    'authority',p6one_admin_membership.require_authority(p_tenant),
    'external_role_transition',true,
@@ -126,6 +126,8 @@ SELECT format('SELECT public.p6_admin_command(%L,%L,%L,%L,%L,%L)', 'tenant',:'te
  jsonb_build_object('user_id',:'reviewer','confirmed',true)) AS finance_detach
 \gset
 
+SELECT pg_temp.ok(public.p6_admin_command('tenant',:'tenant','suspend_membership',:'operator','Existing command with default')
+ #>>'{result,predecessor}'='true','predecessor default dispatch works');
 \ir admin-resource-identity-link.sql
 SET ROLE authenticated;
 SET fixture.actor=:'owner';
@@ -134,6 +136,10 @@ SET fixture.session='active';
 SET fixture.resources='allowed';
 SELECT pg_temp.ok(public.p6_admin_membership_capabilities(:'tenant')->>'resource_link_actions'='true','owner capability');
 SELECT pg_temp.ok((public.p6_admin_command('tenant',:'tenant','suspend_membership',:'operator','Existing command','{}')->'result'->>'predecessor')::boolean,'existing command still routed');
+SELECT pg_temp.ok(public.p6_admin_command('tenant',:'tenant','suspend_membership',:'operator','Existing command with default')
+ #>>'{result,predecessor}'='true','omitting the last parameter preserves existing dispatch');
+SELECT pg_temp.ok(pg_temp.must_fail(format('SELECT public.p6_admin_command(%L,%L,%L,%L,%L)',
+ 'tenant',:'tenant','attach_resource',:'resource','Missing resource payload'),'22023'),'default does not satisfy resource confirmation');
 SET fixture.aal='aal1';
 SELECT pg_temp.ok(pg_temp.must_fail(:'attach','42501'),'AAL1 rejected');
 SET fixture.aal='aal2';
@@ -178,6 +184,10 @@ SELECT pg_temp.ok(NOT has_function_privilege('anon','p6one_admin_membership.oper
 SET ROLE authenticated;
 SELECT pg_temp.ok(public.p6_admin_membership_capabilities(:'tenant')->>'resource_link_actions' IS NULL,'rollback removes capability');
 SELECT pg_temp.ok(pg_temp.must_fail(:'attach','42501'),'rollback restores previous command guard');
+SELECT pg_temp.ok(public.p6_admin_command('tenant',:'tenant','suspend_membership',:'operator','Existing command with default')
+ #>>'{result,predecessor}'='true','rollback restores the omitted-payload call');
+SELECT pg_temp.ok((SELECT provolatile='s' FROM pg_proc WHERE oid='public.p6_admin_membership_capabilities(uuid)'::regprocedure),
+ 'rollback preserves stable capability semantics');
 RESET ROLE;
 SELECT pg_temp.ok((SELECT user_id=:'reviewer'::uuid FROM public.hr_employees WHERE id=:'reviewer_resource')
  AND (SELECT count(*)=3 FROM public.canonical_audit_events),'rollback leaves valid historical evidence untouched');
