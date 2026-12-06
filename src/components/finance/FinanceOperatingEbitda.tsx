@@ -19,7 +19,10 @@ const labels={
   mixed:'Le cumul exige une devise homogène et un montant total représentable.',
   organization:'L’EBITDA organisationnel est disponible sur le périmètre complet de l’organisation.',
   import:'Extrait d’exploitation JSON',prepare:'Préparer l’extrait',attest:'Attester la révision',
-  draft:'Extrait en attente d’attestation indépendante',error:'Le relevé n’a pas pu être lu ou enregistré.',
+  draft:'Extrait en attente d’attestation indépendante',error:'Le relevé n’a pas pu être enregistré.',
+  loading:'Lecture de l’arrêté…',readError:'L’arrêté EBITDA est temporairement illisible. Relancez la lecture pour vérifier les montants.',
+  retryRead:'Relire l’arrêté',readDenied:'Votre accès ne permet pas de consulter cet arrêté EBITDA.',
+  writeDenied:'La modification a été refusée. Vérifiez vos droits et l’état de l’arrêté.',
   invalid:'Vérifiez la période, la devise et la version GED. Les lignes doivent couvrir les produits, les charges et les exclusions.',
   conflict:'Le rapprochement ou la révision a changé. Rechargez les données avant de reprendre.',
   help:'L’extrait indique le CA et les charges hors régularisations, amortissements et dépréciations. Les régularisations séparées doivent correspondre au journal.',
@@ -33,7 +36,10 @@ const labels={
   mixed:'The year-to-date total requires one currency and a representable total amount.',
   organization:'Organisation EBITDA is available for the full organisation scope.',
   import:'Operating statement JSON',prepare:'Prepare statement',attest:'Attest revision',
-  draft:'Statement awaiting independent attestation',error:'The statement could not be read or saved.',
+  draft:'Statement awaiting independent attestation',error:'The statement could not be saved.',
+  loading:'Loading the closing statement…',readError:'The EBITDA statement is temporarily unavailable. Reload it to check the amounts.',
+  retryRead:'Reload statement',readDenied:'You do not have access to view this EBITDA statement.',
+  writeDenied:'The change was refused. Check your permissions and the statement status.',
   invalid:'Check the month, currency and document version. Lines must cover revenue, operating expenses and exclusions.',
   conflict:'The reconciliation or revision changed. Reload the data before continuing.',
   help:'The statement shows revenue and expenses before journal adjustments, depreciation, amortisation and impairments. Separate adjustments must match the journal.',
@@ -78,9 +84,19 @@ export function FinanceOperatingEbitda({reference,language,organizationScope}:{r
   const receipt=await request('prepare',selected.revision,data);
   setFile(null);
   return receipt;
- },onSuccess:()=>void source.refetch()});
+ },onSuccess:()=>source.refetch()});
  if(!organizationScope||!reference||!slug){
   return <P6CoverageNotice tone="info" title={copy.title}>{organizationScope?copy.incomplete:copy.organization}</P6CoverageNotice>;
+ }
+ if(source.isError){
+  const denied=source.error.message==='42501';
+  return <P6CoverageNotice tone="warning" title={copy.title} action={denied?undefined:
+   <P6Button disabled={source.isFetching} onClick={()=>void source.refetch()}>{copy.retryRead}</P6Button>}>
+    {denied?copy.readDenied:copy.readError}
+   </P6CoverageNotice>;
+ }
+ if(source.isPending){
+  return <P6CoverageNotice title={copy.title}><span role="status">{copy.loading}</span></P6CoverageNotice>;
  }
  const value=source.data;
  const money=(minor:number|null|undefined,currency:string|null|undefined)=>
@@ -123,6 +139,6 @@ export function FinanceOperatingEbitda({reference,language,organizationScope}:{r
    </div>
   </details>}
   {command.error&&<P6CoverageNotice tone="warning" title={copy.title}>{command.error.message==='PT409'?copy.conflict:
-   command.error.message==='22023'?copy.invalid:copy.error}</P6CoverageNotice>}
+   command.error.message==='22023'?copy.invalid:command.error.message==='42501'?copy.writeDenied:copy.error}</P6CoverageNotice>}
  </section>;
 }
