@@ -157,11 +157,11 @@ export function resourceStaffingWorkloadCoverage(points:readonly StaffingWorkloa
  * the exact register receipt and refresh it already owns. */
 export function refreshStaffingReadModels(
  cache:Pick<QueryClient,'invalidateQueries'>,
- organizationReferences:readonly (string|undefined)[],
+ organizationReferences:readonly (string|null|undefined)[],
  projectId:string,
  source:'resources'|'project',
 ){
- const references=new Set(organizationReferences.filter(Boolean));
+ const references=new Set(organizationReferences.filter(reference=>typeof reference==='string'&&reference.length>0));
  return cache.invalidateQueries({predicate:({queryKey})=>{
   const [kind,tenant,project]=queryKey;
   if(typeof tenant!=='string'||!references.has(tenant))return false;
