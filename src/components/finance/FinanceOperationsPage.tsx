@@ -1920,7 +1920,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       <P6Button variant="secondary" onClick={()=>setWorkspace({finance_section:'cutoff',finance_view:'pilotage'})}>{workflowCopy.cutOffRegister}</P6Button>
     </div>}
     {(inProduction&&tab==="summary" || inPerformanceSummary)&&<FinancePerformanceCoverage
-      language={language==="EN"?"EN":"FR"} reference={productionReference} windows={productionWindows}/>}
+      language={language==="EN"?"EN":"FR"} reference={productionReference} windows={productionWindows}
+      organizationScope={!(projectFilter||effectiveClientFilter||requestedInvoice||search||statusFilter||currencyFilter||
+        Object.values(columnFilters).some(values=>values.length))}/>}
     {inCutOff&&(tab==="summary"||tab==="alerts")&&
       <P6CoverageNotice title={workflowCopy.expenseCutOffUnavailable} tone="info">{workflowCopy.expenseCutOffSources}</P6CoverageNotice>}
     {legacyCutOff&&
