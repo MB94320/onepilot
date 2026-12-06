@@ -106,6 +106,52 @@ BEGIN
  THEN RAISE EXCEPTION 'Archive wrote audit twice or changed review'; END IF;
 END
 $audit$;
+\ir finance-closure-report-archive-retry.sql
+SET ROLE authenticated;
+SELECT public.p6one_finance_closure_report_archive('00000000-0000-0000-0000-000000000001','month','2026-03-01',6,'EN','reserve','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa') AS retry_reservation \gset
+SELECT set_config('fixture.retry_reservation',:'retry_reservation',false);
+DO $retry_active$
+BEGIN
+ BEGIN
+  PERFORM public.p6one_finance_closure_report_archive('00000000-0000-0000-0000-000000000001','month','2026-03-01',6,'EN','reserve','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
+  RAISE EXCEPTION 'Changed bytes before the reservation expired';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+END
+$retry_active$;
+RESET ROLE;
+UPDATE p6one_finance_closure.report_archives SET expires_at=clock_timestamp()-interval '1 second' WHERE language='EN';
+SET ROLE authenticated;
+DO $retry_expired$
+DECLARE t uuid:='00000000-0000-0000-0000-000000000001';
+ p date:='2026-03-01';
+ original jsonb:=current_setting('fixture.retry_reservation')::jsonb;
+ renewed jsonb;
+BEGIN
+ PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000012',false);
+ BEGIN
+  PERFORM public.p6one_finance_closure_report_archive(t,'month',p,6,'EN','reserve','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
+  RAISE EXCEPTION 'Another actor changed the reserved digest';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000011',false);
+ renewed:=public.p6one_finance_closure_report_archive(t,'month',p,6,'EN','reserve','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
+ IF renewed IS DISTINCT FROM original THEN RAISE EXCEPTION 'Recovery changed the reserved version'; END IF;
+ INSERT INTO storage.objects VALUES ('p6one-demo360-private',renewed->>'path',auth.uid()::text,
+  '{"mimetype":"application/pdf","size":17351,"eTag":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}');
+END
+$retry_expired$;
+RESET ROLE;
+UPDATE p6one_finance_closure.report_archives SET expires_at=clock_timestamp()-interval '1 second' WHERE language='EN';
+SET ROLE authenticated;
+DO $retry_uploaded$
+BEGIN
+ BEGIN
+  PERFORM public.p6one_finance_closure_report_archive('00000000-0000-0000-0000-000000000001','month','2026-03-01',6,'EN','reserve','cccccccccccccccccccccccccccccccc');
+  RAISE EXCEPTION 'Recovery changed an uploaded digest';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+END
+$retry_uploaded$;
+RESET ROLE;
+\ir finance-closure-report-archive-retry-rollback.sql
 \ir finance-closure-report-archive-disable.sql
 SET ROLE authenticated;
 DO $disable$

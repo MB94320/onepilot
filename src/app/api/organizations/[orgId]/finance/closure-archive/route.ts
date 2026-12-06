@@ -1,6 +1,4 @@
-import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
-import path from 'node:path';
 import {cookies} from 'next/headers';
 import {NextResponse} from 'next/server';
 import {sameOriginBusinessRequest} from '@/lib/business/requestSecurity';
@@ -57,8 +55,8 @@ async function archive(request:Request,orgReference:string,write:boolean){
   const config=financeClosureTrackingReport(selection,state,scope.language,undefined,'archive');
   const generatedAt=state.history.find(row=>row.revision===scope.revision)?.updatedAt;
   if(!config||!generatedAt)return render({code:'FINANCE_REVIEW_ARCHIVE_INVALID'},409);
-  const logoBytes=await readFile(path.join(process.cwd(),'public/brand/p6one-saas/logo-saas-light-transparent.png'));
-  const pdf=await buildOnepilotPdf({...config,generatedAt,logoBytes});
+  const pdf=await buildOnepilotPdf({...config,generatedAt});
+  if(pdf.byteLength>1048576)return render({code:'FINANCE_REVIEW_ARCHIVE_TOO_LARGE'},413);
   const etag=createHash('md5').update(pdf).digest('hex');
   const reservation=await command('reserve',etag);
   if(reservation?.status==='archived')return render(reservation);

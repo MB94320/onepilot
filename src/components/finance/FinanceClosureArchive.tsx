@@ -9,9 +9,9 @@ import {closureArchiveQuery,parseClosureArchive,type ClosureArchiveScope} from '
 
 const copy={
  FR:{archive:'Archiver le PDF dans la GED',open:'Ouvrir la version archivée',pulse:'Voir la référence dans P6ONE Pulse',
-  inProgress:'Archivage en cours…',failed:'L’archivage du PDF n’a pas pu être confirmé.',stale:'La revue a changé. Rechargez-la avant d’archiver.'},
+  inProgress:'Archivage en cours…',tooLarge:'Le PDF dépasse la limite de 1 Mio du coffre privé.',failed:'L’archivage du PDF n’a pas pu être confirmé.',stale:'La revue a changé. Rechargez-la avant d’archiver.'},
  EN:{archive:'Archive the PDF in Documents',open:'Open the archived version',pulse:'View the reference in P6ONE Pulse',
-  inProgress:'Archiving…',failed:'The PDF archive could not be confirmed.',stale:'The review has changed. Reload it before archiving.'},
+  inProgress:'Archiving…',tooLarge:'The PDF exceeds the private vault limit of 1 MiB.',failed:'The PDF archive could not be confirmed.',stale:'The review has changed. Reload it before archiving.'},
 };
 
 export function FinanceClosureArchive({organizationId,scope,actorId,canArchive,onChanged}:{organizationId:string;scope:ClosureArchiveScope;
@@ -50,6 +50,6 @@ export function FinanceClosureArchive({organizationId,scope,actorId,canArchive,o
   <P6Button onClick={()=>publish.mutate()} disabled={publish.isPending}>
    {publish.isPending?labels.inProgress:labels.archive}
   </P6Button>
-  {publish.isError&&<P6CoverageNotice title={publish.error.message==='409'?labels.stale:labels.failed} tone="warning">{null}</P6CoverageNotice>}
+  {publish.isError&&<P6CoverageNotice title={publish.error.message==='409'?labels.stale:publish.error.message==='413'?labels.tooLarge:labels.failed} tone="warning">{null}</P6CoverageNotice>}
  </div>;
 }
