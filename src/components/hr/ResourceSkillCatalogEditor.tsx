@@ -22,9 +22,11 @@ export function ResourceSkillCatalogEditor({organizationId,row,catalog,onClose,o
   try{
    const values=resourceSkillCatalogValues(draft,catalog),db=createClient();
    if(row){
-    if(!row.updated_at)throw Error('STALE');
-    const result=await db.from('hr_skill_catalog').update(values).eq('organization_id',organizationId).eq('id',row.id).eq('updated_at',row.updated_at).select('id').maybeSingle();
-    if(result.error)throw Error(result.error.code==='23505'?'DUPLICATE':'DENIED');if(!result.data)throw Error('STALE');
+    const {code,...editable}=values;
+    if(!row.updated_at||code!==row.code?.trim())throw Error('STALE');
+    const result=await db.rpc('p6one_hr_edit_skill_catalog' as never,{p_organization_id:organizationId,p_id:row.id,p_expected_updated_at:row.updated_at,p_values:editable} as never);
+    if(result.error)throw Error(result.error.message==='RH_SKILL_CATALOG_STALE'?'STALE':result.error.code==='23505'?'DUPLICATE':'DENIED');
+    if(result.data!==row.id)throw Error('STALE');
    }else{
     const result=await db.from('hr_skill_catalog').insert({...values,id,organization_id:organizationId}).select('id').single();
     if(result.error){
