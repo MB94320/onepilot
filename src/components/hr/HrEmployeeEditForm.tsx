@@ -572,7 +572,7 @@ async function loadGovernedEditor(organizationId:string,employeeId:string) {
       /function\s+(?:public\.)?p6one_hr_contract_editor_read\s*\(/i.test(result.error.message))return null;
     throw Error("La fiche et ses conditions contractuelles ne sont pas accessibles dans votre périmètre.");
   }
-  const value=result.data as {organizationId:string;employeeId:string;employee:EmployeeRecord;contract:ContractRecord|null;references:ReferenceData;amendments?:ContractAmendmentReference[]}|null;
+  const value=result.data as {organizationId:string;employeeId:string;employee:EmployeeRecord;contract:ContractRecord|null;references:ReferenceData;amendmentAvailable?:boolean;amendments?:ContractAmendmentReference[]}|null;
   if(value?.organizationId!==organizationId||value.employeeId!==employeeId||value.employee?.organization_id!==organizationId||
     value.employee.id!==employeeId||value.contract!==null&&(value.contract?.organization_id!==organizationId||value.contract.employee_id!==employeeId)||
     !value.references||["sites","departments","jobs","functions","managers","contractTypes","workSchedules","chargeProfiles"]
@@ -840,6 +840,7 @@ function ScopedHrEmployeeEditForm({
 }: HrEmployeeEditFormProps) {
   const english=useP6SelectorLanguage()==='EN';
   const [amendmentOpen,setAmendmentOpen]=useState(false);
+  const [amendmentAvailable,setAmendmentAvailable]=useState(false);
   const [amendments,setAmendments]=useState<ContractAmendmentReference[]>([]);
   const amendmentAuthority=useResourceCapabilities();
   const [
@@ -947,6 +948,7 @@ function ScopedHrEmployeeEditForm({
       setReferences(referenceData);
       setLoadedEmployee(employeeData.employee);
       setLoadedContract(employeeData.contract);
+      setAmendmentAvailable(governed?.amendmentAvailable===true);
       setAmendments(governed?.amendments??[]);
       setFormData(nextFormData);
       setAddressSuggestions([]);
@@ -1575,7 +1577,7 @@ function ScopedHrEmployeeEditForm({
     return null;
   }
 
-  if(amendmentOpen&&loadedContract&&employeeId){
+  if(amendmentAvailable&&amendmentOpen&&loadedContract&&employeeId){
     const schedule=references?.workSchedules.find(row=>row.id===loadedContract.work_schedule_id);
     const pattern=buildWeeklyPatternFromContract(loadedContract);
     const reference=schedule?resourceWeekReference(schedule):null;
@@ -1590,7 +1592,7 @@ function ScopedHrEmployeeEditForm({
     <ResourceFormShell title="Modifier la ressource" description="Identité, rattachement et conditions de travail de la ressource." onClose={handleClose} onSubmit={handleSubmit} dirty={dirty} busy={isSaving} valid={dirty&&!!formData.firstName.trim()&&!!formData.lastName.trim()&&!contractInputError} disabledReason={!dirty?'Aucune modification à enregistrer.':contractInputError??undefined} submitLabel="Enregistrer les modifications" context={<ResourceWorkPatternContext summary={weeklyPatternSummary} issue={contractInputError}/>}>
       <FormTabs activeTab={activeTab} onChange={setActiveTab}/>
       {activeTab==='contract'&&loadedContract&&<>
-       {amendmentAuthority.canApprove&&loadedContract.amendment_head===true&&['active','signed'].includes(loadedContract.status)&&
+       {amendmentAvailable&&amendmentAuthority.canApprove&&loadedContract.amendment_head===true&&['active','signed'].includes(loadedContract.status)&&
         <P6Button type="button" onClick={()=>setAmendmentOpen(true)} disabled={dirty||isLoading||isSaving}
           disabledReason={english?'Save changes to the record before starting an amendment.':'Enregistrez les modifications en cours avant de préparer un avenant.'}>
           {english?'Record an amendment':'Enregistrer un avenant'}

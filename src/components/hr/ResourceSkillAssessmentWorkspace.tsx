@@ -14,6 +14,7 @@ import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {useP6CanonicalDirtyGuard} from '@/components/p6/useP6DirtyGuard';
 import {createClient} from '@/lib/supabase/client';
+import {useAuth} from '@/lib/AuthContext';
 import {p6CopyDataText} from '@/lib/p6-ui/copyData';
 import {sortGoldenRows} from '@/lib/projects/goldenModel';
 import {resource360SkillsCopy,resource360SkillsDefaults} from '@/lib/hr/resource360SkillsNavigation';
@@ -28,7 +29,7 @@ import {ResourceSkillDecision} from './ResourceSkillDecision';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
 import {resourceSkillAssessmentHistoryCopy,resourceSkillAssessmentHistoryItems} from './resourceSkillAssessmentHistoryCopy';
 
-type Person={id:string;full_name?:string|null;employee_number?:string|null;job_id?:string|null;job_name?:string|null};
+type Person={id:string;user_id?:string|null;full_name?:string|null;employee_number?:string|null;job_id?:string|null;job_name?:string|null};
 type Phase='idle'|'saving'|'uncertain'|'committed';
 const levels=[0,1,2,3,4];
 const skillSortLabels:Record<string,string>={name:'Libellé',initial:'Initial',self:'Déclaration',current:'Validé',target:'Cible',gap:'Écart',validity:'Validité'};
@@ -37,6 +38,7 @@ const textLevel=(value:unknown)=>resourceSkillLevel(value)===null?'Non renseign�
 /** Hierarchical editing is a projection of the existing catalogue/assessment
  * master. No role, account binding, validation actor or new taxonomy is edited. */
 export function ResourceSkillAssessmentWorkspace({organizationId,catalog,people,needs,links,requirementsAvailable=true,onSkill,onSaved,onEditingChange,resourceOriginRequested,resourceReturnHref}:{organizationId:string;requirementsAvailable?:boolean;resourceOriginRequested?:boolean;resourceReturnHref?:string|null;catalog:ResourceSkillCatalogRecord[];people:Person[];needs:ResourceSkillNeed[];links:ResourceSkillNeedLink[];onSkill:(id:string)=>void;onSaved:()=>Promise<void>;onEditingChange?:(editing:boolean)=>void}){
+ const actorId=useAuth().rawUser?.id;
  const cap=useResourceCapabilities(),target=useRef<HTMLElement>(null),pending=useRef(false);
  const english=useP6SelectorLanguage()==='EN';
  const router=useRouter(),resourceCopy=resource360SkillsCopy(english);
@@ -44,9 +46,10 @@ export function ResourceSkillAssessmentWorkspace({organizationId,catalog,people,
  const historySelection=useSearchParams().getAll('skill_history');
  const [scope,setScope]=useWorkspaceQuery({skill_resource:'',skill_scope:'applicable',skill_project:'all',skill_chapter:'all',skill_search:'',skill_open_chapters:'[]',skill_open_subchapters:'[]',skill_page:'0',skill_sort:'name',skill_direction:'asc',skill_history:'',...resource360SkillsDefaults});
  const person=people.find(p=>p.id===scope.skill_resource),[edits,setEdits]=useState<Record<string,ResourceSkillEdit>>({}),[phase,setPhase]=useState<Phase>('idle'),[message,setMessage]=useState(''),[evidenceSkill,setEvidenceSkill]=useState<ResourceSkillCatalogRecord|null>(null),[decision,setDecision]=useState<ResourceSkillObservation|null>(null);
+ const ownAssessment=Boolean(actorId&&person?.user_id===actorId);
  const dirty=Object.keys(edits).length>0,busy=phase==='saving',{canDiscard,confirmation}=useP6CanonicalDirtyGuard(dirty,busy);
  useEffect(()=>{onEditingChange?.(dirty||busy);return()=>onEditingChange?.(false);},[dirty,busy,onEditingChange]);
- const query=useQuery({queryKey:['rh-skill-observations',organizationId,person?.id],enabled:!!person&&cap.canRead,refetchOnMount:'always',queryFn:async()=>{
+ const query=useQuery({queryKey:['rh-skill-observations',organizationId,actorId,person?.id],enabled:!!actorId&&!!person&&cap.canRead,refetchOnMount:'always',queryFn:async()=>{
   const result=await createClient().from('hr_employee_skills').select('*',{count:'exact'}).eq('organization_id',organizationId).eq('employee_id',person!.id).limit(1000);
   if(result.error)throw Error('Les évaluations ne sont pas accessibles. Vérifiez vos droits puis réessayez.');
   if((result.count??0)>1000)throw Error('Le périmètre dépasse 1 000 évaluations ; aucune matrice tronquée n’est présentée.');
@@ -84,13 +87,14 @@ export function ResourceSkillAssessmentWorkspace({organizationId,catalog,people,
  const dataReady=!!person&&!query.isLoading&&!query.error;
  async function changePerson(id:string){if(await canDiscard()){setEdits({});setPhase('idle');setMessage('');setScope({skill_resource:id,skill_page:'0',skill_history:'',...resource360SkillsDefaults});}}
  function edit(skillId:string,change:Partial<ResourceSkillEdit>){
-  if(disabled||rowFor(skillId)===null)return;
+  if(disabled||rowFor(skillId)===null||(!ownAssessment&&(Object.hasOwn(change,'self')||Object.hasOwn(change,'evidence'))))return;
   setEdits(previous=>({...previous,[skillId]:{...(previous[skillId]??{id:rowFor(skillId)?.id??crypto.randomUUID(),expected_updated_at:rowFor(skillId)?.updated_at??null,skillId}),...change}}));setMessage('');
  }
  const toggle=(key:'skill_open_chapters'|'skill_open_subchapters',value:string)=>setScope({[key]:resourceSkillToggleGroup(scope[key],value),skill_page:'0'});
  function levelInput(item:SkillTreeRow,field:'initial'|'self'|'target'){
   if(!item.skill)return null;
   const existing=rowFor(item.skill.id),editRow=edits[item.skill.id],value=editRow&&Object.hasOwn(editRow,field)?editRow[field]:field==='self'?resourceSkillSelfLevel(existing):field==='initial'?existing?.initial_level:existing?.target_level;
+  if(field==='self'&&!ownAssessment)return <span>{textLevel(value)}</span>;
   const locked=disabled||existing===null||(field==='initial'&&existing?.initial_level!=null);
   const issue=cellIssues.get(item.skill.id)?.[field],issueId='skill-'+item.skill.id+'-'+field+'-issue',changed=!!editRow&&Object.hasOwn(editRow,field);
   return <div className={'min-w-0 rounded '+(changed?'ring-1 ring-amber-400/60':'')}><select data-skill-cell aria-invalid={!!issue} aria-describedby={issue?issueId:undefined} aria-label={`${field==='initial'?'Initial':field==='self'?'Déclaration':'Cible'} · ${item.skill.name}`} className={goldenDatasetSelectClassName+' min-w-24'} value={value??''} disabled={locked} onChange={e=>edit(item.skill!.id,{[field]:e.target.value===''?null:Number(e.target.value)})} onKeyDown={nextCell}><option value="" disabled={field!=='target'}>Non renseigné</option>{levels.map(n=><option key={n} value={n}>N{n}</option>)}</select>{issue&&<p id={issueId} role="alert" className="mt-1 max-w-32 whitespace-normal break-words text-xs text-rose-700 dark:text-rose-300">{issue}</p>}</div>;
@@ -153,13 +157,14 @@ export function ResourceSkillAssessmentWorkspace({organizationId,catalog,people,
    </GoldenFilterPanel>
    <div className="flex flex-wrap items-center gap-2"><P6Button onClick={()=>setScope({skill_open_chapters:'*',skill_open_subchapters:'*',skill_page:'0'})}>Tout déplier</P6Button><P6Button onClick={()=>setScope({skill_open_chapters:'[]',skill_open_subchapters:'[]',skill_page:'0'})}>Tout replier</P6Button><span>Tab pour naviguer · Entrée pour la cellule suivante · N0 explicite ≠ inconnu.</span></div>
 
+   {person&&cap.canWrite&&!ownAssessment&&<p role="status">{english?'Only the person concerned can write their self-assessment and attach its evidence.':'Seule la ressource concernée peut saisir sa déclaration et joindre sa preuve.'}</p>}
    {message&&<p role="status" className="font-medium">{message}</p>}
   </div>
-  {!person?<P6EmptyState title="Sélectionnez une ressource" description="Consultez son bilan puis saisissez plusieurs niveaux avant une sauvegarde unique."/>:query.error?<P6EmptyState title="Évaluations indisponibles" description={query.error.message} action={<P6Button onClick={()=>void query.refetch()}>Réessayer</P6Button>}/>:query.isLoading?<p role="status">Chargement des évaluations…</p>:<GoldenTable label="Matrice hiérarchique des compétences" rows={tree.slice(page*60,(page+1)*60)} columns={columns} minWidthClassName="min-w-[1360px]" stickyActions actions={r=>r.skill?<P6ActionMenu label={r.label} onView={()=>onSkill(r.id)} onEdit={!disabled?()=>setEvidenceSkill(r.skill!):undefined} extraItems={rowFor(r.id)?[{label:historyCopy.title,icon:History,onSelect:()=>setScope({skill_history:rowFor(r.id)?.id??''})},...(!dirty&&phase==='idle'&&cap.canWrite&&(cap.canValidate||cap.canApprove)?[{label:'Validation indépendante',icon:CheckCircle2,onSelect:()=>setDecision(rowFor(r.id)!)}]:[])]:[]}/>:null} emptyMessage="Aucune compétence dans ce périmètre. Sélectionnez un chapitre ou le catalogue complet."/>}
+  {!person?<P6EmptyState title="Sélectionnez une ressource" description="Consultez son bilan puis saisissez plusieurs niveaux avant une sauvegarde unique."/>:query.error?<P6EmptyState title="Évaluations indisponibles" description={query.error.message} action={<P6Button onClick={()=>void query.refetch()}>Réessayer</P6Button>}/>:query.isLoading?<p role="status">Chargement des évaluations…</p>:<GoldenTable label="Matrice hiérarchique des compétences" rows={tree.slice(page*60,(page+1)*60)} columns={columns} minWidthClassName="min-w-[1360px]" stickyActions actions={r=>r.skill?<P6ActionMenu label={r.label} onView={()=>onSkill(r.id)} onEdit={!disabled&&ownAssessment?()=>setEvidenceSkill(r.skill!):undefined} extraItems={rowFor(r.id)?[{label:historyCopy.title,icon:History,onSelect:()=>setScope({skill_history:rowFor(r.id)?.id??''})},...(!dirty&&phase==='idle'&&cap.canWrite&&!ownAssessment&&(cap.canValidate||cap.canApprove)?[{label:'Validation indépendante',icon:CheckCircle2,onSelect:()=>setDecision(rowFor(r.id)!)}]:[])]:[]}/>:null} emptyMessage="Aucune compétence dans ce périmètre. Sélectionnez un chapitre ou le catalogue complet."/>}
   <P6Pagination count={tree.length} pages={pages} page={page} onPage={p=>setScope({skill_page:String(p)})}/>
   <div data-p6-surface-legend className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3 text-xs dark:border-slate-700"><span>{dirty?'Les changements locaux ne sont pas encore enregistrés.':'Données serveur ; aucun niveau absent n’est créé à zéro.'}</span><div className="flex gap-2"><P6Button disabled={busy||!dirty} onClick={()=>void discard()}>Abandonner et relire</P6Button><P6Button variant="primary" loading={busy} disabled={disabled||!dirty||hasCellIssues} title={hasCellIssues?'Corrigez les cellules signalées avant d’enregistrer le lot.':undefined} onClick={()=>void save()}>Enregistrer les modifications ({Object.keys(edits).length})</P6Button></div></div>
  </P6FullscreenSurface>
- {evidenceSkill&&<SkillDeclarationEvidence skill={evidenceSkill} initial={edits[evidenceSkill.id]?.evidence??rowFor(evidenceSkill.id)?.self_assessment_evidence??''} onClose={()=>setEvidenceSkill(null)} onApply={value=>{edit(evidenceSkill.id,{evidence:value});setEvidenceSkill(null);}}/>}
+ {evidenceSkill&&ownAssessment&&<SkillDeclarationEvidence skill={evidenceSkill} initial={edits[evidenceSkill.id]?.evidence??rowFor(evidenceSkill.id)?.self_assessment_evidence??''} onClose={()=>setEvidenceSkill(null)} onApply={value=>{edit(evidenceSkill.id,{evidence:value});setEvidenceSkill(null);}}/>}
  {decision&&<ResourceSkillDecision organizationId={organizationId} row={{...decision,current_level:decision.current_level??null,skill_name:catalog.find(s=>s.id===decision.canonical_skill_id)?.name}} onClose={()=>setDecision(null)} onSaved={async()=>{const result=await query.refetch();if(result.error)throw Error('RH_SKILL_REFRESH_FAILED');await onSaved();}}/>}
  {historySelection.length>0&&<P6Drawer title={historyCopy.title} subtitle={historyRow?catalog.find(s=>s.id===historyRow.canonical_skill_id)?.name??historyCopy.source:undefined} onClose={closeHistory} size="large" expandable footer={<P6Button onClick={closeHistory}>{historyCopy.back}</P6Button>}>
   {historyPending?<p role="status">{historyCopy.pending}</p>:historyRow?<div className="space-y-4">

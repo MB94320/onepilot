@@ -1,6 +1,7 @@
 'use client';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {useEffect,useRef,useState} from 'react';
+import {useQuery} from '@tanstack/react-query';
 import {createClient} from '@/lib/supabase/client';
 import {P6Button,P6PropertyGrid,P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
@@ -29,11 +30,11 @@ const validationLabelsEn:Record<string,string>={
 };
 
 export function ResourceSkillDecision({organizationId,row,onClose,onSaved}:{organizationId:string;row:Row;onClose:()=>void;onSaved:()=>Promise<unknown>}){
- const cap=useResourceCapabilities(),tenant=useP6Tenant(),actorId=useAuth().rawUser?.id;
+ const moduleCapabilities=useResourceCapabilities(),tenant=useP6Tenant(),actorId=useAuth().rawUser?.id;
  const [openedFor]=useState(()=>({organizationId,actorId,id:row.id,employeeId:row.employee_id}));
  const english=useP6SelectorLanguage()==='EN';
  const text=(fr:string,en:string)=>english?en:fr;
- const scope=cap.canRead&&actorId&&openedFor.actorId===actorId&&openedFor.organizationId===organizationId&&openedFor.id===row.id&&openedFor.employeeId===row.employee_id&&
+ const scope=moduleCapabilities.canRead&&actorId&&openedFor.actorId===actorId&&openedFor.organizationId===organizationId&&openedFor.id===row.id&&openedFor.employeeId===row.employee_id&&
   !tenant.loading&&!tenant.switching&&!tenant.error&&tenant.active?.id===organizationId&&tenant.allowedModules.includes('resources')?JSON.stringify([organizationId,actorId,row.employee_id,row.id]):null;
  const activeScope=useRef<string|null>(null),pending=useRef(false);
  useEffect(()=>{activeScope.current=scope;return ()=>{activeScope.current=null;};},[scope]);
@@ -41,6 +42,28 @@ export function ResourceSkillDecision({organizationId,row,onClose,onSaved}:{orga
  const [level,setLevel]=useState(resourceSkillLevel(row.current_level)?.toString()??''),[validUntil,setValidUntil]=useState(row.valid_until??'');
  const [error,setError]=useState(''),[saving,setSaving]=useState(false),[attempt,setAttempt]=useState<DecisionAttempt|null>(null);
  const [confirmedAt,setConfirmedAt]=useState<string|null>(null);
+ const canCheckAuthority=Boolean(scope&&moduleCapabilities.canWrite&&(moduleCapabilities.canValidate||moduleCapabilities.canApprove));
+ const authority=useQuery({
+  queryKey:['rh-skill-decision-authority',scope,row.updated_at],
+  enabled:canCheckAuthority,
+  gcTime:0,
+  retry:false,
+  queryFn:async({signal})=>{
+   const db=createClient();
+   const check=async(action:'VALIDATE'|'APPROVE',allowed:boolean|undefined)=>{
+    if(!allowed)return false;
+    const result=await db.rpc('p6one_hr_skill_record_access' as never,{p_organization_id:organizationId,p_employee_id:row.employee_id,p_action:action} as never).abortSignal(signal);
+    if(result.error)throw Error('RH_SKILL_AUTHORITY_UNAVAILABLE');
+    return result.data===true;
+   };
+   const [canValidate,canApprove]=await Promise.all([check('VALIDATE',moduleCapabilities.canValidate),check('APPROVE',moduleCapabilities.canApprove)]);
+   return {canValidate,canApprove};
+  },
+ });
+ const authorityReady=canCheckAuthority&&authority.isSuccess&&!authority.isFetching;
+ const cap={...moduleCapabilities,canValidate:authorityReady&&authority.data?.canValidate===true,canApprove:authorityReady&&authority.data?.canApprove===true};
+ const authorityPending=canCheckAuthority&&authority.isFetching;
+ const decisionsUnavailable=authorityReady&&!cap.canValidate&&!cap.canApprove;
  const permitted=Boolean(scope&&cap.canWrite&&(decision==='manager_validated'?cap.canValidate===true:decision==='hr_validated'?cap.canApprove===true:false));
  const missing=text('Non renseigné','Not provided');
  const currentStatus=resourceSkillValidation(row);
@@ -102,7 +125,10 @@ export function ResourceSkillDecision({organizationId,row,onClose,onSaved}:{orga
   busy={saving} valid={valid} submitLabel={text('Enregistrer la validation','Save validation')}
   disabledReason={locked?text('Vérifiez la décision enregistrée avant toute nouvelle saisie.','Verify the recorded decision before entering another validation.'):!decision?text('Choisissez une validation indépendante.','Choose an independent validation.'):!permitted?text('Une autorité indépendante est requise.','Independent authority is required.'):inputsInvalid}
   secondaryActions={()=>attempt&&<P6Button type="button" disabled={saving} loading={saving} onClick={()=>void verifyOnly()}>{text('Relire l’évaluation','Read the assessment again')}</P6Button>}>
- <fieldset disabled={locked} className="min-w-0 space-y-4"><P6PropertyGrid items={[
+ {authorityPending&&<p role="status">{text('Vérification de vos droits sur cette évaluation…','Checking access to this assessment…')}</p>}
+ {authority.isError&&<div role="alert" className="space-y-2"><p>{text('Les autorisations de validation sont indisponibles.','Validation permissions are unavailable.')}</p><P6Button type="button" onClick={()=>void authority.refetch()}>{text('Relire les autorisations','Check permissions again')}</P6Button></div>}
+ {decisionsUnavailable&&<p role="status">{text('La validation est réservée au manager direct ou à un validateur RH indépendant habilité.','Only the direct manager or an eligible independent HR reviewer can validate this assessment.')}</p>}
+ <fieldset disabled={locked||authorityPending||authority.isError||decisionsUnavailable} className="min-w-0 space-y-4"><P6PropertyGrid items={[
   {label:text('Niveau initial','Initial level'),value:row.initial_level==null?missing:String(row.initial_level)},
   {label:text('Niveau actuel','Current level'),value:row.current_level==null?missing:String(row.current_level)},
   {label:text('Niveau cible','Target level'),value:row.target_level==null?missing:String(row.target_level)},
