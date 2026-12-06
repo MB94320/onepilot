@@ -12,11 +12,12 @@ export type AdminProjectDelegationScope = typeof FINANCE_MARGINS_DELEGATION_SCOP
 export const PILOTAGE_ACCESS_SHARING_SCOPE = "pilotage.access_sharing";
 export const FINANCE_OVERVIEW_DELEGATION_SCOPE = "finance.overview";
 export const FINANCE_EXPENSES_DELEGATION_SCOPE = "finance.expenses";
+export const FINANCE_CASH_DELEGATION_SCOPE = "finance.cash";
 export const FINANCE_OPERATING_STATEMENT_DELEGATION_SCOPE = "finance.operating_statement";
 export const MANAGER_TEAM_VALIDATION_SCOPE = "team";
-export type AdminTenantDelegationScope = typeof PILOTAGE_ACCESS_SHARING_SCOPE | typeof FINANCE_OVERVIEW_DELEGATION_SCOPE | typeof FINANCE_EXPENSES_DELEGATION_SCOPE | typeof FINANCE_OPERATING_STATEMENT_DELEGATION_SCOPE;
+export type AdminTenantDelegationScope = typeof PILOTAGE_ACCESS_SHARING_SCOPE | typeof FINANCE_OVERVIEW_DELEGATION_SCOPE | typeof FINANCE_EXPENSES_DELEGATION_SCOPE | typeof FINANCE_CASH_DELEGATION_SCOPE | typeof FINANCE_OPERATING_STATEMENT_DELEGATION_SCOPE;
 export function isAdminTenantDelegationScope(value:unknown):value is AdminTenantDelegationScope{
- return value===PILOTAGE_ACCESS_SHARING_SCOPE||value===FINANCE_OVERVIEW_DELEGATION_SCOPE||value===FINANCE_EXPENSES_DELEGATION_SCOPE||value===FINANCE_OPERATING_STATEMENT_DELEGATION_SCOPE;
+ return value===PILOTAGE_ACCESS_SHARING_SCOPE||value===FINANCE_OVERVIEW_DELEGATION_SCOPE||value===FINANCE_EXPENSES_DELEGATION_SCOPE||value===FINANCE_CASH_DELEGATION_SCOPE||value===FINANCE_OPERATING_STATEMENT_DELEGATION_SCOPE;
 }
 export const PUBLISHED_ORDER_DELEGATION_SCOPE = "contract";
 export const FINANCE_VISA_DELEGATION_SCOPE = "finance.billing";
@@ -80,9 +81,10 @@ export function isAdminFinanceOverviewDelegationOption(value:AdminAccessDelegati
 }
 export function isAdminTenantDelegationOption(value:AdminAccessDelegationOption){
  return isAdminPilotageDelegationOption(value)||isAdminFinanceOverviewDelegationOption(value)||
-  value.module_key==="finance"&&(value.scope_key===FINANCE_EXPENSES_DELEGATION_SCOPE||
-   value.scope_key===FINANCE_OPERATING_STATEMENT_DELEGATION_SCOPE)&&
-  (value.permission_key==="READ"||value.permission_key==="WRITE");
+  value.module_key==="finance"&&(
+   value.scope_key===FINANCE_EXPENSES_DELEGATION_SCOPE&&["READ","WRITE","VALIDATE"].includes(value.permission_key)
+   ||value.scope_key===FINANCE_OPERATING_STATEMENT_DELEGATION_SCOPE&&["READ","WRITE"].includes(value.permission_key)
+   ||value.scope_key===FINANCE_CASH_DELEGATION_SCOPE&&value.permission_key==="WRITE");
 }
 export function isAdminPublishedOrderDelegationOption(value:AdminAccessDelegationOption){
  return value.module_key==="commerce"&&value.permission_key==="READ"&&value.scope_key===PUBLISHED_ORDER_DELEGATION_SCOPE;
@@ -103,7 +105,8 @@ export function adminDelegationOptionsForRecipient(
    ((option.scope_key==="projects.planning"||option.scope_key==="resources.staffing")&&isAdminProjectDelegationOption(option)));
  if(role==="finance_director")return options.filter(isAdminFinanceOverviewDelegationOption);
  return ["manager","member","user"].includes(role)?options.filter(option=>!isAdminFinanceOverviewDelegationOption(option)&&
-  (option.scope_key!==FINANCE_VISA_DELEGATION_SCOPE||role==="manager")):[];
+  ((option.scope_key!==FINANCE_VISA_DELEGATION_SCOPE&&
+    !(option.scope_key===FINANCE_EXPENSES_DELEGATION_SCOPE&&option.permission_key==="VALIDATE"))||role==="manager")):[];
 }
 export function isAdminAccessDelegationAction(action:string):action is AdminAccessDelegationAction {
  return (ADMIN_ACCESS_DELEGATION_ACTIONS as readonly string[]).includes(action);

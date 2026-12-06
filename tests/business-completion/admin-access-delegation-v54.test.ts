@@ -503,3 +503,26 @@ test("the independent billing visa is a dated exact offer for an issued billing 
  assert.equal(contract.adminBusinessObjectDelegationOffers(offer,other,user,project,"finance.billing"),null);
  assert.equal(contract.adminBusinessObjectDelegationOffers(offer,tenant,user,other,"finance.billing"),null);
 });
+
+test("expense validation and Treasury settlement remain separate timed tenant offers",async()=>{
+ const validation={module_key:"finance",permission_key:"VALIDATE",scope_key:"finance.expenses"};
+ const treasury={module_key:"finance",permission_key:"WRITE",scope_key:"finance.cash"};
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([validation,treasury],"manager"),[validation,treasury]);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([validation,treasury],"member"),[treasury]);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([validation,treasury],"external"),[]);
+ assert.equal(contract.isAdminTenantDelegationOption({...treasury,permission_key:"VALIDATE"}),false);
+ for(const option of [validation,treasury]){
+  const offer={organization_id:tenant,user_id:user,scope_key:option.scope_key,scope_id:tenant,checked_at:start,
+   options:[{...option,max_ends_at:end}]};
+  const payload={...option,scope_id:tenant,starts_at:null,ends_at:end};
+  const saved={...record,...option,scope_id:tenant};
+  assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...payload,ends_at:null}),false);
+  const eligible=fixture({offers:offer,rpc:saved,read:{...saved,effect:"allow"}});
+  assert.deepEqual(await port.manageAdminAccess(eligible.db,"create_access_delegation",tenant,user,reason,payload,[option]),{receipt:saved});
+  assert.deepEqual(eligible.calls[0],{name:"p6_admin_access_delegation_options_for_object",
+   args:{p_tenant:tenant,p_recipient:user,p_scope:option.scope_key,p_scope_id:tenant}});
+  const denied=fixture({offers:offer});
+  assert.deepEqual(await port.manageAdminAccess(denied.db,"create_access_delegation",tenant,user,reason,{...payload,scope_id:project},[option]),{error:"ROLE_DENIED"});
+  assert.equal(denied.calls.length,0);
+ }
+});
