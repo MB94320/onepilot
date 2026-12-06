@@ -52,3 +52,35 @@ test('only the exact missing RPC or the undated view uses the historic source', 
   await assert.rejects(readStaffingContractInputs('nexa', ['employee'], period, foreign, legacy), /périmètre demandé/);
   assert.equal(reads, 2);
 });
+
+test('the dated projection preserves unknown calendars and emits a shared holiday once', async () => {
+  const ids = Array.from({length: 201}, (_, index) => String(index));
+  const holiday = {calendar_id: 'calendar', holiday_date: '2026-11-11', is_working_day: false};
+  const rpc: Rpc = async args => ({
+    data: {
+      organizationId: 'nexa', ...period, employeeIds: args.p_employee_ids, ...empty,
+      people: args.p_employee_ids.map(id => ({id, calendar_id: id === '0' ? null : 'calendar'})),
+      holidays: [holiday],
+    },
+    error: null,
+  });
+  const result = await readStaffingContractInputs('nexa', ids, period, rpc, async () => assert.fail('legacy read'));
+  assert.equal(result.calendarReferences?.people.length, 201);
+  assert.deepEqual(result.calendarReferences?.people[0], {id: '0', calendar_id: null});
+  assert.deepEqual(result.calendarReferences?.holidays, [holiday]);
+});
+
+test('the dated projection rejects holidays belonging to another calendar', async () => {
+  const rpc: Rpc = async () => ({
+    data: {
+      organizationId: 'nexa', ...period, employeeIds: ['employee'], ...empty,
+      people: [{id: 'employee', calendar_id: 'own'}],
+      holidays: [{calendar_id: 'foreign', holiday_date: '2026-11-11', is_working_day: false}],
+    },
+    error: null,
+  });
+  await assert.rejects(
+    readStaffingContractInputs('nexa', ['employee'], period, rpc, async () => assert.fail('legacy read')),
+    /exceptions calendaires sont hors périmètre/,
+  );
+});
