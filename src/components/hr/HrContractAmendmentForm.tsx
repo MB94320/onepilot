@@ -20,7 +20,7 @@ const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 type Terms={contractId:string;employeeId:string;effectiveOn:string;activityRate:number;days:Record<string,{morningHours:number|string;afternoonHours:number|string}>};
 type Receipt={documentId:string;versionId:string;state:'PENDING'|'ACTIVE'|'REJECTED';terms:Terms;contractUpdatedAt:string;
  uploaded?:boolean;registered?:boolean;registrationAvailable?:boolean;bucket?:string;path?:string;etag?:string;objectId?:string};
-type Context={employeeId:string;role:'deposit'|'review';contractId:string;versionId:string;current:Receipt|null};
+type Context={employeeId:string;ongoing?:boolean;role:'deposit'|'review';contractId:string;versionId:string;current:Receipt|null};
 type Contract={updatedAt:string;activityRate:string;startDate:string;endDate?:string|null;pattern:WeeklyWorkPatternValue};
 type Props={organizationId:string;employeeId:string;context:Context;contract?:Contract;refresh:()=>Promise<unknown>;onClose:()=>void;onSaved:()=>void|Promise<void>};
 const db=createClient();
@@ -43,7 +43,7 @@ export function useHrContractAmendmentContext(organizationId:string,employeeId:s
  const actor=useAuth().rawUser?.id;
  return useQuery({
   queryKey:['hr-contract-amendment-context',organizationId,employeeId,actor,reviewVersion],
-  enabled:Boolean(enabled&&organizationId&&actor&&(employeeId||reviewVersion&&uuid.test(reviewVersion))),retry:false,gcTime:0,
+  enabled:Boolean(enabled&&organizationId&&actor&&(employeeId||reviewVersion&&uuid.test(reviewVersion))),retry:false,gcTime:0,refetchOnWindowFocus:false,
   queryFn:async()=>{
    try{
     const context=await call<Context|null>('p6one_hr_amendment_ged_context',{p_tenant:organizationId,p_employee:employeeId??null,p_review_version:reviewVersion??null});
@@ -167,6 +167,7 @@ export function HrContractAmendmentForm({organizationId,employeeId,context,contr
     await assertBillingBlEvidencePdf(file);
     const reserved=current??await command('reserve',{
      effectiveOn,activityRate:fraction,days:schedule?.days,contractUpdatedAt:contract?.updatedAt,
+     ...(context.ongoing?{employeeId,contractId}:{}),
     });
     if(reserved.state!=='PENDING'||reserved.bucket&&reserved.bucket!==bucket||reserved.path&&reserved.path!==path(reserved))throw Error('RH_AMENDMENT_UNCONFIRMED');
     const exactPath=path(reserved);
@@ -219,6 +220,12 @@ export function HrContractAmendmentForm({organizationId,employeeId,context,contr
       {text('J’ai lu le PDF et comparé ses conditions aux conditions affichées.','I read the PDF and compared its terms with the displayed terms.')}</label>
      <P6Button type="button" disabled={!reviewReady||pending} onClick={()=>void decide('reject')}>{text('Refuser la pièce','Reject evidence')}</P6Button>
     </>}
+    {role==='deposit'&&context.ongoing&&current?.state==='PENDING'&&
+     <P6Button type="button" disabled={pending} onClick={()=>void run(async()=>{
+       const result=await command('cancel');
+       if(result.state!=='REJECTED')throw Error('RH_AMENDMENT_UNCONFIRMED');
+       await refresh();
+     })}>{text('Annuler cette préparation','Cancel this preparation')}</P6Button>}
     {current?.state==='PENDING'&&!preview&&<P6Button type="button" disabled={pending} onClick={()=>void run(async()=>{await refresh();})}>{text('Actualiser le statut','Refresh status')}</P6Button>}
    </div>
  </ResourceFormShell>;
