@@ -294,6 +294,15 @@ export function financeProjectHref(organization: string, projectId: string): str
  return `/${encodeURIComponent(organization)}/finance?${query}`;
 }
 
+export function financeTimeCostsHref(organization: string, scope: {projectId?: string | null; year: string; month: string}): string | null {
+ if (!organization || (scope.projectId !== undefined && (!scope.projectId || !financeProjectId.test(scope.projectId)))) return null;
+ const query = new URLSearchParams({finance_section:'time-costs'});
+ if (scope.projectId) query.set(financeProjectParameter, scope.projectId.toLowerCase());
+ if (/^\d{4}$/.test(scope.year)) query.set('finance_year', scope.year);
+ if (/^\d{4}-(?:0[1-9]|1[0-2])$/.test(scope.month)) query.set('finance_month', scope.month);
+ return '/'+encodeURIComponent(organization)+'/finance/marges?'+query;
+}
+
 function financePeriodScopeParams(organization:string,projectId:string,periodId:string,periodStart:string) {
  if (!organization || !financeProjectId.test(projectId) || !financeProjectId.test(periodId)) return null;
  try { dateDay(periodStart); } catch { return null; }

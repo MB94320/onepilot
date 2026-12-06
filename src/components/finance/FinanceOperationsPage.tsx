@@ -7,7 +7,7 @@ import {ProjectTimeCostsPanel} from '@/components/finance/ProjectTimeCostsPanel'
 import {confirmFinanceExpenseWrite, financeExpenseDeclaredAmounts, financeExpenseEditorTotal, financeExpenseLineValues, financeExpenseObservationMatches, financeExpenseReconciliation, type FinanceExpenseObservation, summarizeFinanceExpenseReconciliations, summarizeFinanceExpenses} from "@/lib/business/financeExpenses";
 import {resourcePagedCollection, type ResourcePage} from "@/lib/hr/resourcePagedCollection";
 import {financeClientFilterValue,financeClientsForProjects,financeProjectClientReference} from "@/lib/finance/financeClientScope";
-import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, readFinanceProjectScope, financePeriodSourceHref, financeCashReconciliation, readFinanceRecordRequest, readFinancePeriodOrigin, readFinanceInvoiceScope, financeInvoiceScopeMatches, financeReceivable, financeReceivableStatus, financePeriodCashOutflow, financePeriodNetCash, financeCashOutflowNeedsReconciliation, financePeriodEconomics, financePeriodForecast, financeLatestProjectPeriods, financeLatestPortfolioForecast, financeReceivableAgeDetail, financeReceivableAgeBands, summarizeFinanceReceivableAge} from "@/lib/business/financePeriods";
+import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, readFinanceProjectScope, financeTimeCostsHref, financePeriodSourceHref, financeCashReconciliation, readFinanceRecordRequest, readFinancePeriodOrigin, readFinanceInvoiceScope, financeInvoiceScopeMatches, financeReceivable, financeReceivableStatus, financePeriodCashOutflow, financePeriodNetCash, financeCashOutflowNeedsReconciliation, financePeriodEconomics, financePeriodForecast, financeLatestProjectPeriods, financeLatestPortfolioForecast, financeReceivableAgeDetail, financeReceivableAgeBands, summarizeFinanceReceivableAge} from "@/lib/business/financePeriods";
 import {formatP6Currency,formatP6Date,formatP6Month,formatP6Number,formatP6Percent,p6MeasuredNumber} from "@/lib/p6-ui/formatters";
 import {p6Typography} from "@/lib/p6-ui/typography";
 import {financialMarginRate} from "@/lib/business/financialMargin";
@@ -1312,6 +1312,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const timeCostOrganizationId = active?.id;
   const canShowTimeCosts = isValuation && Boolean(timeCostOrganizationId)
     && allowedModules.includes('finance') && allowedModules.includes('projects');
+  const overviewTimeCostsHref = mode==='overview' && activeFinanceScope && allowedModules.includes('projects')
+    ? financeTimeCostsHref(orgId,{projectId:requestedProject?.id,year:yearFilter,month:monthFilter})
+    : null;
   const timeCostsInContent = inTimeCosts && canShowTimeCosts && timeCostOrganizationId &&
     <ProjectTimeCostsPanel organizationId={timeCostOrganizationId} orgId={orgId} projectId={requestedProject?.id ?? null}
       projectLabel={focusedProject?.code} year={yearFilter || null}
@@ -1661,7 +1664,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     copy:{allowed:activeFinanceScope&&exportAuthority.data?.canRead===true,authorize:()=>authorizeArtifact("read")},
   }}><P6PageShell composition={{
     header: <P6PageHeader title={page.title} description={page.subtitle} context={focusedProject ? focusedProject.code : undefined}
-      actions={<>{returnToProject}{billingReturnHref&&<Link className={goldenSecondaryButtonClassName} href={billingReturnHref} prefetch={false}>{collectionsCopy.periodSource.returnBilling}</Link>}</>}
+      actions={<>{returnToProject}
+        {overviewTimeCostsHref&&<Link className={goldenSecondaryButtonClassName} href={overviewTimeCostsHref} prefetch={false}>{overviewCopy.openAnalysis}</Link>}
+        {billingReturnHref&&<Link className={goldenSecondaryButtonClassName} href={billingReturnHref} prefetch={false}>{collectionsCopy.periodSource.returnBilling}</Link>}</>}
       primaryAction={createButton} helpAction={helpAction}/>,
 
     form: financeForm ? <ResourceFormShell title={isCash?(financeForm.id?cashCopy.edit:collectionsCopy.actions.newPeriod):collectionMode?(financeForm.id?collectionsCopy.form.editTitle:collectionsCopy.form.createTitle):isBilling?(financeForm.id?billingCopy.actions.edit:billingCopy.create):isValuation?(financeForm.id?valuationCopy.form.editTitle:valuationCopy.form.createTitle):`${financeForm.id ? "Modifier" : "Créer"} ${basePage.singular}`}
