@@ -134,6 +134,8 @@ function renderRegister(language:'FR'|'EN',queryError?:string,activeTenant=tenan
    '@/lib/finance/billingDocumentRegister':billing,
    './FinanceBillingIssueAction':{FinanceIssuedBillingPdf:(props:{organizationId:string;receipt:{id:string;version:number};reference:string})=>
      React.createElement('span',{'data-pdf-tenant':props.organizationId,'data-pdf-id':props.receipt.id,'data-pdf-reference':props.reference})},
+   './FinanceBillingLifecyclePanel':{FinanceBillingLifecyclePanel:(props:{reference:string;version:number})=>
+     React.createElement('span',{'data-lifecycle-reference':props.reference,'data-lifecycle-version':props.version})},
    './FinanceBillingInvoicePanel':{FinanceBillingInvoicePanel:(props:{organizationId:string;reference:string;actorId:string})=>
      React.createElement('span',{'data-invoice-tenant':props.organizationId,'data-invoice-reference':props.reference,'data-invoice-actor':props.actorId})},
    './FinanceBillingBlReceipt':{FinanceBillingBlAvailabilityLookup:(props:{organizationId:string;canRecord:boolean})=>
@@ -163,6 +165,7 @@ test('mounts the read-only register with guarded copy and pagination and separat
 test('opens the read-only PDF of the exact issued document, outside the steering register',()=>{
  const result=renderRegister('FR',undefined,tenantId,'allowed',{openDrawer:true});
  assert.ok(result.html.includes(`data-pdf-tenant="${tenantId}" data-pdf-id="${id}" data-pdf-reference="BL-2026-001"`));
+ assert.match(result.html,/data-lifecycle-reference="BL-2026-001" data-lifecycle-version="1"/);
  assert.doesNotMatch(renderRegister('FR',undefined,tenantId,'allowed',{supervision:true,openDrawer:true}).html,/data-pdf-reference/);
 });
 
@@ -226,4 +229,11 @@ test('le registre lit le même numéro officiel BL/BFA au-delà de 999 sans alia
  const request={...source,kind:'bdf',reference:'BFA-2026-1000'};
  assert.equal(readBillingRegisterPage({rows:[request],nextCursor:null},'bdf',25,null).rows[0].reference,'BFA-2026-1000');
  assert.throws(()=>readBillingRegisterPage({rows:[{...request,reference:'BFA-2026-0999'}],nextCursor:null},'bdf',25,null),/RESPONSE_INVALID/);
+});
+
+test('both issued register contracts preserve a canonical cancelled or archived state',()=>{
+ const cancelled=readBillingRegisterPage({rows:[{...source,lifecycleStatus:'cancelled'}],nextCursor:null},'bl',25,null);
+ assert.equal(cancelled.rows[0].lifecycleStatus,'cancelled');
+ const archived=billing.readBillingSupervisionPage({rows:[{...issuedSummary,lifecycleStatus:'archived'}],nextCursor:null},'bl',25,null);
+ assert.equal(archived.rows[0].lifecycleStatus,'archived');
 });

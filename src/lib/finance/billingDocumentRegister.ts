@@ -10,13 +10,14 @@ const monetaryCents = /^\d{1,19}$/;
 const monthKey = /^\d{4}-(0[1-9]|1[0-2])$/;
 const statuses = ['draft', 'issued', 'unavailable'] as const;
 type RegisterStatus = typeof statuses[number];
+const lifecycleStatuses=['cancelled','archived'] as const;
 
 type BillingRegisterLine = {lineNumber:number; projectId?:string; orderId?:string; lotLabel?:string; totalCents:string};
 export type BillingRegisterDocument = {
   id:string; kind:BillingDraftKind; version:number; clientId:string; projectId?:string;
   currency:string; createdAt:string; periodStart?:string; periodEnd?:string; observations?:string;
   status:RegisterStatus; reference?:string; issuedAt?:string; totalCents?:string; lines:BillingRegisterLine[];
-  relatedDeliveryReferences?:string[];
+  relatedDeliveryReferences?:string[]; lifecycleStatus?:typeof lifecycleStatuses[number];
 };
 export type BillingRegisterPage = {rows:BillingRegisterDocument[]; nextCursor:string|null};
 
@@ -55,9 +56,11 @@ export function readBillingRegisterPage(value: unknown, kind: BillingDraftKind, 
     const row=record(value);
     const rowId=id(row.id);
     const status=statuses.find(status=>status===row.status);
+    const lifecycleStatus=lifecycleStatuses.find(status=>status===row.lifecycleStatus);
     if (row.kind!==kind||rowId===after||seen.has(rowId)||!status||typeof row.version!=='number'
       ||!Number.isSafeInteger(row.version)||row.version<1||typeof row.currency!=='string'||!(/^[A-Z]{3}$/.test(row.currency))
-      ||!Array.isArray(row.lines)||row.lines.length>200) invalid();
+      ||!Array.isArray(row.lines)||row.lines.length>200
+      ||(row.lifecycleStatus!==undefined&&(!lifecycleStatus||status!=='issued'))) invalid();
     seen.add(rowId);
     const reference=optionalText(row.reference);
     const issuedAt=row.issuedAt===undefined?undefined:timestamp(row.issuedAt);
@@ -85,7 +88,7 @@ export function readBillingRegisterPage(value: unknown, kind: BillingDraftKind, 
       : totalCents!==undefined) invalid();
     return {id:rowId,kind,version:row.version,clientId:id(row.clientId),projectId:optionalId(row.projectId),
       currency:row.currency,createdAt:timestamp(row.createdAt),periodStart,periodEnd,
-      observations:optionalText(row.observations),status,reference,issuedAt,totalCents,lines,relatedDeliveryReferences};
+      observations:optionalText(row.observations),status,reference,issuedAt,totalCents,lines,relatedDeliveryReferences,...(lifecycleStatus?{lifecycleStatus}:{})};
   });
   const nextCursor=response.nextCursor===null?null:id(response.nextCursor);
   if (nextCursor!==null&&(rows.length!==limit||rows.at(-1)?.id!==nextCursor)) invalid();
@@ -121,7 +124,9 @@ export function readBillingSupervisionPage(value: unknown, kind: BillingDraftKin
     const projectId=row.projectId===undefined?undefined:commerceRecordId(row.projectId);
     const reference=typeof row.reference==='string'?(kind==='bl'?billingBlReference(row.reference):billingBdfReference(row.reference)):null;
     const periodStart=optionalDay(row.periodStart),periodEnd=optionalDay(row.periodEnd);
+    const lifecycleStatus=lifecycleStatuses.find(status=>status===row.lifecycleStatus);
     if (!id||id===after||ids.has(id)||!clientId||projectId===null||row.kind!==kind||row.status!=='issued'
+      ||(row.lifecycleStatus!==undefined&&!lifecycleStatus)
       ||row.lines!==undefined||row.createdAt!==undefined||row.observations!==undefined||row.relatedDeliveryReferences!==undefined
       ||typeof row.version!=='number'||!Number.isSafeInteger(row.version)||row.version<1
       ||typeof row.currency!=='string'||!(/^[A-Z]{3}$/.test(row.currency))||!reference||reference!==row.reference
@@ -130,7 +135,7 @@ export function readBillingSupervisionPage(value: unknown, kind: BillingDraftKin
       ||(periodStart===undefined)!==(periodEnd===undefined)||periodStart&&periodEnd&&periodEnd<periodStart) invalid();
     ids.add(id);
     return {id,kind,version:row.version,clientId,projectId,currency:row.currency,periodStart,periodEnd,
-      status:'issued',reference,issuedAt:row.issuedAt,totalCents:row.totalCents,lines:[]};
+      status:'issued',reference,issuedAt:row.issuedAt,totalCents:row.totalCents,lines:[],...(lifecycleStatus?{lifecycleStatus}:{})};
   });
   const nextCursor=response.nextCursor===null?null:commerceRecordId(response.nextCursor)??invalid();
   if (nextCursor!==null&&(rows.length!==limit||rows.at(-1)?.id!==nextCursor)) invalid();

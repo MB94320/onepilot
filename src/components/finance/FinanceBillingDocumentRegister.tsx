@@ -13,6 +13,7 @@ import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {FinanceBillingBlAvailabilityLookup} from './FinanceBillingBlReceipt';
 import {FinanceIssuedBillingPdf} from './FinanceBillingIssueAction';
 import {FinanceBillingInvoicePanel} from './FinanceBillingInvoicePanel';
+import {FinanceBillingLifecyclePanel} from './FinanceBillingLifecyclePanel';
 import {createClient} from '@/lib/supabase/client';
 import type {BillingDraftKind} from '@/lib/finance/billingDraftRead';
 import {
@@ -148,10 +149,11 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
     }).join(' · ')||missing;
   const noReference=text('Sans numéro','Unnumbered');
   const statuses={
+    cancelled:text('Annulé','Cancelled'),archived:text('Archivé','Archived'),
     draft:text('Brouillon','Draft'),issued:text('Émis','Issued'),unavailable:text('État d’émission indisponible','Issuance state unavailable'),
   };
-  const badge=(row:BillingRegisterRow)=><P6SemanticBadge label={statuses[row.status]}
-    tone={row.status==='issued'?'info':'neutral'} semanticValue={row.status}/>;
+  const badge=(row:BillingRegisterRow)=><P6SemanticBadge label={statuses[row.lifecycleStatus??row.status]}
+    tone={row.status==='issued'&&!row.lifecycleStatus?'info':'neutral'} semanticValue={row.lifecycleStatus??row.status}/>;
   const date=(value:string|undefined)=>formatP6Date(value,{locale,fallback:missing});
   const amount=(row:BillingRegisterRow)=>formatCents(row.totalCents,row.currency,locale);
   const client=(row:BillingRegisterRow)=>clientNames.get(row.clientId)??missing;
@@ -179,7 +181,7 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
       canCopy={tablePolicy?.copy?.allowed===true} canExport={tablePolicy?.allowed===true}
       exportConfig={legacy?undefined:{fileName:'p6one-'+kind,columns:[
         {key:'reference',label:kind==='bl'?text('N° BL','Delivery note number'):text('N° BdF','Billing request number'),value:row=>row.reference??noReference},
-        {key:'status',label:text('Statut','Status'),value:row=>statuses[row.status]},
+        {key:'status',label:text('Statut','Status'),value:row=>statuses[row.lifecycleStatus??row.status]},
         {key:'amount',label:text('Montant HT','Amount excluding tax'),value:amount},
         {key:'currency',label:text('Devise','Currency'),value:row=>row.currency},
         {key:'issued',label:text('Date d’émission','Issue date'),value:row=>date(row.issuedAt)},
@@ -187,7 +189,7 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
       columns={[
         {key:'reference',label:kind==='bl'?text('N° BL','Delivery note number'):text('N° BdF','Billing request number'),
           value:row=>row.reference??noReference},
-        {key:'status',label:text('Statut','Status'),value:row=>statuses[row.status],render:badge},
+        {key:'status',label:text('Statut','Status'),value:row=>statuses[row.lifecycleStatus??row.status],render:badge},
         ...(!supervision&&kind==='bdf'?[{key:'delivery',label:text('N° BL associé','Related delivery note'),value:linkedDelivery}]:[]),
         {key:'project',label:text('N° projet','Project number'),value:row=>projectField(row,'code')},
         {key:'projectTitle',label:text('Titre du projet','Project title'),value:row=>projectField(row,'name')},
@@ -238,6 +240,9 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
         {!supervision && kind==='bdf' && selected.status==='issued' && selected.reference && <FinanceBillingInvoicePanel
           key={selected.reference} organizationId={organizationId} reference={selected.reference} actorId={actorId}
           language={locale==='en'?'EN':'FR'}/>}
+        {selected.status==='issued' && selected.reference && <FinanceBillingLifecyclePanel
+          key={selected.id} organizationId={organizationId} actorId={actorId} id={selected.id}
+          reference={selected.reference} version={selected.version} kind={kind} language={locale==='en'?'EN':'FR'}/>}
         {selected.lines.length>0&&<details>
           <summary className="cursor-pointer text-sm font-semibold">{text('Ventilation par ligne','Breakdown by line')}</summary>
           <ul className="mt-2 space-y-2 text-sm">
