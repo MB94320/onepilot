@@ -13,7 +13,7 @@ import {semanticEntry} from '@/lib/business/taxonomies';
 import {hrInputClassName,hrSelectClassName} from './HrReferenceUi';
 import {useResourceCapabilities} from './ResourceCapabilities';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
-import {staffingAllocationPercent,staffingAssignmentAuthorityIssue,staffingAssignmentEditMatches,staffingAssignmentFunctionId,staffingAssignmentInRegister,staffingAssignmentPeriodIssue,staffingAssignmentReceiptHref,staffingAssignmentValidationRequired,staffingAssignmentWriteMatches,staffingQuantityStep,type StaffingAssignmentAttempt,type StaffingAssignmentEditAttempt,type StaffingAssignmentStored} from '@/lib/hr/resourceStaffing';
+import {refreshStaffingReadModels,staffingAllocationPercent,staffingAssignmentAuthorityIssue,staffingAssignmentEditMatches,staffingAssignmentFunctionId,staffingAssignmentInRegister,staffingAssignmentPeriodIssue,staffingAssignmentReceiptHref,staffingAssignmentValidationRequired,staffingAssignmentWriteMatches,staffingQuantityStep,type StaffingAssignmentAttempt,type StaffingAssignmentEditAttempt,type StaffingAssignmentStored} from '@/lib/hr/resourceStaffing';
 import {staffingAssignmentCopy,staffingAssignmentError} from '@/lib/hr/staffingAssignmentCopy';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
@@ -36,6 +36,7 @@ const entityRows=<T,>(result:{error:unknown;data:unknown}):T[]=>{if(result.error
  * Resource and Project immediately consume the same persisted assignment id. */
 export function ResourceStaffingAssignments({orgId,organizationId,employeeId,projectId,period,onClearPeriod,onChanged,openCreateOnMount=false,candidateRequested=false,candidateScope=null,candidateChecking=false}:{orgId:string;organizationId:string;employeeId?:string;projectId?:string;period?:AssignmentPeriod|null;onClearPeriod?:()=>void;onChanged:()=>void;openCreateOnMount?:boolean;candidateRequested?:boolean;candidateScope?:CandidateAssignmentScope|null;candidateChecking?:boolean}){
  const capabilities=useResourceCapabilities();
+ const cache=useQueryClient();
  const tenant=useP6Tenant();
  const language=useP6SelectorLanguage();
  const copy=staffingAssignmentCopy(language),locale=language==='EN'?'en':'fr';
@@ -141,6 +142,8 @@ export function ResourceStaffingAssignments({orgId,organizationId,employeeId,pro
     if(persisted){setSelection(persisted);setReadOnly(true);updateWorkspace({staffingAssignmentId:id,...clearStaffingCandidateAssignment});}
     else closeSelection();
     onChanged();
+    const active=tenant.active?.id===organizationId?tenant.active:null;
+    void refreshStaffingReadModels(cache,[orgId,organizationId,active?.slug],confirmed.project_id,'resources');
   }}/>}
  </section>;
 }

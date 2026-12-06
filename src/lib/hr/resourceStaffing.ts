@@ -1,3 +1,4 @@
+import type {QueryClient} from '@tanstack/react-query';
 import {staffingRecordId} from './staffingRecordNavigation.ts';
 import {resourceAnalysisPeriod} from './resourceAnalysisPeriod.ts';
 
@@ -149,4 +150,23 @@ export function resourceStaffingWorkloadCoverage(points:readonly StaffingWorkloa
  const capacity=sum("capacity"),assigned=sum("assigned");
  return {capacity,assigned,overload:sum("overload"),occupation:capacity!==null&&capacity>0&&assigned!==null?assigned/capacity:null,
   comparable:usable.reduce((count,point)=>count+point.comparablePopulation,0),total:points.reduce((count,point)=>count+point.totalPopulation,0)};
+}
+
+
+/** Refresh the other read models after a confirmed write. The author keeps
+ * the exact register receipt and refresh it already owns. */
+export function refreshStaffingReadModels(
+ cache:Pick<QueryClient,'invalidateQueries'>,
+ organizationReferences:readonly (string|undefined)[],
+ projectId:string,
+ source:'resources'|'project',
+){
+ const references=new Set(organizationReferences.filter(Boolean));
+ return cache.invalidateQueries({predicate:({queryKey})=>{
+  const [kind,tenant,project]=queryKey;
+  if(typeof tenant!=='string'||!references.has(tenant))return false;
+  if(kind==='resource-decision-capacity'||(source==='project'&&kind==='staffing-capacity'))return true;
+  return project===projectId&&(kind==='project-resource-projection'||kind==='project-staffing-capacity-totals'||
+   (source==='resources'&&kind==='project-staffing'));
+ }});
 }

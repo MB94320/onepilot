@@ -105,7 +105,10 @@ test('Project 360 mounts verified task staffing separately from the legacy team 
  assert.match(detail,/tab === "team" && !taskStaffingView && \([\s\S]{0,110}Affectations détaillées par tâche/);
  assert.match(panel,/enabled:!taskStaffing\.requested\|\|taskStaffingAuthorized/);
  assert.match(panel,/taskScope&&hasProjectTaskStaffingPeriod\(taskScope\.task\)&&data\?\.canWrite/);
- assert.match(panel,/if\(pendingTask\)\{await verifyTaskAssignment\(pendingTask\);return;\}[\s\S]{0,100}method:'POST'/);
+ assert.match(panel,/if\(pendingTask\)\{await verifyTaskAssignment\(pendingTask\);return;\}\s+const persistedId=[^\r\n]*projectStaffingAssignmentId[^\r\n]*;\s+const response=await fetch\(url,\{method:'POST'/);
  assert.match(panel,/const fresh=await query\.refetch\(\);[\s\S]{0,350}projectTaskStaffingReceipt\(scope\.assignments,input\)/);
- assert.match(route,/const s=await scoped\(context\);await requireProjectEditAccess\(s\.orgId,s\.id\)/);
+ const post=route.slice(route.indexOf('export async function POST'));
+ assert.match(post,/^export async function POST[\s\S]*?if\(!sameOriginBusinessRequest\(request\)\)throw new OrganizationAuthorizationError\('INVALID_REQUEST',403\)/);
+ assert.match(post,/const s=await scoped\(context,true\);await requireProjectEditAccess\(s\.orgId,s\.id\)/);
+ assert.ok(post.indexOf('sameOriginBusinessRequest(request)')<post.indexOf('scoped(context,true)'));
 });

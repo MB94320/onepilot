@@ -1,6 +1,6 @@
 'use client';
 import {useRef,useState} from 'react';
-import {useQuery} from '@tanstack/react-query';
+import {useQuery,useQueryClient} from '@tanstack/react-query';
 import Link from 'next/link';
 import {useSearchParams} from 'next/navigation';
 import {P6ActionMenu,P6Button,P6Drawer,P6SectionCard,P6EmptyState,P6PropertyGrid} from '@/components/p6/P6Primitives';
@@ -13,6 +13,7 @@ import {goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/
 import {formatP6Date,formatP6Number} from '@/lib/p6-ui/formatters';
 import {projectStaffingAssignmentId,validStaffingInput,type StaffingInput} from '@/lib/projects/staffingContract';
 import {hasProjectResourceCapacity} from '@/lib/projects/projectResourceProjection';
+import {refreshStaffingReadModels} from '@/lib/hr/resourceStaffing';
 import {projectStaffingAssignmentSelection,projectStaffingSelectedAssignment,projectStaffingTimeHref,staffingTimeEligibleStatuses} from '@/lib/hr/staffingRecordNavigation';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
@@ -35,6 +36,12 @@ function resourceAssignmentHref(resourcesRoot:string,row:Assignment){
 
 export function ProjectStaffingPanel({orgId,projectId,onSaved}:{orgId:string;projectId:string;onSaved?:()=>void}){
  const {active,allowedModules,loading,error,switching}=useP6Tenant();
+ const cache=useQueryClient();
+ const refreshRelatedStaffing=()=>{
+  const tenant=active&&(active.id===orgId||active.slug===orgId)?active:null;
+  void refreshStaffingReadModels(cache,[orgId,tenant?.id,tenant?.slug],projectId,'project');
+  onSaved?.();
+ };
  const english=useP6SelectorLanguage()==='EN';
  const locale=english?'en':'fr';
  const search=useSearchParams();
@@ -96,7 +103,7 @@ export function ProjectStaffingPanel({orgId,projectId,onSaved}:{orgId:string;pro
   setPendingTask(null);
   setEditor(null);
   selectAssignment(row.id);
-  onSaved?.();
+  refreshRelatedStaffing();
  }
  async function confirmAssignment(row:Assignment){
   if(confirmationInFlight.current||!assignmentsReady||!data?.canConfirmAssignment||row.assignment_status!=='planned')return;
@@ -109,7 +116,7 @@ export function ProjectStaffingPanel({orgId,projectId,onSaved}:{orgId:string;pro
    if(!response.ok)throw Error();
    const fresh=await query.refetch();
    if(!fresh.isSuccess||!fresh.data?.assignments.some(saved=>saved.id===row.id&&saved.assignment_status==='confirmed'))throw Error();
-   onSaved?.();
+   refreshRelatedStaffing();
   }catch{setConfirmationIssue(row.id);}
   finally{confirmationInFlight.current=false;setConfirming(false);}
  }
@@ -142,9 +149,10 @@ export function ProjectStaffingPanel({orgId,projectId,onSaved}:{orgId:string;pro
   const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(editor)});
   const result=await response.json();
   if(!response.ok)throw Error(result.message);
+  if(result.ok!==true||result.id!==editor?.id)throw Error(copy('Affectation non confirmée. Rechargez le registre.','The assignment was not confirmed. Reload the register.'));
   setEditor(null);
   await query.refetch();
-  onSaved?.();
+  refreshRelatedStaffing();
  }
  const closeEditor=()=>{if(!taskWriteInFlight.current)setEditor(null);};
  const taskRecovery=pendingTask&&<P6Button loading={savingTask} onClick={()=>setEditor(pendingTask)}>{copy('Vérifier l’affectation en attente','Verify pending assignment')}</P6Button>;
