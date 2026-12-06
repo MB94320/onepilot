@@ -93,7 +93,7 @@ const trackingCopy = {
     current: "Revue enregistrée", revision: "Révision", state: "État", dueDate: "Échéance", updatedAt: "Date de révision (UTC)",
     planned: "Planifiée", in_review: "En cours de revue", reviewed: "Revue opérationnelle effectuée",
     reviewer: "Responsable", none: "Non attribuée", self: "Vous", other: "Autre membre",
-    history: "Dernières révisions", author: "Auteur de la révision",
+    history: "Dernières révisions", author: "Auteur de la révision", assigned: "Membre désigné",
   },
   EN: {
     title: "Management review tracking", subtitle: "Saved review and recent revisions",
@@ -102,7 +102,7 @@ const trackingCopy = {
     current: "Saved review", revision: "Revision", state: "Status", dueDate: "Due date", updatedAt: "Revision date (UTC)",
     planned: "Planned", in_review: "In review", reviewed: "Operational review complete",
     reviewer: "Reviewer", none: "Unassigned", self: "You", other: "Another member",
-    history: "Recent revisions", author: "Revision author",
+    history: "Recent revisions", author: "Revision author", assigned: "Assigned member",
   },
 } as const;
 
@@ -112,6 +112,7 @@ export function financeClosureTrackingReport(
   state: ClosureReviewState,
   language: keyof typeof trackingCopy,
   projectLabel?: string,
+  audience: "actor" | "archive" = "actor",
 ): OnepilotPdfConfig | null {
   const {review, history} = state;
   if (!review || state.sourceReady === false || (selection.scope === "project" && !projectLabel)) return null;
@@ -130,13 +131,13 @@ export function financeClosureTrackingReport(
       title: labels.current,
       columns: [labels.revision, labels.state, labels.reviewer, labels.dueDate],
       columnWeights: [0.7, 1.8, 1, 1],
-      rows: [[review.revision, labels[review.status], labels[review.assignment], review.dueDate ?? "—"]],
+      rows: [[review.revision, labels[review.status], audience === "archive" && review.assignment !== "none" ? labels.assigned : labels[review.assignment], review.dueDate ?? "—"]],
     }, {
       title: labels.history,
-      columns: [labels.revision, labels.state, labels.updatedAt, labels.author],
-      columnWeights: [0.7, 1.8, 1.3, 1],
+      columns: [labels.revision, labels.state, labels.updatedAt, ...(audience === "actor" ? [labels.author] : [])],
+      columnWeights: audience === "actor" ? [0.7, 1.8, 1.3, 1] : [0.7, 1.8, 1.3],
       rows: history.map(entry => [
-        entry.revision, labels[entry.status], new Date(entry.updatedAt).toISOString().slice(0, 16).replace("T", " "), labels[entry.updatedBySelf ? "self" : "other"],
+        entry.revision, labels[entry.status], new Date(entry.updatedAt).toISOString().slice(0, 16).replace("T", " "), ...(audience === "actor" ? [labels[entry.updatedBySelf ? "self" : "other"]] : []),
       ]),
     }],
   };

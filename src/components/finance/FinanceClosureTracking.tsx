@@ -9,6 +9,7 @@ import {financeClosureTrackingReport} from "@/lib/finance/closureReport";
 import {authorizeP6Export} from "@/lib/p6-ui/exportAuthorization";
 import {P6Button, P6CoverageNotice} from "@/components/p6/P6Primitives";
 import {FinanceClosureChecklist} from './FinanceClosureChecklist';
+import {FinanceClosureArchive} from './FinanceClosureArchive';
 import {createClient} from "@/lib/supabase/client";
 import {formatP6Date, formatP6Month} from "@/lib/p6-ui/formatters";
 import {useAuth} from "@/lib/AuthContext";
@@ -202,6 +203,11 @@ function ClosurePeriodReview({language, selection, actorId, onPending, canExport
       <OnepilotPdfButton config={report} disabled={query.isFetching || save.isPending}
         fileName={`p6one-closure-review-${selection.scope}-${selection.period.slice(0, selection.scope === "organization" && selection.kind === "year" ? 4 : 7)}`} />
     </P6ExportPolicyProvider>}
+    {selection.scope==="organization"&&query.data?.review&&!query.isError&&
+      <FinanceClosureArchive key={JSON.stringify([actorId,selection,query.data.review.revision,language])}
+        organizationId={selection.organizationId} actorId={actorId}
+        scope={{kind:selection.kind,period:selection.period,revision:query.data.review.revision,language}}
+        canArchive={query.data.canWrite&&exportAllowed} onChanged={()=>void query.refetch()}/>}
     {query.data && !query.isError && query.data.history.length > 0 && <details className="text-[13px]">
       <summary className="cursor-pointer font-medium">{labels.history}</summary>
       <ol className="mt-1 space-y-1">
