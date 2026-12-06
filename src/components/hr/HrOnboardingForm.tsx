@@ -45,6 +45,11 @@ export function HrOnboardingForm({organizationId,employees,row,initialEmployeeId
    const result=await db.rpc('p6one_hr_save_onboarding' as never,{p_organization_id:organizationId,p_id:id,p_expected_updated_at:row?.updated_at??null,p_values:{employee_id:person,manager_employee_id:manager,recruiter_employee_id:recruiter||null,start_date:start,target_end_date:end,status,risk_level:risk,notes:notes||null,checklist_items:steps,manager_validation_status:managerDecision,hr_validation_status:hrDecision,probation_validation_status:probation,onboarding_decision_note:reason||null,onboarding_risk_comment:riskComment||null}} as never);
    if(result.error&&!/^[A-Z0-9]{5}$/.test(result.error.code)){setCommitted(true);setError('La réponse de sauvegarde est incertaine. Fermez puis rechargez le plan avant toute nouvelle saisie.');return;}
    if(result.error){setError(result.error.message.includes('CONCURRENT')?'Le plan a changé depuis son ouverture. Rouvrez-le avant de sauvegarder.':/AUTHORITY|DENIED/.test(result.error.message)?'La décision nécessite une autorité habilitée, indépendante de la personne concernée, et un motif.':result.error.message.includes('CLOSURE')?'La clôture nécessite des étapes applicables terminées, leurs responsables et échéances, ainsi que les validations manager et RH.':'Le plan n’a pas été enregistré. Vérifiez la période, les étapes et leurs preuves ; aucune validation n’est supposée.');return;}
+   if(result.data!==id){
+    setCommitted(true);
+    setError('La sauvegarde n’est pas confirmée. Fermez puis rechargez le plan avant toute nouvelle saisie.');
+    return;
+   }
    confirmed=true;setCommitted(true);await onSaved(id);onClose();
   }catch{setCommitted(true);setError(confirmed?'Le plan est enregistré, mais la relecture est indisponible. Fermez puis rechargez-le.':'La sauvegarde n’est pas confirmée. Fermez puis rechargez le plan avant toute nouvelle saisie.');}finally{pending.current=false;setSaving(false);}
  }
