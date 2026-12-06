@@ -1,4 +1,9 @@
 "use client";
+import Link from 'next/link';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {documentCataloguePath} from '@/lib/business/documentReferences';
+import {useResourceCapabilities} from './ResourceCapabilities';
+import {HrContractAmendmentForm} from './HrContractAmendmentForm';
 import {ResourceWorkPatternContext} from "./ResourceWorkPatternContext";
 import {referenceOptionLabel} from "@/lib/p6-ui/referenceOptionLabel";
 import {P6DateInput} from "@/components/p6/P6DateInput";
@@ -7,7 +12,7 @@ import {resourceRateFraction} from '@/lib/hr/resourceContracts';
 import {resourceWeekReference} from '@/lib/hr/resourceWeekReference';
 import {ResourceFormShell} from './ResourceFormShell';
 import {GoldenFormSection,goldenInputClassName} from '@/components/golden/GoldenPage';
-import {P6Info} from '@/components/p6/P6Primitives';
+import {P6Button,P6Info} from '@/components/p6/P6Primitives';
 import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
 import {p6Typography} from '@/lib/p6-ui/typography';
 import {ResourceLeaveFields} from './ResourceLeaveFields';
@@ -117,6 +122,8 @@ type EmployeeRecord = Record<string, any> & {
   id: string;
   organization_id: string;
 };
+
+type ContractAmendmentReference={contract_id:string;effective_on:string;activity_rate:number;document_id:string;version_id:string};
 
 type ContractRecord = Record<string, any> & {
   id: string;
@@ -565,7 +572,7 @@ async function loadGovernedEditor(organizationId:string,employeeId:string) {
       /function\s+(?:public\.)?p6one_hr_contract_editor_read\s*\(/i.test(result.error.message))return null;
     throw Error("La fiche et ses conditions contractuelles ne sont pas accessibles dans votre périmètre.");
   }
-  const value=result.data as {organizationId:string;employeeId:string;employee:EmployeeRecord;contract:ContractRecord|null;references:ReferenceData}|null;
+  const value=result.data as {organizationId:string;employeeId:string;employee:EmployeeRecord;contract:ContractRecord|null;references:ReferenceData;amendments?:ContractAmendmentReference[]}|null;
   if(value?.organizationId!==organizationId||value.employeeId!==employeeId||value.employee?.organization_id!==organizationId||
     value.employee.id!==employeeId||value.contract!==null&&(value.contract?.organization_id!==organizationId||value.contract.employee_id!==employeeId)||
     !value.references||["sites","departments","jobs","functions","managers","contractTypes","workSchedules","chargeProfiles"]
@@ -831,6 +838,10 @@ function ScopedHrEmployeeEditForm({
   onClose,
   onUpdated,
 }: HrEmployeeEditFormProps) {
+  const english=useP6SelectorLanguage()==='EN';
+  const [amendmentOpen,setAmendmentOpen]=useState(false);
+  const [amendments,setAmendments]=useState<ContractAmendmentReference[]>([]);
+  const amendmentAuthority=useResourceCapabilities();
   const [
     activeTab,
     setActiveTab,
@@ -936,6 +947,7 @@ function ScopedHrEmployeeEditForm({
       setReferences(referenceData);
       setLoadedEmployee(employeeData.employee);
       setLoadedContract(employeeData.contract);
+      setAmendments(governed?.amendments??[]);
       setFormData(nextFormData);
       setAddressSuggestions([]);
       setActiveTab("identity");
@@ -1548,6 +1560,11 @@ function ScopedHrEmployeeEditForm({
         handleClose();
       }, 600);
     } catch(error:unknown){
+      const governedTerms=error instanceof Error&&['RH_AMENDMENT_SUPERSEDED_CONTRACT','RH_AMENDMENT_ISSUED_TERMS_REQUIRE_NEW_VERSION'].includes(error.message);
+      if(governedTerms){
+        setErrorMessage(english?'The dated terms are protected. Use the amendment workflow for contractual changes.':'Les conditions datées sont protégées. Utilisez le parcours d’avenant pour les modifier.');
+        return;
+      }
       setErrorMessage(committed?'La sauvegarde est confirmée, mais l’affichage n’a pas pu être actualisé. Rechargez la fiche avant toute nouvelle modification.':resourceCommandError(error));
     } finally {
       setIsSaving(false);
@@ -1558,9 +1575,36 @@ function ScopedHrEmployeeEditForm({
     return null;
   }
 
+  if(amendmentOpen&&loadedContract&&employeeId){
+    const schedule=references?.workSchedules.find(row=>row.id===loadedContract.work_schedule_id);
+    const pattern=buildWeeklyPatternFromContract(loadedContract);
+    const reference=schedule?resourceWeekReference(schedule):null;
+    return <HrContractAmendmentForm key={loadedContract.id} organizationId={organizationId} employeeId={employeeId}
+      contractId={loadedContract.id} updatedAt={String(loadedContract.updated_at)} activityRate={formData.activityRatePercent}
+      startDate={formData.contractStartDate} endDate={formData.contractEndDate}
+      pattern={{...pattern,fullTimeReference:reference}} onClose={()=>setAmendmentOpen(false)}
+      onSaved={async()=>{await onUpdated();await loadData();setActiveTab('contract');setAmendmentOpen(false);
+        setSuccessMessage(english?'The amendment was recorded.':'L’avenant a été enregistré.');}}/>;
+  }
   return (
     <ResourceFormShell title="Modifier la ressource" description="Identité, rattachement et conditions de travail de la ressource." onClose={handleClose} onSubmit={handleSubmit} dirty={dirty} busy={isSaving} valid={dirty&&!!formData.firstName.trim()&&!!formData.lastName.trim()&&!contractInputError} disabledReason={!dirty?'Aucune modification à enregistrer.':contractInputError??undefined} submitLabel="Enregistrer les modifications" context={<ResourceWorkPatternContext summary={weeklyPatternSummary} issue={contractInputError}/>}>
       <FormTabs activeTab={activeTab} onChange={setActiveTab}/>
+      {activeTab==='contract'&&loadedContract&&<>
+       {amendmentAuthority.canApprove&&loadedContract.amendment_head===true&&['active','signed'].includes(loadedContract.status)&&
+        <P6Button type="button" onClick={()=>setAmendmentOpen(true)} disabled={dirty||isLoading||isSaving}
+          disabledReason={english?'Save changes to the record before starting an amendment.':'Enregistrez les modifications en cours avant de préparer un avenant.'}>
+          {english?'Record an amendment':'Enregistrer un avenant'}
+        </P6Button>}
+       {amendments.length>0&&<GoldenFormSection title={english?'Recorded amendments':'Avenants enregistrés'}
+        description={english?'Effective dates and the exact approved document versions.':'Dates d’effet et versions documentaires approuvées.'}>
+        <ul className="space-y-2 text-sm">{amendments.map(row=><li key={row.contract_id}>
+          <time dateTime={row.effective_on}>{row.effective_on}</time> · {Math.round(row.activity_rate*1000)/10}% ·
+          {' '}<Link className="underline" href={documentCataloguePath(organizationId,row.document_id)+'&ged_version='+encodeURIComponent(row.version_id)} prefetch={false}>
+            {english?'Open document version':'Ouvrir la version GED'}
+          </Link>
+        </li>)}</ul>
+       </GoldenFormSection>}
+      </>}
       <div className="space-y-4">
             {isLoading ? (
               <div className="flex min-h-72 items-center justify-center">
