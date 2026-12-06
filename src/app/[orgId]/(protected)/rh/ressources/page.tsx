@@ -155,7 +155,7 @@ function getAuditActionLabel(value: string | null | undefined) {
 
 
 async function resolveOrganization(slugOrId: string): Promise<Organization> {
-  const query = (supabase.from("organizations" as never) as any).select(
+  const query = supabase.from("organizations").select(
     "id, name, slug",
   );
 
@@ -736,7 +736,7 @@ export default function HrResourcesPage({
   );
 
   const projectedDirectory=founderScope&&data.employees.length===0;
-  const hasEditor = !projectedDirectory&&capabilities.canWrite && (isMemberFormOpen || editingEmployeeId !== null);
+  const hasEditor = capabilities.canWrite && (isMemberFormOpen || editingEmployeeId !== null);
   return (
     <P6PageShell composition={{
         header: <P6PageHeader
@@ -786,7 +786,7 @@ export default function HrResourcesPage({
                   </span>
                 )}
               </P6Button>
-          </>} primaryAction={!projectedDirectory&&
+          </>} primaryAction={
               <P6Button
                 variant="primary"
                 onClick={() => setIsMemberFormOpen(true)}

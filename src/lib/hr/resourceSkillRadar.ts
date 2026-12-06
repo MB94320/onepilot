@@ -3,6 +3,10 @@ import {resourceSkillRequirementDate,resourceSkillRequirementLevels,type Resourc
 type Skill={id:string;name?:string;code?:string|null;family?:string|null;category?:string|null};
 export type ResourceSkillRadarDimension='family'|'category'|'skill';
 
+export function resourceSkillRadarView(preference:string,projectId:string,complete:boolean):'radar'|'bar'{
+ return preference==='bar'||(preference==='auto'&&projectId!=='all'&&!complete)?'bar':'radar';
+}
+
 export function resourceSkillRadarProjectScope(projectId:string,needs:readonly ResourceSkillNeed[],requirementsAvailable:boolean){
  const projects=requirementsAvailable?[...new Set(needs.filter(need=>!['cancelled','closed','archived'].includes(need.staffing_status)&&need.project_id).map(need=>need.project_id))]:[];
  return {projects,available:projectId==='all'||projects.includes(projectId)};

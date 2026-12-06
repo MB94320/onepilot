@@ -32,4 +32,4 @@ P6ONE AI reste transverse pour Business 360 et Enterprise, avec BYOK, quotas et 
 
 ## Reprise immédiate
 
-Finance est le jalon actif. F-16, F-18, F-21 et F-23 restent à recetter sur DEMO avec le harnais existant. Réutiliser audits 1492–1497, preuve sortante F-21, SQL actifs, calculs et qualification locale. Enchaîner le SIRH après les 28 PASS hébergés. Pour chaque lot, vérifier l’usage réel, les droits Founder et métier, les restitutions historiques et la non-régression pertinente avant la clôture.
+Finance est clôturée à 28/28 PASS sur DEMO au commit `9de08cf6`. Le SIRH est le jalon actif. Réutiliser les comptes de recette vérifiés et les preuves compatibles. Sur DEMO, ORION et NEXA utilisent Pro, et ASTERIA Business 360. Solo et Enterprise restent à préparer pour la recette, dans le périmètre DEMO. Pour chaque lot, vérifier l’usage réel, les droits Founder et métier, les restitutions historiques et la non-régression pertinente avant la clôture.

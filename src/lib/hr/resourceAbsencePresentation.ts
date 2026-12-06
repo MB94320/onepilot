@@ -2,6 +2,25 @@ import type {BusinessTone} from '../business/semantics.ts';
 import {normalizeSearch} from '../p6-ui/search.ts';
 import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
 import {staffingNeedVersionAdvanced} from './staffingNeedReceipt.ts';
+import {resourceSourceFailureKind} from './resourceSourceAvailability.ts';
+
+const unavailableAbsenceRegister = 'RH_ABSENCE_REGISTER_SOURCE_UNAVAILABLE';
+
+export function resourceAbsenceRegisterError(message:string,errors:readonly unknown[]){
+ const limited=errors.length>0&&errors.every(error=>{
+  const kind=resourceSourceFailureKind(error);
+  return kind==='schema'||kind==='permission';
+ });
+ return new Error(message,{cause:limited?unavailableAbsenceRegister:undefined});
+}
+
+export function resourceAbsenceProjectionMode({eligible,pending,requestCount,error}:{
+ eligible:boolean;pending:boolean;requestCount?:number;error:unknown;
+}){
+ if(!eligible||pending)return 'hidden';
+ if(requestCount!==undefined)return requestCount===0&&!error?'supplement':'hidden';
+ return error instanceof Error&&error.cause===unavailableAbsenceRegister?'fallback':'hidden';
+}
 /** Display the stored unit, never infer days from a missing/unknown value. */
 export function resourceAbsenceUnit(value:unknown,compact=false){
  const units:Readonly<Record<string,readonly [string,string]>>={hour:['Heures','h'],day:['Jours','j'],half_day:['Demi-journées','demi-j']};

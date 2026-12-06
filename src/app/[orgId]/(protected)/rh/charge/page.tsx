@@ -867,7 +867,6 @@ export default function StaffingCapacityPage({
   const filters=useMemo<ScopeFilters>(()=>({capacityState:workspace.capacityState==='known'?'known':workspace.capacityState==='unknown'?'unknown':'all',search:workspace.search,clientId:workspace.clientId,projectId:workspace.projectId,employeeId:workspace.employeeId,projectStatus:workspace.projectStatus,site:workspace.site,department:workspace.department,periodWeeks:['4','8','12','26','52'].includes(workspace.periodWeeks)?workspace.periodWeeks as PeriodValue:'12',granularity:['day','week','month','quarter','year'].includes(workspace.granularity)?workspace.granularity as WorkloadGranularity:'week'}),[workspace.capacityState,workspace.search,workspace.clientId,workspace.projectId,workspace.employeeId,workspace.projectStatus,workspace.site,workspace.department,workspace.periodWeeks,workspace.granularity]);
   const activeTab=(['overview','employees','projects','skills','alerts','assignments','needs'].includes(workspace.tab)?workspace.tab:'overview') as StaffingTab;
   const resourceCapabilities=useResourceCapabilities();
-  const demoProjection=nexaFounderScope(tenant.active?.id,tenant.isFounder&&tenant.canOpenDemo&&resourceCapabilities.canRead);
   const [createRequest,setCreateRequest]=useState<"needs"|"assignments"|null>(null);
   const setFilters=(next:ScopeFilters)=>{
     if(next.projectId!==filters.projectId||next.employeeId!==filters.employeeId)setCreateRequest(null);
@@ -906,7 +905,7 @@ export default function StaffingCapacityPage({
   } = useQuery({
     queryKey: ["staffing-capacity", orgId,resourceFrom,resourceTo],
     queryFn: () => loadStaffingData(orgId,resourceFrom&&resourceTo?{from:resourceFrom,to:resourceTo}:undefined),
-    enabled: Boolean(orgId)&&!demoProjection,
+    enabled: Boolean(orgId)&&resourceCapabilities.canRead,
   });
   const capacityContextReady=Boolean(data&&!error&&!isFetching&&!isPlaceholderData&&resourceCapabilities.canRead);
   const capacityAssignmentRequested=activeTab==='employees'&&searchParams.has('capacityAssignmentId');
@@ -1322,8 +1321,6 @@ export default function StaffingCapacityPage({
     resourceTo,
   ]);
 
-  if(demoProjection) return <NexaCapacityWorkspace orgId={orgId} view="staffing"/>;
-
   if (isLoading) {
     return (
       <div className="space-y-6">
@@ -1351,6 +1348,9 @@ export default function StaffingCapacityPage({
   }
 
   if (error || !data || projectionIncomplete) {
+    const showScopedDemoCapacity=error&&!data&&nexaFounderScope(
+      tenant.active?.id,tenant.isFounder&&tenant.canOpenDemo&&resourceCapabilities.canRead,
+    )&&(orgId===tenant.active?.id||orgId===tenant.active?.slug);
     return <div className="space-y-6">
       <P6PageHeader title={staffingTitle} />
       <P6EmptyState
@@ -1365,6 +1365,7 @@ export default function StaffingCapacityPage({
           </P6Button>}
         </div>}
       />
+      {showScopedDemoCapacity&&<NexaCapacityWorkspace orgId={orgId} view="staffing" embedded/>}
     </div>;
   }
 

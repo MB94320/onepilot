@@ -1,6 +1,6 @@
 export type ResourceSourceFailure = {source: string; error: unknown};
 type FailureKind = 'schema' | 'permission' | 'session' | 'technical';
-function kind(error: unknown): FailureKind {
+export function resourceSourceFailureKind(error: unknown): FailureKind {
  const cause=error instanceof Error&&error.cause?error.cause:error;
  const code=typeof cause==='object'&&cause!==null&&'code' in cause?String(cause.code):'';
  if(['42703','42P01','42883','PGRST200','PGRST202','PGRST204','PGRST205'].includes(code))return 'schema';
@@ -21,6 +21,6 @@ export function resourceSourceUnavailable(failures:readonly ResourceSourceFailur
  const failed=failures.filter(item=>Boolean(item.error));
  if(!failed.length)return null;
  const groups=new Map<FailureKind,Set<string>>();
- for(const item of failed){const category=kind(item.error);const sources=groups.get(category)??new Set<string>();sources.add(item.source);groups.set(category,sources);}
+ for(const item of failed){const category=resourceSourceFailureKind(item.error);const sources=groups.get(category)??new Set<string>();sources.add(item.source);groups.set(category,sources);}
  return new Error([...groups].map(([category,sources])=>`${[...sources].join(', ')} : ${guidance[category]}`).join(' ')+' Aucun total n’est calculé à partir de ces sources incomplètes.');
 }

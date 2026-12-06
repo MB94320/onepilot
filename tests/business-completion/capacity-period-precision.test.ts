@@ -30,3 +30,15 @@ test('canonical Resource capacity aggregates raw periods, not independently roun
  assert.equal(measured.reduce((sum,period)=>sum+period.capacity!,0),210);
  assert.equal(Math.round(measured.reduce((sum,period)=>sum+Math.round(period.totals.assigned!*10),0))/10,800.2);
 });
+
+test('staffing prefers the authorized canonical workspace over the NEXA demo projection',()=>{
+ const source=readFileSync(new URL('../../src/app/[orgId]/(protected)/rh/charge/page.tsx',import.meta.url),'utf8');
+ const query=source.slice(source.indexOf('queryKey: ["staffing-capacity"'),source.indexOf('const capacityContextReady'));
+ assert.match(query,/queryFn: \(\) => loadStaffingData\(/);
+ assert.match(query,/enabled: Boolean\(orgId\)&&resourceCapabilities\.canRead/);
+ assert.doesNotMatch(query,/nexaFounderScope|demoProjection/);
+ const recovery=source.slice(source.indexOf('if (error || !data || projectionIncomplete)'),source.indexOf('header: <P6PageHeader title={staffingTitle}'));
+ assert.match(recovery,/showScopedDemoCapacity=error&&!data&&nexaFounderScope\(/);
+ assert.match(recovery,/orgId===tenant.active\?\.id\|\|orgId===tenant.active\?\.slug/);
+ assert.match(recovery,/showScopedDemoCapacity&&<NexaCapacityWorkspace[^>]+embedded/);
+});

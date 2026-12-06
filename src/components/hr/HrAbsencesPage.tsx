@@ -3,6 +3,7 @@ import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import {use,useLayoutEffect,useRef,useState} from 'react';import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {useSearchParams} from 'next/navigation';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
+import {useAuth} from '@/lib/AuthContext';
 import {nexaFounderScope} from '@/lib/hr/nexaFounderRecords';
 import {NexaCapacityWorkspace} from './NexaCapacityWorkspace';
 import {CalendarDays,Plus,Clock3,CheckCircle2,XCircle,RotateCcw,Users,Layers} from 'lucide-react';
@@ -27,7 +28,7 @@ import HrCanonicalAbsenceForm from './HrCanonicalAbsenceForm';
 import {ResourceFormShell} from './ResourceFormShell';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {p6MeasuredNumber} from '@/lib/p6-ui/formatters';
-import {resourceAbsenceChartCounts,resourceAbsenceBalanceIndicators,resourceAbsenceBalanceScope,resourceAbsenceDecisionAllowed,resourceAbsenceDecisionOutcome,resourceAbsenceDecisionReadback,resourceAbsenceDecisionSelection,resourceAbsenceStatusTone,type AbsenceDecisionAttempt,type ResourceAbsenceDecisionAction} from '@/lib/hr/resourceAbsencePresentation';
+import {resourceAbsenceChartCounts,resourceAbsenceRegisterError,resourceAbsenceProjectionMode,resourceAbsenceBalanceIndicators,resourceAbsenceBalanceScope,resourceAbsenceDecisionAllowed,resourceAbsenceDecisionOutcome,resourceAbsenceDecisionReadback,resourceAbsenceDecisionSelection,resourceAbsenceStatusTone,type AbsenceDecisionAttempt,type ResourceAbsenceDecisionAction} from '@/lib/hr/resourceAbsencePresentation';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import type {LanguageCode} from '@/config/translations';
 import {getHrAbsenceCopy,hrAbsenceAmount,hrAbsenceDate,hrAbsenceDecisionError,hrAbsenceStatusLabel,hrAbsenceText,hrAbsenceTypeLabel,hrAbsenceUnitLabel,selectedHrAbsence} from './HrAbsenceCopy';
@@ -37,25 +38,33 @@ const db=createClient();
 const filterDefaults={absence_search:'',absence_status:'all',resource:'all',absence_from:'',absence_to:''};
 const balanceFilterDefaults={absence_balance_search:'',resource:'all',absence_from:'',absence_to:''};
 const defaults={absence_view:'requests',absence_request:'',...filterDefaults,...balanceFilterDefaults};
-async function load(slug:string,language:LanguageCode){
+async function load(organizationId:string,language:LanguageCode){
  const copy=getHrAbsenceCopy(language);
- const orgQuery=db.from('organizations').select('id,name');const org=await (/^[0-9a-f-]{36}$/i.test(slug)?orgQuery.eq('id',slug):orgQuery.eq('slug',slug)).single();if(org.error)throw Error(copy.loadOrganizationError);
- const results=await Promise.all(['hr_absence_request_overview','hr_employee_overview','hr_absence_types','hr_absence_balances'].map(table=>db.from(table as never).select('*').eq('organization_id',org.data.id).limit(1000)));
- if(results.some(r=>r.error))throw Error(copy.loadDataError);
+ const results=await Promise.all(['hr_absence_request_overview','hr_employee_overview','hr_absence_types','hr_absence_balances'].map(table=>db.from(table as never).select('*').eq('organization_id',organizationId).limit(1000)));
+ const errors=results.flatMap(result=>result.error?[result.error]:[]);
+ if(errors.length)throw resourceAbsenceRegisterError(copy.loadDataError,errors);
  results.forEach(r=>assertResourceCollectionComplete(r.data,1000));
- return {organization:org.data,requests:results[0].data as unknown as Row[],employees:results[1].data as unknown as Row[],types:results[2].data as unknown as Row[],balances:results[3].data as unknown as Row[]};
+ return {organization:{id:organizationId},requests:results[0].data as unknown as Row[],employees:results[1].data as unknown as Row[],types:results[2].data as unknown as Row[],balances:results[3].data as unknown as Row[]};
 }
 export default function HrAbsencesPage({params}:{params:Promise<{orgId:string}>}){
  const {orgId}=use(params),language=useP6SelectorLanguage(),copy=getHrAbsenceCopy(language),cap=useResourceCapabilities(),cache=useQueryClient(),[workspace,setWorkspace]=useWorkspaceQuery(defaults);
  const requestSelections=useSearchParams().getAll('absence_request');
  const tenant=useP6Tenant();
- const demoProjection=nexaFounderScope(tenant.active?.id,tenant.isFounder&&tenant.canOpenDemo&&cap.canRead);
+ const account=useAuth().rawUser?.id;
+ const tenantId=tenant.active?.id;
+ const contextReady=Boolean(account&&cap.canRead&&!tenant.loading&&!tenant.switching&&!tenant.error
+  &&tenant.active&&(tenant.active.id===orgId||tenant.active.slug===orgId)&&tenant.allowedModules.includes('resources'));
+ const projectionEligible=contextReady&&nexaFounderScope(tenant.active?.id,tenant.isFounder&&tenant.canOpenDemo);
+ const [capacityOpen,setCapacityOpen]=useState(false);
  const [form,setForm]=useState<Row|null|undefined>(),[decision,setDecision]=useState<{row:Row;action:ResourceAbsenceDecisionAction;label:string}|null>(null);
  const [comment,setComment]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [unconfirmed,setUnconfirmed]=useState<{attempt:AbsenceDecisionAttempt;acknowledged:boolean;origin:string}|null>(null);
  const [receipt,setReceipt]=useState<{organizationId:string;acknowledged:boolean}|null>(null);
  const inFlight=useRef(false);
- const query=useQuery({queryKey:['rh-absences',orgId,language],queryFn:()=>load(orgId,language),enabled:!demoProjection});
+ const query=useQuery({queryKey:['rh-absences',orgId,tenantId,account,language],enabled:contextReady,retry:false,
+  queryFn:()=>contextReady&&tenantId?load(tenantId,language):Promise.reject(Error(copy.loadOrganizationError))});
+ const projection=resourceAbsenceProjectionMode({eligible:projectionEligible,pending:query.isFetching,
+  requestCount:query.data?.requests.length,error:query.error});
  const refresh=async()=>{await cache.invalidateQueries({queryKey:['rh-absences',orgId]});await Promise.all([['resource-360'],['staffing-capacity'],['hr-time-activities']].map(queryKey=>cache.invalidateQueries({queryKey})));};
  const dataOrg=query.data?.organization.id;
  const canVerify=Boolean(cap.canRead&&!tenant.loading&&!tenant.switching&&!tenant.error&&dataOrg&&tenant.active?.id===dataOrg
@@ -65,9 +74,13 @@ export default function HrAbsencesPage({params}:{params:Promise<{orgId:string}>}
   canVerifyContext.current={allowed:canVerify,organizationId:dataOrg};
   return ()=>{canVerifyContext.current={allowed:false,organizationId:dataOrg};};
  },[canVerify,dataOrg]);
- if(demoProjection)return <NexaCapacityWorkspace orgId={orgId} view="absences"/>;
- if(query.isPending)return <p role="status" className="p-6 text-sm">{copy.loading}</p>;
- if(!query.data||query.error&&(!canVerify||!unconfirmed))return <div className="p-6"><p role="alert">{query.error?.message??copy.unavailable}</p><P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button></div>;
+ if(tenant.loading||tenant.switching||contextReady&&query.isPending)return <p role="status" className="p-6 text-sm">{copy.loading}</p>;
+ if(!contextReady)return <p role="alert" className="p-6 text-sm">{copy.unavailable}</p>;
+ if(!query.data||query.error&&(!canVerify||!unconfirmed))return <div className="space-y-4 p-6">
+  <p role="alert">{query.error?.message??copy.unavailable}</p>
+  <P6Button disabled={query.isFetching} onClick={()=>void query.refetch()}>{copy.retry}</P6Button>
+  {projection==='fallback'&&<NexaCapacityWorkspace orgId={orgId} view="absences" embedded/>}
+ </div>;
  const data=query.data,person=new Map(data.employees.map(p=>[p.id,p]));
  const absenceType=new Map(data.types.map(type=>[type.id,type]));
  const balancesView=workspace.absence_view==='balances';
@@ -272,5 +285,9 @@ export default function HrAbsencesPage({params}:{params:Promise<{orgId:string}>}
      </ResponsiveContainer>
     </GovernedResourceChartCard>;
    })}</P6ChartGrid>}
+  {projection==='supplement'&&<details className="mt-4 rounded-lg border p-3" onToggle={event=>setCapacityOpen(event.currentTarget.open)}>
+   <summary className="cursor-pointer text-sm font-medium">{copy.projectCapacity}</summary>
+   {capacityOpen&&<div className="mt-3"><NexaCapacityWorkspace orgId={orgId} view="absences" embedded/></div>}
+  </details>}
  </P6PageShell>;
 }

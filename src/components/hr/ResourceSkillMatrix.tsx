@@ -9,6 +9,7 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {formatP6Number} from '@/lib/p6-ui/formatters';
 import {resourceSkillAssessmentIndex,resourceSkillColumns} from '@/lib/hr/resourceSkills';
 import {resourceSkillMatrixCell,resourceSkillMatrixScope,resourceSkillRequirementLevels,resourceSkillRequirementDate,type ResourceSkillMatrixAssessment,type ResourceSkillMatrixDimension,type ResourceSkillNeed,type ResourceSkillNeedLink} from '@/lib/hr/resourceSkillMatrixPresentation';
+import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {ResourceDataTable} from './ResourceDataTable';
 import {useResourceCapabilities} from './ResourceCapabilities';
 import {resourceSkillMatrixCopy} from './resourceSkillMatrixCopy';
@@ -28,12 +29,12 @@ export function ResourceSkillMatrix({organizationId,catalog,assessments,people,n
  const pageSize=scope.matrix_columns==='8'?8:4,pages=Math.max(1,Math.ceil(employees.length/pageSize)),page=Math.max(0,Math.min(pages-1,Number.parseInt(scope.matrix_page,10)||0));
  const visible=employees.slice(page*pageSize,(page+1)*pageSize);
  const ids=visible.map(person=>person.id);
- const observations=useQuery({queryKey:['rh-skill-matrix-observations',organizationId,ids],enabled:!!organizationId&&state==='ready',queryFn:async()=>{
-  const batches=await Promise.all(ids.map(async id=>{
-   const result=await createClient().from('hr_employee_skills').select('*',{count:'exact'}).eq('organization_id',organizationId!).eq('employee_id',id).limit(1000);
-   if(result.error||result.count!==result.data?.length)throw Error('SKILL_ASSESSMENTS_UNAVAILABLE');
-   return result.data as ResourceSkillMatrixAssessment[];
-  }));return batches.flat();
+ const observations=useQuery({queryKey:['rh-skill-matrix-observations',organizationId,ids],enabled:!!organizationId&&ids.length>0&&state==='ready',queryFn:({signal})=>{
+  if(!organizationId||!ids.length)return [];
+  const db=createClient();
+  return resourcePagedCollection<ResourceSkillMatrixAssessment>((from,to)=>db.from('hr_employee_skills')
+   .select('*',{count:'exact'}).eq('organization_id',organizationId).in('employee_id',ids)
+   .order('id').range(from,to).abortSignal(signal),row=>row.id??'',1000,ids.length*1000);
  }});
  const index=useMemo(()=>resourceSkillAssessmentIndex(organizationId?(observations.data??[]):assessments),[organizationId,observations.data,assessments]);
  const requirements=resourceSkillRequirementLevels(openNeeds,links,projectScope);

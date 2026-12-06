@@ -11,7 +11,7 @@ import {P6ChartCard,type P6ChartExportConfig} from '@/components/p6/P6ChartCard'
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {p6ChartColors,p6ChartMotion} from '@/lib/p6-ui/chartStyle';
 import {p6RadarComplete} from '@/lib/p6-ui/chartPresentation';
-import {resourceSkillRadar,resourceSkillRadarDefaultSeries,resourceSkillRadarDrillDown,resourceSkillRadarProjectScope,type ResourceSkillRadarDimension} from '@/lib/hr/resourceSkillRadar';
+import {resourceSkillRadar,resourceSkillRadarDefaultSeries,resourceSkillRadarDrillDown,resourceSkillRadarProjectScope,resourceSkillRadarView,type ResourceSkillRadarDimension} from '@/lib/hr/resourceSkillRadar';
 import {formatP6Date,formatP6Number} from '@/lib/p6-ui/formatters';
 import {p6CopyDataText} from '@/lib/p6-ui/copyData';
 import {p6ChartExactValue} from '@/lib/p6-ui/chartPresentation';
@@ -67,7 +67,9 @@ export function ResourceSkillRadarPanel({catalog,rows,needs,links,requirementsAv
  const plotData=filteredAxes.slice(page*axesPerPage,(page+1)*axesPerPage).map(row=>({...row,axis:labelGroup(row.axis)}));
  const chartData=plotData.map(row=>({axis:row.axis,...Object.fromEntries(selected.map(item=>[item.key,row[item.key]])),observations:row.observations,declaredCount:row.declaredCount,currentCount:row.currentCount,comparable:row.comparable,covered:row.covered,expected:row.expected,unknownRequirements:row.unknownRequirements}));
  const radarComplete=plotData.length>=3&&p6RadarComplete(plotData,selected.map(item=>item.key));
- const view=scope.radar_view==='bar'||(scope.radar_view==='auto'&&!radarComplete)?'bar':'radar';
+ const view=resourceSkillRadarView(scope.radar_view,scope.radar_project,radarComplete);
+ const hasValues=(rows:typeof data)=>rows.some(row=>selected.some(item=>typeof row[item.key]==='number'));
+ const showBars=()=>setScope({radar_view:'bar',radar_axes:'all',radar_page:'0'});
  const title=view==='radar'?copy.radarTitle:copy.barsTitle;
  const description=copy.description(number(population),formatP6Date(asOf,{locale}));
  const columnLabels:Record<string,string>={axis:copy.axis,...copy.columns,...Object.fromEntries(selected.map(item=>[item.key,`${item.label}${item.unit?' (%)':''}`]))};
@@ -114,7 +116,7 @@ export function ResourceSkillRadarPanel({catalog,rows,needs,links,requirementsAv
    {pageCount>1&&<div className="mt-2 flex flex-wrap items-center gap-2"><P6Button disabled={page===0} onClick={()=>setScope({radar_page:String(page-1)})}>{copy.previous}</P6Button><span>{copy.page(number(page+1),number(pageCount))}</span><P6Button disabled={page+1>=pageCount} onClick={()=>setScope({radar_page:String(page+1)})}>{copy.next}</P6Button></div>}
    </GoldenFilterPanel>
   </>}>
-   {!plotData.some(row=>selected.some(item=>typeof row[item.key]==='number'))?<P6EmptyState title={copy.emptyTitle} description={copy.emptyDetail}/>:view==='radar'&&!radarComplete?<P6EmptyState title={copy.radarUnavailableTitle} description={copy.radarIncomplete}/>:<ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>{view==='radar'?<P6RadarChart data={plotData}><PolarGrid/><PolarAngleAxis dataKey="axis" tick={{fontSize:11,fill:'var(--p6-table-text)'}}/><PolarRadiusAxis domain={[0,domainMax]} tickCount={5} tick={{fontSize:10,fill:'var(--p6-table-text)'}}/>{selected.map(s=><Radar key={s.key} dataKey={s.key} name={s.label} stroke={s.color} fill={s.color} fillOpacity={0.12} {...p6ChartMotion}/>)}<P6ChartTooltip/></P6RadarChart>:<BarChart data={plotData} margin={{top:24,right:16,left:0,bottom:12}}><CartesianGrid vertical={false} stroke="var(--p6-table-border)"/><P6ChartXAxis dataKey="axis"/><P6ChartYAxis domain={[0,domainMax]} ticks={domainMax===100?[0,25,50,75,100]:[0,1,2,3,4]}/><P6ChartTooltip/>{selected.map(s=><Bar key={s.key} dataKey={s.key} name={s.label} fill={s.color} {...p6ChartMotion}/>)}</BarChart>}</ResponsiveContainer>}
+   {view==='radar'&&!radarComplete&&hasValues(data)?<P6EmptyState title={copy.radarUnavailableTitle} description={copy.radarIncomplete} action={<P6Button onClick={showBars}>{copy.barsTitle}</P6Button>}/>:!hasValues(plotData)?<P6EmptyState title={copy.emptyTitle} description={copy.emptyDetail}/>:<ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>{view==='radar'?<P6RadarChart data={plotData}><PolarGrid/><PolarAngleAxis dataKey="axis" tick={{fontSize:11,fill:'var(--p6-table-text)'}}/><PolarRadiusAxis domain={[0,domainMax]} tickCount={5} tick={{fontSize:10,fill:'var(--p6-table-text)'}}/>{selected.map(s=><Radar key={s.key} dataKey={s.key} name={s.label} stroke={s.color} fill={s.color} fillOpacity={0.12} {...p6ChartMotion}/>)}<P6ChartTooltip/></P6RadarChart>:<BarChart data={plotData} margin={{top:24,right:16,left:0,bottom:12}}><CartesianGrid vertical={false} stroke="var(--p6-table-border)"/><P6ChartXAxis dataKey="axis"/><P6ChartYAxis domain={[0,domainMax]} ticks={domainMax===100?[0,25,50,75,100]:[0,1,2,3,4]}/><P6ChartTooltip/>{selected.map(s=><Bar key={s.key} dataKey={s.key} name={s.label} fill={s.color} {...p6ChartMotion}/>)}</BarChart>}</ResponsiveContainer>}
   </P6ChartCard>
   {staffingLinks.length>0&&<details className="rounded-xl border border-slate-200 p-3 text-sm dark:border-slate-700">
    <summary className="cursor-pointer font-medium">{english?'Open staffing needs':'Besoins de staffing ouverts'}</summary>

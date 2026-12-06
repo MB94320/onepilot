@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {resourceSkillRadar,resourceSkillRadarDefaultSeries,resourceSkillRadarDrillDown,resourceSkillRadarProjectScope} from '../../src/lib/hr/resourceSkillRadar.ts';
+import {resourceSkillRadar,resourceSkillRadarDefaultSeries,resourceSkillRadarDrillDown,resourceSkillRadarProjectScope,resourceSkillRadarView} from '../../src/lib/hr/resourceSkillRadar.ts';
 import {resourceSkillRadarCopy} from '../../src/components/hr/resourceSkillRadarCopy.ts';
 import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 const catalog=[{id:'a',family:'Engineering',category:'Automation'},{id:'b',family:'Delivery',category:'Quality'},{id:'same-name-other-id',family:'Other'}];
@@ -82,10 +82,18 @@ test('a project with no readable open needs never falls back to all projects imp
  assert.match(panel,/!projectAvailable&&<P6CoverageNotice/);
  assert.ok(panel.includes('onSelect={selectAxis?row=>selectAxis(row.id):undefined}'));
  assert.ok(panel.includes('plotData.length>=3&&p6RadarComplete'));
- assert.ok(panel.includes("view==='radar'&&!radarComplete?<P6EmptyState"));
+ assert.match(panel,/radarUnavailableTitle[^\n]+onClick=\{showBars\}/);
  assert.match(panel,/onClick=\{\(\)=>openAxis\(row\.id\)\}/);
  assert.match(panel,/<P6ChartCard[^>]+width="full"[^>]+canExport=\{cap\.canExport\}/);
  assert.equal(resourceSkillRadarCopy(true).series.required,'Staffing requirement');
  assert.equal(resourceSkillRadarCopy(false).columns.coverage,'Couverture prouvée (%)');
  assert.deepEqual(Object.keys(resourceSkillRadarCopy(true)),Object.keys(resourceSkillRadarCopy(false)));
+});
+
+test('the historical radar opens on the global scope and explicit selections are preserved',()=>{
+ assert.equal(resourceSkillRadarView('auto','all',false),'radar');
+ assert.equal(resourceSkillRadarView('auto','project',true),'radar');
+ assert.equal(resourceSkillRadarView('auto','project',false),'bar');
+ assert.equal(resourceSkillRadarView('radar','project',false),'radar');
+ assert.equal(resourceSkillRadarView('bar','all',true),'bar');
 });

@@ -186,7 +186,7 @@ export type SkillMatch = {
   department_name: string | null;
   required_skill_count: number;
   matched_skill_count: number;
-  unknown_skill_count: number;
+  unknown_skill_count?: number;
   skill_match_rate: number|null;
   loaded_daily_cost: number | null;
   loaded_hourly_cost: number | null;
@@ -195,7 +195,7 @@ export type SkillMatch = {
 export type StaffingData = {
   taskPlans:ResourceTaskPlanSource;
   actualSourceAvailable:boolean;
-  sourceNotices:('missingAbsences'|'historicalTime')[];
+  sourceNotices:('missingAbsences'|'historicalTime'|'historicalSkills')[];
   capacitySources:ResourceSources;
   resourcePeople:ResourcePerson[];
   organization: Organization;
@@ -265,6 +265,7 @@ async function readStaffingSources(
   };
 
   let historicalTimeProjection = false;
+  let historicalSkillProjection = false;
   const [
     settingsResult,
     clientsResult,
@@ -338,9 +339,19 @@ async function readStaffingSources(
     },row=>row.id,500,100000) : Promise.resolve([]))
       .then(data=>({data,error:null})).catch(error=>({data:null,error})),
 
-    includeSkillMatches ? resourcePagedCollection<SkillMatch>((from,to)=>supabase.from("project_staffing_skill_match_overview" as never)
-      .select('organization_id,staffing_need_id,project_id,staffing_need_title,start_date,end_date,requested_hours,employee_id,full_name,employee_number,job_name,function_name,department_name,required_skill_count,matched_skill_count,unknown_skill_count,skill_match_rate,loaded_daily_cost,loaded_hourly_cost',{count:'exact'}).eq("organization_id",organization.id)
-      .order('staffing_need_id').order('employee_id').range(from,to),row=>JSON.stringify([row.staffing_need_id,row.employee_id]))
+    includeSkillMatches ? resourcePagedCollection<SkillMatch>(async (from,to)=>{
+      const fields="organization_id,staffing_need_id,project_id,staffing_need_title,start_date,end_date,requested_hours,employee_id,full_name,employee_number,job_name,function_name,department_name,required_skill_count,matched_skill_count,unknown_skill_count,skill_match_rate,loaded_daily_cost,loaded_hourly_cost";
+      const scoped=(columns:string)=>supabase.from("project_staffing_skill_match_overview" as never)
+        .select(columns,{count:"exact"}).eq("organization_id",organization.id)
+        .order("staffing_need_id").order("employee_id").range(from,to)
+        .overrideTypes<SkillMatch[],{merge:false}>();
+      const historicalFields=fields.replace("unknown_skill_count,","");
+      if(historicalSkillProjection)return scoped(historicalFields);
+      // Legacy matches remain visible, but they cannot prove skill coverage.
+      const {result,historical}=await readResourceColumns(()=>scoped(fields),()=>scoped(historicalFields),"unknown_skill_count");
+      historicalSkillProjection=historical;
+      return result;
+    },row=>JSON.stringify([row.staffing_need_id,row.employee_id]))
       .then(data=>({data,error:null})).catch(error=>({data:null,error})) : Promise.resolve({data:[],error:null}),
     supabase.from('hr_employees').select('id,site_id,country_code,arrival_date,departure_date,site:hr_sites(country_code)').eq('organization_id',organization.id),
     supabase.from('hr_work_schedules').select('id,monday_hours,tuesday_hours,wednesday_hours,thursday_hours,friday_hours,saturday_hours,sunday_hours').eq('organization_id',organization.id),
@@ -380,6 +391,7 @@ async function readStaffingSources(
     sourceNotices:[
       ...(missingAbsences ? ['missingAbsences' as const] : []),
       ...(historicalTimeProjection ? ['historicalTime' as const] : []),
+      ...(historicalSkillProjection ? ['historicalSkills' as const] : []),
     ],
     capacitySources:{absencesAvailable:!missingAbsences,contracts:contractsResult.data??[],schedules:schedulesResult.data??[],calendars:calendarsResult.data??[],holidays:holidaysResult.data??[],absences:capacityAbsencesResult.data??[]},
     resourcePeople:peopleResult.data??[],

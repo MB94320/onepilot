@@ -1,5 +1,10 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {resourceEligibleAbsenceBalances,resourceAbsenceUnit,resourceAbsenceStatusTone,resourceAbsenceBalanceScope,resourceAbsenceBalanceIndicators} from '../../src/lib/hr/resourceAbsencePresentation.ts';
+import {resourceAbsenceChartCounts,resourceEligibleAbsenceBalances,resourceAbsenceUnit,resourceAbsenceStatusTone,resourceAbsenceBalanceScope,resourceAbsenceBalanceIndicators,resourceAbsenceRegisterError,resourceAbsenceProjectionMode} from '../../src/lib/hr/resourceAbsencePresentation.ts';
+test('absence charts count literal labels and keep every request in the shared export cohort',()=>{
+ const counts=resourceAbsenceChartCounts(['constructor','Non renseigné','__proto__','constructor']);
+ assert.deepEqual(counts,[{label:'constructor',count:2},{label:'Non renseigné',count:1},{label:'__proto__',count:1}]);
+ assert.deepEqual(resourceAbsenceChartCounts([]),[]);
+});
 test('absence unit preserves hours/half-days/days and never guesses a day for unknown data',()=>{
  assert.equal(resourceAbsenceUnit('half_day'),'Demi-journées');assert.equal(resourceAbsenceUnit('hour',true),'h');assert.equal(resourceAbsenceUnit('day',true),'j');
  for(const value of [null,undefined,'',0,'unknown'])assert.equal(resourceAbsenceUnit(value,true),'Unité non renseignée');
@@ -54,4 +59,28 @@ test('balance scope matches names, employee numbers and types on inclusive perio
  for(const from of ['2026-04-16','2026-02-30','31/03/2026']){
   assert.deepEqual(resourceAbsenceBalanceScope(rows,{...scope,from},fields),{state:'invalid-period',rows:[]});
  }
+});
+
+
+test('host-backed canonical absences always win over the permitted demo supplement',()=>{
+ const state={eligible:true,pending:false,error:null,requestCount:1};
+ assert.equal(resourceAbsenceProjectionMode(state),'hidden');
+ assert.equal(resourceAbsenceProjectionMode({...state,requestCount:0}),'supplement');
+ assert.equal(resourceAbsenceProjectionMode({...state,eligible:false,requestCount:0}),'hidden');
+ assert.equal(resourceAbsenceProjectionMode({...state,pending:true,requestCount:0}),'hidden');
+ assert.equal(resourceAbsenceProjectionMode({...state,requestCount:0,error:new Error('Refetch failed')}),'hidden');
+});
+
+test('the demo absence fallback requires explicit schema or permission failure and an eligible scope',()=>{
+ const state={eligible:true,pending:false};
+ const unavailable=resourceAbsenceRegisterError('Safe error',[{code:'42501'},{code:'PGRST205'}]);
+ assert.equal(unavailable.message,'Safe error');
+ assert.equal(resourceAbsenceProjectionMode({...state,error:unavailable}),'fallback');
+ assert.equal(resourceAbsenceProjectionMode({...state,eligible:false,error:unavailable}),'hidden');
+ assert.equal(resourceAbsenceProjectionMode({...state,pending:true,error:unavailable}),'hidden');
+ for(const errors of [[],[{code:'PGRST301'}],[{code:'42501'},{code:'PGRST301'}],[new Error('Network failed')]]){
+  assert.equal(resourceAbsenceProjectionMode({...state,error:resourceAbsenceRegisterError('Safe error',errors)}),'hidden');
+ }
+ const forged=new Error('RH_ABSENCE_REGISTER_SOURCE_UNAVAILABLE');
+ assert.equal(resourceAbsenceProjectionMode({...state,error:forged}),'hidden');
 });

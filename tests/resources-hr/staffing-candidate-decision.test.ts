@@ -136,13 +136,13 @@ test('only the canonical same-tenant need with current dates and project can ope
  assert.match(page,/<ResourceStaffingCandidates matches=\{filteredSkillMatches\} orgId=/);
  assert.match(page,/<SkillMatchPanel matches=\{filteredSkillMatches\}/);
  assert.match(page,/row\.qualification\.rate/);
- assert.match(page,/plannedHours: match\.qualification\.demand===null/);
+ assert.match(page,/plannedHours: "—",\s+requestedHours: hours\(match\.qualification\.demand\)/u);
  assert.match(page,/staffingCandidateCommitments\(data\.organization\.id,data\.assignmentNeedLinksAvailable\?data\.assignments:null\)/);
  assert.match(page,/\}\),data\.needs,data\.organization\.id,candidateCommitments\)/);
- assert.match(page,/remainingHours: formatP6Metric\(match\.remaining/);
+ assert.match(page,/remainingHours: hours\(match\.remaining\)/);
  assert.match(component,/staffingCandidateDecision\(match\.qualification,measured,match\.remaining\)/);
  assert.match(component,/{key:'remaining',label:copy\.remaining,value:r=>r\.decision\.remaining/);
- assert.match(page,/marginOrMatch: match\.qualification\.rate===null\?'—':formatPercent\(match\.qualification\.rate\)/u);
+ assert.match(page,/marginOrMatch: match\.qualification\.rate===null\?'—':ratio\(match\.qualification\.rate\)/u);
  assert.doesNotMatch(page,/marginOrMatch: formatPercent\(match\.skill_match_rate\)/);
  assert.match(component,/readScoped=contextReady&&cap\.canRead/);
  assert.match(component,/tenant\.allowedModules\.includes\('resources'\)/);

@@ -35,8 +35,8 @@ test('matrix scopes reject unavailable sources or closed project filters without
  const matrix=readFileSync('src/components/hr/ResourceSkillMatrix.tsx','utf8');
  assert.match(route,/<HrTalentModulePage params=\{params\} moduleKey="skills"/);
  assert.match(library,/<ResourceSkillMatrix organizationId=\{organizationId\}/);
- assert.match(matrix,/enabled:!!organizationId&&state==='ready'/);
- assert.match(matrix,/result.count!==result.data\?\.length/);
+ assert.match(matrix,/enabled:!!organizationId&&ids\.length>0&&state==='ready'/);
+ assert.match(matrix,/resourcePagedCollection<ResourceSkillMatrixAssessment>[\s\S]+\.eq\('organization_id',organizationId\)\.in\('employee_id',ids\)[\s\S]+\.order\('id'\)\.range\(from,to\)/);
  assert.match(matrix,/if\(state!=='ready'\)return[\s\S]*P6CoverageNotice[\s\S]*<ResourceDataTable/);
  assert.match(matrix,/resourceSkillRequirementLevels\(openNeeds,links,projectScope\)/);
 });

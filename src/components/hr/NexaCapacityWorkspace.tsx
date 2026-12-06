@@ -11,7 +11,7 @@ import {ProjectStaffingCapacityTotals} from '@/components/projects/ProjectStaffi
 import {nexaDemoEmployee,nexaStaffingProject,nexaStaffingWeek,readNexaCapacityScope} from '@/lib/hr/nexaFounderRecords';
 import {goldenDatasetSelectClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 
-export function NexaCapacityWorkspace({orgId,view}:{orgId:string;view:'staffing'|'absences'}) {
+export function NexaCapacityWorkspace({orgId,view,embedded=false}:{orgId:string;view:'staffing'|'absences';embedded?:boolean}) {
   const en=useP6SelectorLanguage()==='EN';
   const copy=(fr:string,eng:string)=>en?eng:fr;
   const search=useSearchParams();
@@ -23,13 +23,10 @@ export function NexaCapacityWorkspace({orgId,view}:{orgId:string;view:'staffing'
   const other=base+'/rh/'+(absenceOnly?'charge':'absences')+'?'+query;
   const project=base+'/projects/'+nexaStaffingProject+'/ressources?'+new URLSearchParams({capacity_from:scope.from,capacity_to:scope.to});
   const initial=scope.valid?scope:nexaStaffingWeek;
-  return <P6PageShell composition={{
-    header:<P6PageHeader title={absenceOnly?copy('Absences','Absences'):copy('Staffing & capacité','Staffing and capacity')}
+  const header=<P6PageHeader title={absenceOnly?copy('Absences','Absences'):copy('Staffing & capacité','Staffing and capacity')}
       subtitle={copy('Consultation DEMO · PRJ-2026-004 · EMP-000001','DEMO read-only · PRJ-2026-004 · EMP-000001')}
-      helpAction={!absenceOnly&&<PageHelp title={copy('Staffing & capacité','Staffing and capacity')} content={staffingWorkflowHelp(en?'EN':'FR')}/>}/>,
-
-    selector:<BusinessWorkflowNav/>,
-  }}>
+      helpAction={!absenceOnly&&<PageHelp title={copy('Staffing & capacité','Staffing and capacity')} content={staffingWorkflowHelp(en?'EN':'FR')}/>}/>;
+  const content=<>
     <P6CoverageNotice title={copy('Périmètre autorisé','Authorized scope')}>
       {absenceOnly
         ?copy('La projection indique les heures d’absence approuvées déduites de la capacité du projet. Les demandes et motifs individuels restent protégés.','The projection reports approved absence hours deducted from project capacity. Individual requests and reasons remain protected.')
@@ -72,5 +69,7 @@ export function NexaCapacityWorkspace({orgId,view}:{orgId:string;view:'staffing'
       <Link className={goldenSecondaryButtonClassName} href={base+'/finance?finance_project='+nexaStaffingProject}>{copy('Finance du projet','Project finance')}</Link>
       <Link className={goldenSecondaryButtonClassName} href={base+'/pilotage?pilotage_project='+nexaStaffingProject}>{copy('Pilotage du projet','Project dashboard')}</Link>
     </div>
-  </P6PageShell>;
+  </>;
+  return embedded?<section aria-label={copy("Capacité DEMO limitée","Limited demo capacity")} className="space-y-4">{content}</section>
+    :<P6PageShell composition={{header,selector:<BusinessWorkflowNav/>}}>{content}</P6PageShell>;
 }

@@ -149,6 +149,7 @@ const coverageFr = {
   sources:'Couverture des sources Staffing',
   missingAbsences:'Les absences applicables sont indisponibles. La capacité nette et les écarts associés restent non calculables.',
   historicalTime:'Les temps approuvés restent consultables par ressource. Leur rattachement aux projets est indisponible.',
+  historicalSkills:'Les données de compétences disponibles ne permettent pas de vérifier la couverture des besoins. Les taux de correspondance restent non calculables.',
   partialComparison:'Comparaison partielle',
   comparison:(coverage:string)=>`${coverage} ressources calculables selon la période. Les trois unités comparent les mêmes populations. Consultez les références manquantes et les totaux complets dans « Couverture du plan et du réel ».`,
 };
@@ -156,6 +157,7 @@ const coverageEn:typeof coverageFr = {
   sources:'Staffing source coverage',
   missingAbsences:'Applicable absence data is unavailable. Net capacity and related variances cannot be calculated.',
   historicalTime:'Approved time remains available by resource. Links to projects are unavailable.',
+  historicalSkills:'The available skill data cannot verify coverage of staffing needs. Match rates remain unavailable.',
   partialComparison:'Partial comparison',
   comparison:(coverage:string)=>`${coverage} resources could be measured, depending on the period. All three units compare the same resource groups. See missing references and full totals in Plan and actual coverage.`,
 };
