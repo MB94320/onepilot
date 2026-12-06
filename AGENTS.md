@@ -6,9 +6,8 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 ## P6ONE programme continuation
 
-Pour organiser, qualifier et reprendre une livraison V1, appliquer
-[`P6ONE_FOUNDER_V105.md`](docs/p6one-v18/P6ONE_FOUNDER_V105.md). Les jalons
-et décisions Founder en vigueur restent applicables.
+Appliquer le [mandat opérationnel Founder V11](docs/p6one-v18/P6ONE_FOUNDER_V11.md)
+pour la livraison V1. Les spécifications et décisions Founder validées restent applicables.
 
 For P6ONE continuation work, read `docs/p6one-v18/P6ONE_PROGRAM_MASTER_L0_L12.md`
 and `P6ONE_PROGRAM_STATE.json` in the same directory, then the referenced lot
