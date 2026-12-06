@@ -64,16 +64,16 @@ export function recruitmentStageTone(stage:unknown):'neutral'|'info'|'warning'|'
 }
 /** Counts conserve every accessible dossier. Missing source/stage stays
  * explicit instead of disappearing because null is compared with 'null'. */
-export function recruitmentAnalytics(rows:readonly RecruitmentRecord[]){
- const pipeline=recruitmentPipeline.map(group=>({name:group.label,value:0}));
+export function recruitmentAnalytics(rows:readonly RecruitmentRecord[],{locale="fr",label=(value:string)=>value}:{locale?:"fr"|"en";label?:(value:string)=>string}={}){
+ const pipeline=recruitmentPipeline.map(group=>({name:label(group.label),value:0}));
  const stageGroups=new Map(recruitmentPipeline.flatMap((group,index)=>group.stages.map(stage=>[stage,index] as const)));
- const sources=new Map<string,number>(),unknownStages=new Set<string>();let unknown=0;
+ const sources=new Map<string|null,number>(),unknownStages=new Set<string>();let unknown=0;
  for(const row of rows){
   const group=stageGroups.get(String(row.stage));if(group===undefined){unknown++;unknownStages.add(String(row.stage));}else pipeline[group].value++;
-  const source=typeof row.source==='string'&&row.source.trim()?row.source.trim():'Non renseignée';sources.set(source,(sources.get(source)??0)+1);
+  const source=typeof row.source==='string'&&row.source.trim()?row.source.trim():null;sources.set(source,(sources.get(source)??0)+1);
  }
- if(unknown)pipeline.push({name:'Étape non renseignée ou historique',value:unknown});
- return {pipeline,unknownStages:[...unknownStages],sources:[...sources].sort(([a],[b])=>a.localeCompare(b,'fr')).map(([name,value])=>({name,value}))};
+ if(unknown)pipeline.push({name:label('Étape non renseignée ou historique'),value:unknown});
+ return {pipeline,unknownStages:[...unknownStages],sources:[...sources].map(([name,value])=>({name:name??label('Non renseignée'),value})).sort((a,b)=>a.name.localeCompare(b.name,locale))};
 }
 
 /** One canonical cohort for KPI, charts and registers. Structural filters use
