@@ -1,5 +1,6 @@
 BEGIN;
 SET LOCAL lock_timeout='3s';
+SET LOCAL check_function_bodies=on;
 DO $guard$
 BEGIN
  IF EXISTS(SELECT FROM public.canonical_access_grants WHERE module_key='finance' AND scope_key='finance.billing'
@@ -8,7 +9,14 @@ BEGIN
 END
 $guard$;
 DO $patch$
-DECLARE v_fn regprocedure; v_before text; v_after text; v_patch record;
+DECLARE
+ v_fn regprocedure;
+ v_before text;
+ v_after text;
+ v_from text;
+ v_to text;
+ v_patch record;
+ v_definitions jsonb:='{}'::jsonb;
 BEGIN
  FOR v_patch IN SELECT * FROM (VALUES
  ('public.p6one_billing_document_lifecycle(uuid,uuid,text,uuid,text,text)',
@@ -92,9 +100,15 @@ BEGIN
  ) changes(signature,prior,next_body)
  LOOP
    v_fn:=v_patch.signature::regprocedure;
-   v_before:=pg_get_functiondef(v_fn);
-   v_after:=replace(v_before,v_patch.next_body,v_patch.prior);
-   IF v_before=v_after THEN RAISE EXCEPTION 'FINANCE_VISA_UNEXPECTED_DEFINITION %',v_fn; END IF;
+   v_before:=coalesce(v_definitions->>v_fn::text,replace(pg_get_functiondef(v_fn),chr(13),''));
+   v_from:=replace(v_patch.next_body,chr(13),'');
+   v_to:=replace(v_patch.prior,chr(13),'');
+   IF (length(v_before)-length(replace(v_before,v_from,'')))<>length(v_from)
+   THEN RAISE EXCEPTION 'FINANCE_VISA_UNEXPECTED_DEFINITION %',v_fn; END IF;
+   v_definitions:=v_definitions||jsonb_build_object(v_fn::text,replace(v_before,v_from,v_to));
+ END LOOP;
+ -- Validate and install each complete function, never an intermediate edit.
+ FOR v_after IN SELECT value FROM jsonb_each_text(v_definitions) LOOP
    EXECUTE v_after;
  END LOOP;
 END

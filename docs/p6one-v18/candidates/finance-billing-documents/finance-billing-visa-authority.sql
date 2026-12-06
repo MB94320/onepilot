@@ -1,6 +1,7 @@
 -- Give an existing independent reviewer a dated visa capability for one issued BL/BdF.
 BEGIN;
 SET LOCAL lock_timeout='3s';
+SET LOCAL check_function_bodies=on;
 DO $preflight$
 BEGIN
  IF md5(pg_get_functiondef('public.p6one_billing_document_lifecycle(uuid,uuid,text,uuid,text,text)'::regprocedure)) IS DISTINCT FROM '5a165ec2d9843b3d82a07d8523cd9d0f'
@@ -134,7 +135,14 @@ REVOKE ALL ON FUNCTION public.p6one_billing_document_visa_queue(uuid,text) FROM 
 GRANT EXECUTE ON FUNCTION public.p6one_billing_document_visa_queue(uuid,text) TO authenticated;
 
 DO $patch$
-DECLARE v_fn regprocedure; v_before text; v_after text; v_patch record;
+DECLARE
+ v_fn regprocedure;
+ v_before text;
+ v_after text;
+ v_from text;
+ v_to text;
+ v_patch record;
+ v_definitions jsonb:='{}'::jsonb;
 BEGIN
  FOR v_patch IN SELECT * FROM (VALUES
  ('p6one_admin_access_delegation.business_object_contracts()',
@@ -218,9 +226,15 @@ BEGIN
  ) changes(signature,prior,next_body)
  LOOP
    v_fn:=v_patch.signature::regprocedure;
-   v_before:=pg_get_functiondef(v_fn);
-   v_after:=replace(v_before,v_patch.prior,v_patch.next_body);
-   IF v_before=v_after THEN RAISE EXCEPTION 'FINANCE_VISA_UNEXPECTED_DEFINITION %',v_fn; END IF;
+   v_before:=coalesce(v_definitions->>v_fn::text,replace(pg_get_functiondef(v_fn),chr(13),''));
+   v_from:=replace(v_patch.prior,chr(13),'');
+   v_to:=replace(v_patch.next_body,chr(13),'');
+   IF (length(v_before)-length(replace(v_before,v_from,'')))<>length(v_from)
+   THEN RAISE EXCEPTION 'FINANCE_VISA_UNEXPECTED_DEFINITION %',v_fn; END IF;
+   v_definitions:=v_definitions||jsonb_build_object(v_fn::text,replace(v_before,v_from,v_to));
+ END LOOP;
+ -- Validate and install each complete function, never an intermediate edit.
+ FOR v_after IN SELECT value FROM jsonb_each_text(v_definitions) LOOP
    EXECUTE v_after;
  END LOOP;
 END

@@ -39,7 +39,24 @@ $$;
 CREATE OR REPLACE FUNCTION p6one_billing_drafts.billing_action_allowed(uuid,text) RETURNS boolean LANGUAGE sql STABLE AS $$
  SELECT current_setting('fixture.billing_ordinary',true)='yes'
 $$;
+-- Every reference in the exact catalogue definitions must also exist at CREATE
+-- time, including branches outside the synthetic billing object exercised here.
+CREATE SCHEMA IF NOT EXISTS p6one_demo_ged;
+CREATE FUNCTION p6one_demo_ged.managed_version_path(uuid,uuid,uuid) RETURNS text
+LANGUAGE sql STABLE AS $$SELECT NULL::text$$;
+CREATE FUNCTION p6one_demo_ged.managed_version_veto(uuid,uuid,uuid) RETURNS boolean
+LANGUAGE sql STABLE AS $$SELECT true$$;
+CREATE FUNCTION p6one_billing_drafts.bl_evidence_review_version(uuid,uuid) RETURNS TABLE(document_id uuid,pending boolean)
+LANGUAGE sql STABLE AS $$SELECT NULL::uuid,false WHERE false$$;
+CREATE TABLE public.hr_employees (id uuid,organization_id uuid,user_id uuid,is_active boolean,manager_employee_id uuid);
+CREATE TABLE public.project_portfolios (id uuid,organization_id uuid,status text);
+CREATE TABLE public.project_work_packages (id uuid,organization_id uuid,project_id uuid,status text);
+CREATE TABLE p6one_delivery.order_versions (organization_id uuid,order_id uuid,status text,version integer,published_at timestamptz,lines jsonb);
+ALTER TABLE public.external_organizations ADD COLUMN status text DEFAULT 'ACTIVE';
+ALTER TABLE public.commercial_documents ADD COLUMN status text;
+ALTER TABLE public.platform_access_grants ADD COLUMN permission_matrix jsonb,ADD COLUMN access_level text;
 \ir :live_catalog
+SET check_function_bodies=on;
 \ir finance-billing-visa-authority.sql
 \set visa_document '40000000-0000-4000-8000-000000000033'
 \set visa_project '40000000-0000-4000-8000-000000000034'
