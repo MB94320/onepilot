@@ -8,6 +8,14 @@ export const browserArgs=origin===privateOrigin
  ? ["--host-resolver-rules=MAP p6one-qa.test 127.0.0.1","--no-proxy-server","--disable-sync"]
  : ["--disable-sync"];
 
+export function qaBrowserUrl(path){
+ if(typeof path!=="string"||!path.startsWith("/")||path.startsWith("//")||/[\\\p{Cc}]/u.test(path))
+  throw new Error("Unapproved P6ONE QA browser destination.");
+ const target=new URL(path,origin);
+ if(target.origin!==origin)throw new Error("Unapproved P6ONE QA browser destination.");
+ return target;
+}
+
 export const nexaReaderSecurityPath="/profile?profile_section=security";
 const nexaPasswordTokenUrl="https://rstazhtzkfftspusooqc.supabase.co/auth/v1/token?grant_type=password";
 
@@ -75,11 +83,10 @@ function syntheticTotp(secret){
 }
 
 export async function signInSynthetic(page,email,credential,{destination="/profile",alreadyAtLogin=false}={}){
- const target=new URL(destination,origin);
- if(!destination.startsWith("/")||target.origin!==origin)throw new Error("Unapproved synthetic sign-in destination.");
+ const target=qaBrowserUrl(destination);
  let stage="login";
  try{
-  if(!alreadyAtLogin)await page.goto(origin+"/login?next="+encodeURIComponent(destination),{waitUntil:"domcontentloaded"});
+  if(!alreadyAtLogin)await page.goto(qaBrowserUrl("/login?next="+encodeURIComponent(destination)).href,{waitUntil:"domcontentloaded"});
   const loginUrl=new URL(page.url());
   if(loginUrl.origin!==origin||loginUrl.pathname!=="/login"||loginUrl.searchParams.get("next")!==destination)throw Error();
   await page.waitForLoadState("networkidle",{timeout:15000});

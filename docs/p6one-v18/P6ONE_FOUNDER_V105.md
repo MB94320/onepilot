@@ -2,7 +2,7 @@
 
 ## Reprise et ordre des jalons
 
-Lire le [programme maître](P6ONE_PROGRAM_MASTER_L0_L12.md), l’[état canonique](P6ONE_PROGRAM_STATE.json), le [registre des écarts](P6ONE_GAP_REGISTER.md) et le [registre des preuves](P6ONE_PROOF_REGISTRY.csv). Reprendre au dernier SHA servi et au dernier scénario valable. Au point initial V10.5, Administration est à 15/23 PASS, matrice `771beb4`, DEMO `6ae5c1a`, rollback `4eff8fd`. L’exécution actuelle couvre Administration (23/23), puis Finance (100 %). P6ONE AI et les autres modules suivent leurs jalons autorisés. La méthode s’applique aussi à la qualification finale et aux développements P6ONE Services.
+Lire le [programme maître](P6ONE_PROGRAM_MASTER_L0_L12.md), l’[état canonique](P6ONE_PROGRAM_STATE.json), le [registre des écarts](P6ONE_GAP_REGISTER.md) et le [registre des preuves](P6ONE_PROOF_REGISTRY.csv). Reprendre au dernier SHA servi et au dernier scénario valable. Au point initial V10.5, Administration est à 15/23 PASS, matrice `771beb4`, DEMO `6ae5c1a`, rollback `4eff8fd`. Administration est clôturée techniquement. Le mandat en cours couvre les dix écarts Finance de la matrice `8c6921c7` et se termine à 28/28 PASS avec bilan Founder. La méthode s’applique aussi à la qualification finale et aux développements P6ONE Services.
 
 ## Réalisation
 
@@ -20,5 +20,16 @@ Lire le [programme maître](P6ONE_PROGRAM_MASTER_L0_L12.md), l’[état canoniqu
 
 - La documentation seule ne reconstruit pas l’image. Qualifier les migrations et rollbacks sur une base isolée via les scénarios correspondants. Qualifier le code applicatif et la configuration de livraison dans le CI image. Une promotion exige un commit qualifié, le SHA réellement servi et un rollback compatible. Utiliser les déclencheurs GitHub autorisés et regrouper les promotions.
 - Consolider scénario, résultat, version, acteur synthétique, preuve, écart et statut dans les référentiels canoniques. Attribuer PASS sur critères démontrés. En cas d’interruption, y consigner le motif exact et le prochain point d’exécution.
-- Administration reste prioritaire sur les commandes plateforme, invitations, profils et périmètres manquants puis X‑04. Après clôture, organiser Finance en lots performance financière et prévisions, facturation et documents, trésorerie et recouvrement, cut-off et clôtures, puis qualification intégrée.
+- Grouper Finance en cinq lots. Facturation et documents (F‑06/F‑09), budget et prévisions (F‑04), trésorerie et frais (F‑18/F‑20/F‑21), clôture et rentabilité (F‑11/F‑12/F‑16), coûts consolidés (F‑23). Le constat de remboursement synthétique couvre le décaissement et la note. Réutiliser les pièces achats et les sources de coûts sur le même projet et la même période lorsque les périmètres coïncident.
+- Préparer les acteurs AAL2, les objets exacts, la durée et les révocations avant la recette. Grouper les décisions compatibles, vérifier le retrait même en cas d’échec et poursuivre les lots indépendants pendant une attente. Qualifier les SQL exacts, leur ordre et leurs rollbacks. En cours de recette, conserver un SHA DEMO stable et coordonner les promotions groupées.
+- À la reprise, lire le mandat permanent, le lot en cours, les écarts ouverts et le dernier delta. Utiliser des sorties ciblées et conserver les preuves dans Git. Les comptes rendus présentent les PASS acquis, l’écart réel, sa cause, la décision nécessaire et la prochaine action.
 - Le GO global reste limité à DEMO. Préserver production, données clients, comptes et privilèges personnels. Toute suppression métier irréversible, tout paiement, appel IA payant ou envoi réel est exclu. Respecter les confirmations techniques et les refus.
+
+## Navigation de recette
+
+- Le harnais Playwright ouvre une URL explicite sur une origine QA autorisée. En navigation native, renseigner l’adresse complète directement, relire la valeur du champ et vérifier l’origine avant validation. Réserver le presse-papiers à la saisie dans le formulaire identifié et aux contrôles de copie.
+- Incident Finance. Une ligne COPIL synthétique de BL‑2026‑001 a été transmise involontairement à Google depuis la barre d’adresse. Elle contenait la référence, le statut, le montant, la devise et la date. L’onglet a été fermé, puis la recette a repris sur une adresse DEMO vérifiée. Aucune donnée client réelle ni aucun secret n’était présent.
+
+## Ordre après Finance
+
+SIRH, CRM, ERP / Projets et PMO, QMS, puis GED. Consolider ensuite Administration, Profil, abonnements, sécurité, sessions, catalogue, comparatif, souscription automatique, Stripe, licences et avantages commerciaux indépendants du contrat. Poursuivre avec P6ONE AI, Pilotage 360, préparation de app.p6one.com, finalisation de p6one.com, qualification SaaS V1, P6ONE Services V1, puis GO commercial distinct. Le mandat Finance s’arrête à son bilan. La production est préparée à la phase finale Pilotage 360. Les décisions tarifaires relèvent du prochain mandat Founder.
