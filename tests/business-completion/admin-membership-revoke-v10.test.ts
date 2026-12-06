@@ -6,12 +6,14 @@ import ts from "typescript";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AdminContext } from "../../src/lib/admin/adminContext.ts";
+import * as adminContext from "../../src/lib/admin/adminContext.ts";
 import * as commands from "../../src/lib/admin/adminCommand.ts";
 import * as delegation from "../../src/lib/admin/adminAccessDelegation.ts";
 import * as invitations from "../../src/lib/admin/adminInvitationCommandReceipt.ts";
 import { adminCanOfferMembershipRevocation, adminMembershipLifecycleActions } from "../../src/lib/admin/adminContext.ts";
 import { parseMembershipHistory } from "../../src/lib/admin/adminMembershipHistory.ts";
 import { validAuditReason } from "../../src/lib/p6-ui/reason.ts";
+import { isExecutiveOrganizationRole } from "../../src/lib/server/authorization/requireOrganizationAccessCore.ts";
 
 const tenant = "10000000-0000-4000-8000-000000000001";
 const foreignTenant = "10000000-0000-4000-8000-000000000002";
@@ -133,10 +135,11 @@ function mountRevocation(language: "FR" | "EN", fetchCommand: typeof fetch, user
    return refs[index]??(refs[index]={current:initial});
   }},
   "next/navigation": {useRouter:()=>({refresh:()=>{refreshes++;}})},
-  "@/lib/admin/adminContext": {adminCanOfferMembershipRevocation,adminCanOfferMembershipRoleChange:()=>false,adminCanOfferMembershipExpiry:()=>false},
+  "@/lib/admin/adminContext": adminContext,
   "@/components/p6/p6SelectorLanguage": {useP6SelectorLanguage:()=>language},
   "@/lib/admin/adminAccessDelegation": {adminDelegationOptionsForRecipient:()=>[]},
   "@/lib/p6-ui/reason": {validAuditReason},
+  "@/lib/server/authorization/requireOrganizationAccessCore": {isExecutiveOrganizationRole},
   "@/components/p6/P6Primitives": {
    P6ActionMenu: ({extraItems}:{extraItems?:{label:string;onSelect:()=>void}[]})=>{
     const action=extraItems?.find(item=>item.label==="Suspend membership");
