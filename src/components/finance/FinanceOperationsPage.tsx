@@ -633,6 +633,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     :null;
   const statusOptions=missingStatusLabel?[...statuses,{key:statusFilter,label:missingStatusLabel}]
     .sort((a,b)=>a.label.localeCompare(b.label,collectionsLocale)):statuses;
+  const unfilteredPerformance = !(effectiveClientFilter || requestedInvoice || search || statusFilter || currencyFilter ||
+    Object.values(columnFilters).some(values => values.length));
   const matchesNonDateFilters = (row: RegisterRow) => {
     const searchText = [
       row.displayCode,row.displayName,row.displayStatus,row.expense?.client_name,row.period?.client_name,
@@ -1921,8 +1923,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     </div>}
     {(inProduction&&tab==="summary" || inPerformanceSummary)&&<FinancePerformanceCoverage
       language={language==="EN"?"EN":"FR"} reference={productionReference} windows={productionWindows}
-      organizationScope={!(projectFilter||effectiveClientFilter||requestedInvoice||search||statusFilter||currencyFilter||
-        Object.values(columnFilters).some(values=>values.length))}/>}
+      organizationScope={unfilteredPerformance&&!projectFilter}
+      projectCostId={unfilteredPerformance?projectFilter||null:null}/>}
     {inCutOff&&(tab==="summary"||tab==="alerts")&&
       <P6CoverageNotice title={workflowCopy.expenseCutOffUnavailable} tone="info">{workflowCopy.expenseCutOffSources}</P6CoverageNotice>}
     {legacyCutOff&&

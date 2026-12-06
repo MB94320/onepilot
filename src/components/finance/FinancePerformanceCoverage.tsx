@@ -6,6 +6,7 @@ import { P6SectionCard } from '@/components/p6/P6Primitives';
 import { formatP6Currency, formatP6Month, formatP6Percent } from '@/lib/p6-ui/formatters';
 import type { ProductionWindow } from '@/lib/finance/financeProductionWindows';
 import { FinanceOperatingEbitda } from './FinanceOperatingEbitda';
+import { FinanceProjectCostSources } from './FinanceProjectCostSources';
 
 const copy = {
   FR: {
@@ -80,11 +81,12 @@ const copy = {
 
 const sourceAmountKeys = ['production', 'costs', 'purchases', 'expenses'] as const;
 
-export function FinancePerformanceCoverage({ language, reference, windows, organizationScope }: {
+export function FinancePerformanceCoverage({ language, reference, windows, organizationScope, projectCostId }: {
   language: 'FR' | 'EN';
   reference: string | null;
   windows: readonly ProductionWindow[];
   organizationScope: boolean;
+  projectCostId: string | null;
 }) {
   const locale = language === 'EN' ? 'en' : 'fr';
   const labels = copy[language];
@@ -175,6 +177,7 @@ export function FinancePerformanceCoverage({ language, reference, windows, organ
       {windows.some(window => window.kind === 'PTD' && window.coverage !== 'select_project' && window.referenceBudget === null)
         && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{labels.budgetDetail}</p>}
     </>}
+    {reference&&projectCostId&&<FinanceProjectCostSources projectId={projectCostId} reference={reference} language={language}/>}
     <div className="mt-3"><FinanceOperatingEbitda key={String(reference)+":"+organizationScope}
       language={language} reference={reference} organizationScope={organizationScope}/></div>
       {windows.some(window => window.sourceCoverage) && <details className="group mt-2">
