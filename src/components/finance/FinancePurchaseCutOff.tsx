@@ -15,7 +15,7 @@ type Evidence={kind:'receipt'|'invoice'|'credit';reference:string;date:string;mi
 type PurchaseLine={id:string;kind:PurchaseCutoffKind;reference:string;lineNumber:number;currency:string;signedMinorUnits:number;
  documentId:string;versionId:string;projectCode:string;supplierName:string;attested:boolean;posted:boolean;canAttest:boolean;
  source:{coveredThrough:string;serviceStart:string;serviceEnd:string;evidence:Evidence[];}};
-type PurchaseIntake={canPrepare:boolean;lines:PurchaseLine[]};
+type PurchaseIntake={canPrepare:boolean;locked?:boolean;lines:PurchaseLine[]};
 type Operation={action:'prepare';file:File}|{action:'attest';row:PurchaseLine}|{action:'post';row:PurchaseLine};
 const labels={
  FR:{title:'Achats · FNP et CCA',empty:'Aucun extrait achats avec preuves GED accessibles pour ce mois.',
@@ -88,19 +88,20 @@ export function FinancePurchaseCutOff({scope,actorId,revision,canValidate,locked
   setUnconfirmed(!await onReadback(receipt.revision,receipt.auditId).catch(()=>false));
  },onSuccess:()=>void source.refetch()});
  const lines=source.data?.lines??[];
+ const monthLocked=locked||source.data?.locked===true;
  return <details onToggle={event=>setOpen(event.currentTarget.open)} className="space-y-2 rounded-lg border p-3 text-sm dark:border-slate-700">
   <summary className="cursor-pointer font-semibold">{copy.title}</summary>
   {source.error&&<P6CoverageNotice title={copy.title} tone="warning">{copy.failed}</P6CoverageNotice>}
   {source.data&&(!lines.length?<p>{copy.empty}</p>:lines.length>100?<p>{copy.many}</p>:null)}
   {open&&source.data&&<FinanceSourceEvidence key={actorId+':'+scope.organizationId+':'+scope.month} tenant={scope.organizationId}
    actor={actorId} period={scope.month} language={language} kind="purchase"/>}
-  {source.data?.canPrepare&&!locked&&<div className="flex flex-wrap items-end gap-2">
+  {source.data?.canPrepare&&!monthLocked&&<div className="flex flex-wrap items-end gap-2">
    <label>{copy.import}<input className="block" type="file" accept=".json,application/json" disabled={operation.isPending}
     onChange={event=>setFile(event.target.files?.[0]??null)}/></label>
    <P6Button disabled={!file||operation.isPending} onClick={()=>file&&operation.mutate({action:'prepare',file})}>{copy.prepare}</P6Button>
    <p className="basis-full">{copy.info}</p>
   </div>}
-  {canValidate&&!locked&&lines.some(line=>line.attested&&!line.posted)&&<label className="block">
+  {canValidate&&!monthLocked&&lines.some(line=>line.attested&&!line.posted)&&<label className="block">
    {copy.justification}<input className="block w-full rounded border px-2 py-1 dark:bg-slate-900" maxLength={1000} value={justification}
      disabled={operation.isPending||!!awaiting} onChange={event=>setJustification(event.target.value)} />
   </label>}
@@ -116,8 +117,8 @@ export function FinancePurchaseCutOff({scope,actorId,revision,canValidate,locked
      </Link>{' · '}{item.date}{' · '}{formatBillingDraftCents(item.minorUnits,row.currency,language)}
     </li>)}
    </ul>
-   {row.canAttest&&!locked&&<P6Button disabled={operation.isPending} onClick={()=>operation.mutate({action:'attest',row})}>{copy.attest}</P6Button>}
-   {row.attested&&!row.posted&&canValidate&&!locked&&<P6Button disabled={operation.isPending||
+   {row.canAttest&&!monthLocked&&<P6Button disabled={operation.isPending} onClick={()=>operation.mutate({action:'attest',row})}>{copy.attest}</P6Button>}
+   {row.attested&&!row.posted&&canValidate&&!monthLocked&&<P6Button disabled={operation.isPending||
       (awaiting?awaiting.rowId!==row.id:!justification.trim())}
     onClick={()=>operation.mutate({action:'post',row})}>{copy.post}</P6Button>}
   </details>)}

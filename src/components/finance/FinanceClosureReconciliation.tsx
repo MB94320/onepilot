@@ -219,6 +219,10 @@ export function FinanceClosureReconciliation({language, organizationId, defaultM
       {loading && <p role="status">{labels.loading}</p>}
       {journalErrorMessage && <P6CoverageNotice title={labels.journal} tone="warning">{journalErrorMessage}</P6CoverageNotice>}
       {snapshot?.limitExceeded && <P6CoverageNotice title={labels.journal} tone="warning">{labels.tooMany}</P6CoverageNotice>}
+      {actor&&/^\d{4}-\d{2}$/.test(month)&&!snapshot?.limitExceeded&&<FinancePurchaseCutOff
+        key={actor+":"+organizationId+":"+month} actorId={actor} scope={{organizationId,month:month+"-01"}}
+        revision={snapshot?.revision??0} locked={snapshot?.locked??false} canValidate={snapshot?.canValidate??false}
+        language={language} onReadback={readBackJournal}/>}
       {result && !snapshot?.limitExceeded && <section className="space-y-2" aria-label={labels.title}>
         <p className="break-words font-medium">{snapshot ? labels.journal : result.sourceDocument + " · " + result.journalId} · {result.month}</p>
         {snapshot && <p>{snapshot.locked ? labels.locked : labels.unlocked}</p>}
@@ -226,9 +230,6 @@ export function FinanceClosureReconciliation({language, organizationId, defaultM
         {snapshot && !snapshot.limitExceeded && (snapshot.canValidate || snapshot.canApprove || snapshot.history.length > 0) &&
           <FinanceClosureJournalActions key={actor + ":" + snapshot.month} language={language}
             scope={{organizationId, month: snapshot.month}} snapshot={snapshot} onReadback={readBackJournal} />}
-        {snapshot&&!snapshot.limitExceeded&&actor&&<FinancePurchaseCutOff key={actor+":"+organizationId+":"+snapshot.month}
-          actorId={actor} scope={{organizationId,month:snapshot.month}} revision={snapshot.revision}
-          locked={snapshot.locked} canValidate={snapshot.canValidate} language={language} onReadback={readBackJournal}/>}
         {result.rows.length ? closureReconciliationTable(<P6DataTable contextKey="finance-closure-reversals" label={labels.title}
           rows={result.rows.map((row, index) => ({...row, id: String(index)}))} initialDensity="compact"
           canCopy={canCopy} canExport={canExport} exportConfig={{fileName: "p6one-finance-closure-reversals", sheetName: labels.title}}
