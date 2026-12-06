@@ -390,8 +390,12 @@ export function AdminIdentityActions({context,row,options,onView}:{context:Admin
  const router=useRouter();const accounts=useMemo(()=>options.accounts.filter(account=>account.memberships.some(membership=>membership.organization_id===row.organization_id)),[options.accounts,row.organization_id]);const [open,setOpen]=useState(false);const [accountId,setAccountId]=useState(String(row.user_id ?? accounts[0]?.id ?? ""));const account=accounts.find(item=>item.id===accountId);const attach=!row.user_id;const [confirmed,setConfirmed]=useState(false);const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState("");
  const language=useP6SelectorLanguage(),copy=adminIdentityCopy(language);
  const action=attach?copy.attach:copy.detach;
- const eligibleAccounts=accounts.filter(item=>item.id!==context.actorId && item.memberships.some(member=>member.organization_id===row.organization_id && (context.authoritySource!=="tenant_admin" || !["owner","admin","tenant_owner","tenant_admin"].includes(member.role))));
- const canAttach=attach ? eligibleAccounts.some(item=>Boolean(item.email)) : eligibleAccounts.some(item=>item.id===accountId);
+ const employeeEmail=typeof row.professional_email==="string"?row.professional_email.trim().toLowerCase():"";
+ const eligibleAccounts=accounts.filter(item=>item.id!==context.actorId
+  && (!attach || employeeEmail!=="" && item.email.trim().toLowerCase()===employeeEmail)
+  && item.memberships.some(member=>member.organization_id===row.organization_id
+   && ["manager","member","user"].includes(member.role) && (!attach||member.status==="active")));
+ const canAttach=attach ? eligibleAccounts.length>0 : eligibleAccounts.some(item=>item.id===accountId);
  async function submit(){setLoading(true);setError("");try{await runCommand(context,{action:attach?"attach_resource":"detach_resource",targetId:row.id,tenantId:String(row.organization_id),reason,payload:attach?{user_id:accountId,expected_email:account?.email,confirmed:true}:{user_id:accountId,confirmed:true}});setOpen(false);router.refresh();}catch{setError(copy.failed);}finally{setLoading(false);}}
  const valid=reasonValid(reason)&&confirmed&&eligibleAccounts.some(item=>item.id===accountId)&&(!attach||Boolean(account?.email));
  return <><P6ActionMenu label={copy.resource} onView={onView} extraItems={canAttach?[{label:action,icon:UserRoundPen,onSelect:()=>{setOpen(true);setConfirmed(false);setError("");}}]:[]}/><P6Modal title={action} open={open} onClose={()=>setOpen(false)} destructive={!attach} loading={loading} onConfirm={valid?submit:undefined}>

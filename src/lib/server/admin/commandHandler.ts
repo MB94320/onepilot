@@ -158,7 +158,10 @@ export async function handleAdminCommand(request:Request,scope:AdminScope,refere
       return failure("MUTATION_VERIFICATION_PENDING",409);
     return NextResponse.json({ok:true,verified:true,action:command.action,tenantId:command.tenantId,targetId:command.targetId,result:receipt},{headers});
    }
-   if (command.action!=="archive_membership" && context.membershipLifecycleActions && !context.membershipLifecycleActions.some(action=>action===command.action))
+   const resourceLink=command.action==="attach_resource"||command.action==="detach_resource";
+   if (resourceLink && (scope!=="tenant" || context.canManageResourceLinks!==true))
+    return failure("ADMIN_CUTOVER_REQUIRED",503);
+   if (!resourceLink && command.action!=="archive_membership" && context.membershipLifecycleActions && !context.membershipLifecycleActions.some(action=>action===command.action))
     return failure("ADMIN_CUTOVER_REQUIRED",503);
    const db=await createClient();
    if(command.action==="change_plan"){

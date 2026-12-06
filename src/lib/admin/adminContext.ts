@@ -22,6 +22,7 @@ export type AdminContext = Readonly<{
   canTransitionExecutiveMembership?: boolean;
   membershipLifecycleActions?: readonly AdminMembershipLifecycleAction[];
   canManageAuditDelegations?: boolean;
+  canManageResourceLinks?: boolean;
   accessDelegationOptions?: readonly AdminAccessDelegationOption[]|null;
   invitationActions?: readonly AdminTenantInvitationAction[];
   supportsInvitationMembershipExpiry?: boolean;

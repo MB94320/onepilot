@@ -102,7 +102,10 @@ export const getAdminContext = cache(async (scope: AdminScope, reference?: strin
   if (capability.error?.code === "PGRST202" && capability.error.message.includes("p6_admin_membership_capabilities")) return {...context,canManageAuditDelegations,accessDelegationOptions,invitationActions,supportsInvitationMembershipExpiry};
   const externalRoleTransition=!capability.error && (capability.data as {external_role_transition?:unknown}|null)?.external_role_transition===true;
   const executiveRoleTransition=!capability.error && (capability.data as {executive_role_transition?:unknown}|null)?.executive_role_transition===true;
-  return {...context,canManageAuditDelegations,accessDelegationOptions,invitationActions,supportsInvitationMembershipExpiry,
+  const canManageResourceLinks=mayReadTenantAccessCapabilities&&!capability.error
+    && (capability.data as {authority?:unknown;resource_link_actions?:unknown}|null)?.authority===context.authoritySource
+    && (capability.data as {resource_link_actions?:unknown}|null)?.resource_link_actions===true;
+  return {...context,canManageAuditDelegations,canManageResourceLinks,accessDelegationOptions,invitationActions,supportsInvitationMembershipExpiry,
     canTransitionExecutiveMembership:mayReadTenantAccessCapabilities&&context.authoritySource==="tenant_owner"&&executiveRoleTransition,
     canTransitionExternalMembership:mayReadTenantAccessCapabilities&&externalRoleTransition,membershipLifecycleActions: capability.error ? [] : adminMembershipLifecycleActions(capability.data, context.authoritySource)};
 });
