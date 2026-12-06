@@ -30,7 +30,7 @@ test('matrix scopes reject unavailable sources or closed project filters without
  }
  assert.equal(resourceSkillMatrixScope({...defaultScope,matrix_project:'project-closed'},[open,closed],true).state,'project-unavailable');
  assert.deepEqual(resourceSkillMatrixScope(defaultScope,[open],false),{state:'ready',projects:[],openNeeds:[]});
- const route=readFileSync('src/app/[orgId]/(protected)/rh/competences/page.tsx','utf8');
+ const route=readFileSync('src/app/[orgId]/(protected)/(skills)/rh/competences/page.tsx','utf8');
  const library=readFileSync('src/components/hr/ResourceSkillLibraryWorkspace.tsx','utf8');
  const matrix=readFileSync('src/components/hr/ResourceSkillMatrix.tsx','utf8');
  assert.match(route,/<HrTalentModulePage params=\{params\} moduleKey="skills"/);

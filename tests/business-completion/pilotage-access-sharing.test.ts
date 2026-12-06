@@ -138,8 +138,8 @@ test('delegated navigation is also discoverable in Home and removed from recent 
   const home=readFileSync('src/components/p6/P6HomeWorkspace.tsx','utf8');
   const history=readFileSync('src/components/p6/P6NavigationHistory.tsx','utf8');
   assert.match(home,/visibleBusinessNavigation\(tenant\.allowedModules,tenant\.canAccessPilotageRegistry,/);
-  assert.match(history,/recentBusinessRoute\(path\.slice\(base\.length\),search,tenant\.allowedModules,tenant\.canAccessPilotageRegistry,tenant\.scopedProjectNavigation\)/);
-  assert.match(history,/recentBusinessRoute\(path,search,tenant\.allowedModules,tenant\.canAccessPilotageRegistry,tenant\.scopedProjectNavigation\)/);
+  assert.match(history,/recentBusinessRoute\(path\.slice\(base\.length\),search,tenant\.allowedModules,tenant\.canAccessPilotageRegistry,tenant\.scopedProjectNavigation,tenant\.canReadSkillAssessments\)/);
+  assert.match(history,/recentBusinessRoute\(path,search,tenant\.allowedModules,tenant\.canAccessPilotageRegistry,tenant\.scopedProjectNavigation,tenant\.canReadSkillAssessments\)/);
   const search=new URLSearchParams({q:'not retained'});
   assert.equal(recentBusinessRoute(PILOTAGE_ACCESS_REGISTRY_PATH,search,[],true,null)?.href,PILOTAGE_ACCESS_REGISTRY_PATH);
   assert.equal(recentBusinessRoute(PILOTAGE_ACCESS_REGISTRY_PATH,search,['pilotage'],false,null),null);

@@ -71,7 +71,7 @@ export function readScopedProjectNavigation(value:unknown,tenantId:string):Scope
  return result;
 }
 
-export type ScopedBusinessDestination={module:"projects"|"pilotage"|"admin";href:string;label:string};
+export type ScopedBusinessDestination={module:"projects"|"pilotage"|"admin"|"resources";href:string;label:string};
 export function scopedBusinessDestinations(canAccessPilotageRegistry:boolean,project:ScopedProjectNavigation|null,audit?:{canRead:boolean;english:boolean}):ScopedBusinessDestination[]{
  const links:ScopedBusinessDestination[]=[];
  if(canAccessPilotageRegistry)links.push({module:scopedWorkspaceRoutes.accessSharing.module,href:PILOTAGE_ACCESS_REGISTRY_PATH,label:"Accès & partage"});
@@ -92,6 +92,10 @@ export function scopedBusinessDestinations(canAccessPilotageRegistry:boolean,pro
  return links;
 }
 
+export function scopedSkillsDestination(canRead:boolean,english=false):ScopedBusinessDestination|null {
+ const {module,path}=scopedWorkspaceRoutes.skills;
+ return canRead?{module,href:path,label:english?"Skills":"Compétences"}:null;
+}
 export function delegatedAuditDestination(canRead:boolean,english:boolean):ScopedBusinessDestination|null {
  const {module,path}=scopedWorkspaceRoutes.audit;
  return canRead?{module,href:path,label:english?"Audit log":"Journal d’audit"}:null;
@@ -123,9 +127,10 @@ export function scopedPlanningNavigation(path:string,search:Pick<URLSearchParams
   label:[item.code,item.name].filter(Boolean).join(" · "),view:request.view} as const;
 }
 
-export function recentBusinessRoute(path:string,search:Pick<URLSearchParams,"getAll">,allowedModules:readonly string[],canAccessPilotageRegistry:boolean,project:ScopedProjectNavigation|null){
+export function recentBusinessRoute(path:string,search:Pick<URLSearchParams,"getAll">,allowedModules:readonly string[],canAccessPilotageRegistry:boolean,project:ScopedProjectNavigation|null,canReadSkillAssessments=false){
  const entry=navigationEntryForPath(path);
  if(!entry||entry.key==="home")return null;
+ if(canReadSkillAssessments&&path===scopedWorkspaceRoutes.skills.path)return {entry,href:path,scoped:null};
  const scoped=scopedProjectRouteNavigation(path,search,project);
  if(scoped.kind==="scoped")return scoped.href?{entry,href:scoped.href,scoped}:null;
  if(scoped.kind==="denied"||!businessNavigationRouteVisible(path,entry.module,navigationModules(allowedModules,project),canAccessPilotageRegistry))return null;

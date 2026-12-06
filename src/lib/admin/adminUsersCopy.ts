@@ -39,7 +39,7 @@ const fr={
  invalidFiltersDetail:'Réinitialisez les filtres pour relire les résultats autorisés de cet utilisateur.',
  resetFilters:'Réinitialiser les filtres de la fiche',
  help:{why:'Consulter les identités, les adhésions et les sources d’habilitation du périmètre autorisé.',contains:'Identité, e-mail, rôles, état, modules, dernière activité et présence d’un facteur MFA vérifié.',audience:'Administrateurs autorisés dans le périmètre actif.',actions:'Recherchez et filtrez le lot chargé, puis ouvrez la fiche. Fermez la fiche pour revenir au même lot et à ses filtres. Les actions proposées sont soumises à une vérification serveur.',relations:'Dans la fiche tenant, les sources sont regroupées par module. Vérifiez le rôle principal, les règles explicites, la portée et les dates. La décision serveur tient aussi compte de la licence, de la session et des restrictions en vigueur.'},
- roles:{owner:'Propriétaire',tenant_owner:'Propriétaire',admin:'Administrateur',tenant_admin:'Administrateur',manager:'Responsable',member:'Membre',external:'Externe',executive_director:'Direction générale',finance_director:'Direction financière','Platform Superadmin':'Platform Superadmin','Sans appartenance':'Sans appartenance'},
+ roles:{owner:'Propriétaire',tenant_owner:'Propriétaire',admin:'Administrateur',tenant_admin:'Administrateur',manager:'Responsable',member:'Membre',external:'Externe',executive_director:'Direction générale',finance_director:'Direction financière',hr_responsible:'Responsable RH','Platform Superadmin':'Platform Superadmin','Sans appartenance':'Sans appartenance'},
  statuses:{active:'Actif',pending:'En attente',suspended:'Suspendu',expired:'Expiré',revoked:'Révoqué',archived:'Archivé',invited:'Invité'},
 };
 const en:typeof fr={
@@ -81,7 +81,7 @@ const en:typeof fr={
  invalidFiltersDetail:'Reset the filters to review the authorized results for this user.',
  resetFilters:'Reset record filters',
  help:{why:'Review identities, memberships and access sources in the authorized scope.',contains:'Identity, email, roles, status, modules, last activity and presence of a verified MFA factor.',audience:'Administrators authorized in the active scope.',actions:'Search and filter the loaded results, then open a user. Close the details to return to the same page and filters. The server checks any available action.',relations:'In the tenant record, sources are grouped by module. Check the primary role, explicit rules, scope and dates. The server decision also considers the licence, session and active restrictions.'},
- roles:{owner:'Owner',tenant_owner:'Owner',admin:'Administrator',tenant_admin:'Administrator',manager:'Manager',member:'Member',external:'External',executive_director:'Chief executive',finance_director:'Finance director','Platform Superadmin':'Platform Superadmin','Sans appartenance':'No membership'},
+ roles:{owner:'Owner',tenant_owner:'Owner',admin:'Administrator',tenant_admin:'Administrator',manager:'Manager',member:'Member',external:'External',executive_director:'Chief executive',finance_director:'Finance director',hr_responsible:'HR manager','Platform Superadmin':'Platform Superadmin','Sans appartenance':'No membership'},
  statuses:{active:'Active',pending:'Pending',suspended:'Suspended',expired:'Expired',revoked:'Revoked',archived:'Archived',invited:'Invited'},
 };
 export const adminUsersCopy={FR:fr,EN:en};

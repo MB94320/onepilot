@@ -18,6 +18,7 @@ import { GoldenAlertsShell } from "@/components/golden/GoldenAlertsShell";
 import { GoldenBlock,goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
 import Link from 'next/link';
 import {useSearchParams} from 'next/navigation';
+import {HrContractAmendmentReview} from '@/components/hr/HrContractAmendmentForm';
 import ProjectVisualActions from "@/components/projects/ProjectVisualActions";
 import DataExportMenu, { type ExportColumn } from "@/components/ui/DataExportMenu";
 import {P6DocumentVersionHistory} from '@/components/p6/P6DocumentVersionHistory';
@@ -248,6 +249,8 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const supportsReview=!agents&&['documents','library','sharing'].includes(mode);
   const [workspace,setWorkspace]=useWorkspaceQuery(catalogueWorkspaceDefaults);
   const searchParams=useSearchParams();
+  const amendmentVersion=searchParams.get('hr_amendment');
+  const [dismissedAmendment,setDismissedAmendment]=useState<string|null>(null);
   const financeOrigin=searchParams.getAll('ged_origin');
   const financeContext=mode==='library'&&!agents&&financeOrigin.length===1&&financeOrigin[0]==='finance-documents';
   const financeReturn=financeContext&&!tenantLoading&&!tenantSwitching&&!tenantError
@@ -664,6 +667,10 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   })();
 
   return <P6ExportPolicyProvider value={{allowed:exportAuthority.data===true,authorize,copy:{allowed:readAuthority.data===true,authorize:authorizeCopy}}}><P6PageShell className="onepilot-business-page" composition={{
+    form: !agents&&active&&(active.id===orgId||active.slug===orgId)&&!tenantLoading&&!tenantSwitching&&!tenantError&&
+      amendmentVersion&&dismissedAmendment!==amendmentVersion&&
+      <HrContractAmendmentReview key={active.id+':'+amendmentVersion} organizationId={active.id}
+        versionId={amendmentVersion} onClose={()=>setDismissedAmendment(amendmentVersion)}/>,
     navigation: agents&&<nav aria-label={assistantLabels.navigation}><P6WorkflowSelector label={assistantLabels.navigation} value={assistantArea} presentation="segmented" items={[
       {key:'pulse',label:assistantLabels.pulse},{key:'agents',label:config.title},{key:'usage',label:assistantLabels.usage},{key:'providers',label:assistantLabels.providers},
     ]} onChange={ai_area=>{setSelectedAgent(null);setAssistantScope({ai_area});}}/></nav>,

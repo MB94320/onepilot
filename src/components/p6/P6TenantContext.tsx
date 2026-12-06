@@ -8,9 +8,9 @@ import { clearContextCache, contextDestination, type TenantOption } from "@/lib/
 import { getShellCopy, useShellLanguage } from "@/lib/p6-ui/shellCopy";
 import { readScopedProjectNavigation, type ScopedProjectNavigation } from "@/lib/business/navigation";
 
-type Context = { scopedProjectNavigation:ScopedProjectNavigation|null; canAccessPilotageRegistry: boolean; canReadDelegatedAdminAudit: boolean; isFounder: boolean; canAdmin:boolean; canOpenDemo:boolean; tenants: TenantOption[]; allowedModules: string[]; active: TenantOption | null; loading: boolean; error: boolean; switching: boolean; switchTo: (id: string) => Promise<void> };
+type Context = { scopedProjectNavigation:ScopedProjectNavigation|null; canAccessPilotageRegistry: boolean; canReadDelegatedAdminAudit: boolean; canReadSkillAssessments:boolean; isFounder: boolean; canAdmin:boolean; canOpenDemo:boolean; tenants: TenantOption[]; allowedModules: string[]; active: TenantOption | null; loading: boolean; error: boolean; switching: boolean; switchTo: (id: string) => Promise<void> };
 type TenantContextPayload=Pick<Context,"isFounder"|"tenants"|"allowedModules">&
- Partial<Pick<Context,"canAdmin"|"canOpenDemo"|"canAccessPilotageRegistry"|"canReadDelegatedAdminAudit">>&{scopedProjectNavigation?:unknown};
+ Partial<Pick<Context,"canAdmin"|"canOpenDemo"|"canAccessPilotageRegistry"|"canReadDelegatedAdminAudit"|"canReadSkillAssessments">>&{scopedProjectNavigation?:unknown};
 class TenantContextHttpError extends Error {
   readonly status: number;
 
@@ -60,7 +60,7 @@ export function P6TenantProvider({ children }: { children: ReactNode }) {
   }
   const organization = active ? { ...active, type: active.type ?? "", owner_user_id: active.owner_user_id ?? null } : null;
   const scopedProjectNavigation=active?readScopedProjectNavigation(data?.scopedProjectNavigation,active.id):null;
-  return <TenantContext.Provider value={{ scopedProjectNavigation, canAccessPilotageRegistry: Boolean(active) && data?.canAccessPilotageRegistry === true, canReadDelegatedAdminAudit: Boolean(active) && data?.canReadDelegatedAdminAudit === true, isFounder: data?.isFounder === true, canAdmin:data?.canAdmin===true, canOpenDemo:data?.canOpenDemo===true, tenants, allowedModules: data?.allowedModules ?? [], active, loading: query.isPending, error: query.isError, switching, switchTo }}><AuthOrganizationScope organization={organization}>{switching ? <div role="status" className="p-8">{copy.tenantSwitcher.switchingContext}</div> : reference && query.isPending ? <div role="status" className="p-8">{copy.tenantSwitcher.loadingOrganizationContext}</div> : reference && !active ? <div role="alert" className="p-8">{query.isError && !tenantDenied ? copy.tenantSwitcher.accessContextUnavailable : copy.tenantSwitcher.inaccessibleOrganization} <Link href="/">{copy.tenantSwitcher.backToMySpace}</Link></div> : children}</AuthOrganizationScope></TenantContext.Provider>;
+  return <TenantContext.Provider value={{ scopedProjectNavigation, canReadSkillAssessments:Boolean(active)&&data?.canReadSkillAssessments===true, canAccessPilotageRegistry: Boolean(active) && data?.canAccessPilotageRegistry === true, canReadDelegatedAdminAudit: Boolean(active) && data?.canReadDelegatedAdminAudit === true, isFounder: data?.isFounder === true, canAdmin:data?.canAdmin===true, canOpenDemo:data?.canOpenDemo===true, tenants, allowedModules: data?.allowedModules ?? [], active, loading: query.isPending, error: query.isError, switching, switchTo }}><AuthOrganizationScope organization={organization}>{switching ? <div role="status" className="p-8">{copy.tenantSwitcher.switchingContext}</div> : reference && query.isPending ? <div role="status" className="p-8">{copy.tenantSwitcher.loadingOrganizationContext}</div> : reference && !active ? <div role="alert" className="p-8">{query.isError && !tenantDenied ? copy.tenantSwitcher.accessContextUnavailable : copy.tenantSwitcher.inaccessibleOrganization} <Link href="/">{copy.tenantSwitcher.backToMySpace}</Link></div> : children}</AuthOrganizationScope></TenantContext.Provider>;
 }
 export function useOptionalP6Tenant() {
   return useContext(TenantContext);

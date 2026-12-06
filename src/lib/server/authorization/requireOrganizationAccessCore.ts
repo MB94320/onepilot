@@ -1,7 +1,7 @@
-export const EXECUTIVE_ORGANIZATION_ROLES = ["executive_director", "finance_director"] as const;
+export const EXECUTIVE_ORGANIZATION_ROLES = ["executive_director", "finance_director", "hr_responsible"] as const;
 
 export function isExecutiveOrganizationRole(value: string | null | undefined): value is (typeof EXECUTIVE_ORGANIZATION_ROLES)[number] {
-  return value === "executive_director" || value === "finance_director";
+  return EXECUTIVE_ORGANIZATION_ROLES.some(role => role === value);
 }
 
 export const ORGANIZATION_ROLES = [

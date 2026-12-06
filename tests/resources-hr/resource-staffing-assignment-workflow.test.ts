@@ -13,6 +13,8 @@ import {staffingAllocationPercent,staffingAssignmentAuthorityIssue,staffingAssig
 import {staffingAssignmentTimeHref,staffingNeedHref,staffingTimeContext} from '../../src/lib/hr/staffingRecordNavigation.ts';
 import {staffingAssignmentCopy,staffingAssignmentError} from '../../src/lib/hr/staffingAssignmentCopy.ts';
 
+import {missingResourceRpc} from '../../src/lib/hr/resourceSourceCompatibility.ts';
+
 const source=readFileSync('src/components/hr/ResourceStaffingAssignments.tsx','utf8');
 
 test('assignment workflow reads the need status and offers only actionable needs for the selected project',()=>{
@@ -80,7 +82,21 @@ test('the exact need prefills its active role, rejects a stale role and saves th
    },
    useQueryClient:()=>({invalidateQueries:async()=>{}}),
   },
-  '@/lib/supabase/client':{createClient:()=>({from(table:string){
+  '@/lib/supabase/client':{createClient:()=>({
+   async rpc(name:string,args:{p_id:string;p_organization_id:string;p_expected_updated_at:string|null;p_values:Record<string,unknown>}){
+    assert.equal(name,'p6one_hr_staffing_assignment_write');
+    assert.equal(args.p_organization_id,organizationId);
+    if(args.p_expected_updated_at){
+     edits.push({id:args.p_id,updated_at:args.p_expected_updated_at,...args.p_values});
+     persistedEdit={id:args.p_id,...args.p_values,updated_at:'2026-11-18T13:00:00.000001Z'};
+     return {data:null,error:{code:'NETWORK'},status:503};
+    }
+    const row={...args.p_values,id:args.p_id};
+    writes.push(row);
+    const confirmed={...row,updated_at:'2026-11-18T13:00:00Z'};
+    data={...data,rows:[confirmed]};
+    return {data:confirmed,error:null,status:200};
+   },from(table:string){
    assert.equal(table,'project_staffing_assignments');
    return {
     insert(row:Record<string,unknown>){
@@ -115,6 +131,7 @@ test('the exact need prefills its active role, rejects a stale role and saves th
   '@/components/p6/P6TenantContext':{useP6Tenant:()=>({active:{id:organizationId,slug:orgId},loading:false,switching:false,error:false,allowedModules:['resources']})},
   '@/components/golden/GoldenPage':{},'@/lib/business/taxonomies':{},
   '@/lib/p6-ui/formatters':formatters,'@/lib/hr/resourceStaffing':staffing,
+  '@/lib/hr/resourceSourceCompatibility':{missingResourceRpc},
   '@/lib/hr/staffingAssignmentCopy':{staffingAssignmentCopy,staffingAssignmentError},
   '@/lib/hr/staffingRecordNavigation':navigation,'@/lib/hr/resourceStaffingCandidates':candidates,
  };
@@ -338,7 +355,8 @@ test('retrying an uncertain creation keeps the attempt ID and confirms only the 
  assert.match(source,/\.eq\('organization_id',organizationId\)\.eq\('id',previous\.id\)\.maybeSingle\(\)/);
  assert.match(source,/returned\.id!==previous\.id\|\|!staffingAssignmentWriteMatches\(previous\.values,returned\)/);
  assert.match(source,/if\(!row\)unconfirmedCreate\.current=\{id,values:payload\}/);
- assert.match(source,/insert\(\{\.\.\.payload,id\}\)/);
+ assert.match(source,/db\.rpc\('p6one_hr_staffing_assignment_write' as never/);
+ assert.match(source,/missingResourceRpc\(command\.error,'p6one_hr_staffing_assignment_write'\)[\s\S]*?insert\(\{\.\.\.payload,id\}\)/);
  assert.match(source,/!row&&\(result\.status===0\|\|result\.status>=500\)/);
  assert.match(source,/staffingAssignmentError\(copy,result\.error\)/);
  assert.doesNotMatch(source,/\.upsert\(/);

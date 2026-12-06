@@ -22,7 +22,7 @@ function useHistoryKey() {
 export function P6NavigationHistory() {
   const path = usePathname(); const search = useSearchParams(); const key = useHistoryKey(); const tenant = useP6Tenant();
   const base = tenant.active ? [tenant.active.slug||tenant.active.id,tenant.active.id].map(item=>`/${encodeURIComponent(item)}`).find(prefix=>path.startsWith(`${prefix}/`)) : null;
-  const route=base ? recentBusinessRoute(path.slice(base.length),search,tenant.allowedModules,tenant.canAccessPilotageRegistry,tenant.scopedProjectNavigation) : null;
+  const route=base ? recentBusinessRoute(path.slice(base.length),search,tenant.allowedModules,tenant.canAccessPilotageRegistry,tenant.scopedProjectNavigation,tenant.canReadSkillAssessments) : null;
   const href=base&&route ? base+route.href : null;
   useEffect(() => {
     if (!key || !href) return;
@@ -51,7 +51,7 @@ export function useP6RecentVisits() {
     const queryIndex=relative.indexOf("?");
     const path=queryIndex<0?relative:relative.slice(0,queryIndex);
     const search=new URLSearchParams(queryIndex<0?"":relative.slice(queryIndex+1));
-    const route=recentBusinessRoute(path,search,tenant.allowedModules,tenant.canAccessPilotageRegistry,tenant.scopedProjectNavigation);
+    const route=recentBusinessRoute(path,search,tenant.allowedModules,tenant.canAccessPilotageRegistry,tenant.scopedProjectNavigation,tenant.canReadSkillAssessments);
     if(!route)return [];
     const {entry,scoped}=route;
     const moduleLabel = getShellModuleLabel(copy, entry.module, entry.label);

@@ -53,7 +53,7 @@ test('an ambiguous save locks the form and retries only the exact protected read
  assert.match(read,/\.eq\('organization_id',organizationId\)\.eq\('employee_id',row\.employee_id\)\.eq\('id',current\.command\.id\)\.is\('archived_at',null\)\.maybeSingle\(\)/);
  assert.match(read,/resourceSkillDecisionReadback[\s\S]*?setConfirmedAt/);
  assert.match(read,/activeScope\.current===current\.scope&&current\.acknowledged\)onClose\(\)/);
- assert.match(component,/const permitted=Boolean\(scope&&cap\.canWrite&&\(decision==='manager_validated'\?cap\.canValidate===true:decision==='hr_validated'\?cap\.canApprove===true:false\)\)/);
+ assert.match(component,/const permitted=Boolean\(scope&&\(cap\.canWrite\|\|cap\.skillsApprovalOnly\)&&\(decision==='manager_validated'\?cap\.canValidate===true:decision==='hr_validated'\?cap\.canApprove===true:false\)\)/);
  assert.match(component,/if\(!permitted\|\|!scope\|\|activeScope\.current!==scope\|\|!decision\|\|pending\.current\|\|attempt\)return/);
  assert.match(component,/setAttempt\(next\);[\s\S]*?await verify\(next\)/);
  assert.match(component,/Relire l’évaluation.*Read the assessment again/);

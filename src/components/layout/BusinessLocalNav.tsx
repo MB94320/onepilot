@@ -3,7 +3,7 @@ import Link from 'next/link';
 import {useEffect,useRef} from 'react';
 import {useParams,usePathname,useRouter,useSearchParams} from 'next/navigation';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
-import {BusinessLocalNavigation,localNavigationForPath,businessNavigationRouteVisible,navigationEntryForPath,navigationModuleAliases,navigationModules,scopedBusinessDestinations,scopedProjectRouteNavigation} from '@/lib/business/navigation';
+import {BusinessLocalNavigation,localNavigationForPath,businessNavigationRouteVisible,navigationEntryForPath,navigationModuleAliases,navigationModules,scopedBusinessDestinations,scopedProjectRouteNavigation,scopedSkillsDestination} from '@/lib/business/navigation';
 import {navigationSections} from '@/config/navigation';
 import {resourceWorkspaceNavigation} from '@/lib/hr/resourceNavigation';
 import {P6WorkflowSelector} from '@/components/p6/P6LocalSectionSelect';
@@ -25,7 +25,9 @@ export function BusinessLocalNav({inRoleSimulation=false}:{inRoleSimulation?:boo
  const canAccessPilotageRegistry=!inRoleSimulation&&ctx.canAccessPilotageRegistry;
  const scope=inRoleSimulation?null:ctx.scopedProjectNavigation;
  const modules=navigationModules(ctx.allowedModules,scope);
- const scopedLinks=scopedBusinessDestinations(canAccessPilotageRegistry,scope).filter(link=>link.module===active?.module);
+ const skills=scopedSkillsDestination(!inRoleSimulation&&ctx.canReadSkillAssessments,language==="EN");
+ const scopedLinks=[...scopedBusinessDestinations(canAccessPilotageRegistry,scope),...(skills?[skills]:[])]
+  .filter(link=>link.module===active?.module);
  const wholeModule=Boolean(active&&modules.includes(active.module));
  const moduleAllowed=Boolean(active&&active.key!=='home'&&(wholeModule||scopedLinks.length));
  const registered=active?.key==='commerce'||active?.key==='projects'
@@ -34,7 +36,7 @@ export function BusinessLocalNav({inRoleSimulation=false}:{inRoleSimulation?:boo
  const registeredAllowed=wholeModule?registered?.filter(link=>businessNavigationRouteVisible(link.href,active!.module,modules,canAccessPilotageRegistry))??[]:[];
  const registeredPaths=new Set(registeredAllowed.map(link=>link.href));
  const allowedLinks=[...registeredAllowed,...scopedLinks.filter(link=>!registeredPaths.has(link.href))];
- const resource=active?.key==='resources'&&registered?resourceWorkspaceNavigation(relative,registered,search.get('rh.tab')):null;
+ const resource=active?.key==='resources'&&wholeModule&&registered?resourceWorkspaceNavigation(relative,registered,search.get('rh.tab')):null;
  const links=resource
   ? resource.primary.map(link=>({...link,label:getResourcePrimaryLabel(copy,link.href,link.label)}))
   : allowedLinks?.map(link=>({...link,label:getShellRouteLabel(copy,link.href,link.label)}));

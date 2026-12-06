@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { founderDemoTenantPermission, founderDemoTenantResolution, isCanonicalFounderDemoTenant } from "./effectiveTenantEntitlements";
 import { isAuthBackendUnavailable, UiContextUnavailable } from "./uiContextErrors";
 import { createClient } from "@/lib/supabase/server";
+import { scopedWorkspaceRoutes } from "@/lib/business/scopedWorkspaceRoutes";
 import { visibleTenants } from "@/lib/p6-ui/contracts";
 import { adminRole, activeAdminMembership } from "@/lib/admin/adminContext";
 
@@ -64,5 +65,12 @@ export async function getUiContext(reference?: string) {
     if (decision.error || typeof decision.data !== 'boolean') throw new UiContextUnavailable('admin-authorization');
     canAdmin=decision.data===true;
   }
-  return { isFounder, tenants, canAdmin, allowedModules };
+  let canReadSkillAssessments=false;
+  if(active&&member?.role==='hr_responsible'&&!allowedModules.includes('resources')){
+    const scope=scopedWorkspaceRoutes.skills;
+    const permission=await db.rpc('p6one_authorize' as never,{p_organization_id:active.id,p_module_key:scope.module,
+      p_permission_key:scope.permission,p_scope_key:scope.scope,p_scope_id:active.id} as never);
+    canReadSkillAssessments=!permission.error&&permission.data===true;
+  }
+  return { isFounder, tenants, canAdmin, allowedModules, canReadSkillAssessments };
 }

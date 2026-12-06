@@ -35,14 +35,14 @@ export function ResourceSkillDecision({organizationId,row,onClose,onSaved}:{orga
  const english=useP6SelectorLanguage()==='EN';
  const text=(fr:string,en:string)=>english?en:fr;
  const scope=moduleCapabilities.canRead&&actorId&&openedFor.actorId===actorId&&openedFor.organizationId===organizationId&&openedFor.id===row.id&&openedFor.employeeId===row.employee_id&&
-  !tenant.loading&&!tenant.switching&&!tenant.error&&tenant.active?.id===organizationId&&tenant.allowedModules.includes('resources')?JSON.stringify([organizationId,actorId,row.employee_id,row.id]):null;
+  !tenant.loading&&!tenant.switching&&!tenant.error&&tenant.active?.id===organizationId&&(tenant.allowedModules.includes('resources')||(moduleCapabilities.skillsApprovalOnly&&tenant.canReadSkillAssessments))?JSON.stringify([organizationId,actorId,row.employee_id,row.id]):null;
  const activeScope=useRef<string|null>(null),pending=useRef(false);
  useEffect(()=>{activeScope.current=scope;return ()=>{activeScope.current=null;};},[scope]);
  const [decision,setDecision]=useState<SkillDecision|''>(''),[evidence,setEvidence]=useState(String(row.evidence??'')),[comment,setComment]=useState('');
  const [level,setLevel]=useState(resourceSkillLevel(row.current_level)?.toString()??''),[validUntil,setValidUntil]=useState(row.valid_until??'');
  const [error,setError]=useState(''),[saving,setSaving]=useState(false),[attempt,setAttempt]=useState<DecisionAttempt|null>(null);
  const [confirmedAt,setConfirmedAt]=useState<string|null>(null);
- const canCheckAuthority=Boolean(scope&&moduleCapabilities.canWrite&&(moduleCapabilities.canValidate||moduleCapabilities.canApprove));
+ const canCheckAuthority=Boolean(scope&&(moduleCapabilities.canWrite||moduleCapabilities.skillsApprovalOnly)&&(moduleCapabilities.canValidate||moduleCapabilities.canApprove));
  const authority=useQuery({
   queryKey:['rh-skill-decision-authority',scope,row.updated_at],
   enabled:canCheckAuthority,
@@ -64,7 +64,7 @@ export function ResourceSkillDecision({organizationId,row,onClose,onSaved}:{orga
  const cap={...moduleCapabilities,canValidate:authorityReady&&authority.data?.canValidate===true,canApprove:authorityReady&&authority.data?.canApprove===true};
  const authorityPending=canCheckAuthority&&authority.isFetching;
  const decisionsUnavailable=authorityReady&&!cap.canValidate&&!cap.canApprove;
- const permitted=Boolean(scope&&cap.canWrite&&(decision==='manager_validated'?cap.canValidate===true:decision==='hr_validated'?cap.canApprove===true:false));
+ const permitted=Boolean(scope&&(cap.canWrite||cap.skillsApprovalOnly)&&(decision==='manager_validated'?cap.canValidate===true:decision==='hr_validated'?cap.canApprove===true:false));
  const missing=text('Non renseigné','Not provided');
  const currentStatus=resourceSkillValidation(row);
  const readError=text('La décision n’a pas pu être confirmée. Relisez l’évaluation avant toute nouvelle validation.','The decision could not be confirmed. Read the assessment again before submitting another validation.');

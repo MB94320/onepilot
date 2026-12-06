@@ -268,8 +268,35 @@ async function resolveOrganization(slugOrId: string): Promise<Organization> {
   return result.data as Organization;
 }
 
-async function loadData(slugOrId: string, moduleKey: HrTalentModuleKey,assessmentScope='all'): Promise<ModuleData> {
+async function loadData(slugOrId: string, moduleKey: HrTalentModuleKey,assessmentScope='all',skillsApprovalOnly=false): Promise<ModuleData> {
   const organization = await resolveOrganization(slugOrId);
+
+  if(moduleKey==='skills'&&skillsApprovalOnly){
+    const snapshot=await supabase.rpc('p6one_hr_skills_workspace' as never,{p_organization_id:organization.id} as never);
+    const projection=snapshot.data as {organizationId?:string;employees?:Employee[];catalog?:SkillCatalogItem[]}|null;
+    if(snapshot.error||projection?.organizationId!==organization.id||!Array.isArray(projection.employees)||!Array.isArray(projection.catalog)){
+      throw Error('Le périmètre Compétences n’est pas accessible.');
+    }
+    const rows=assessmentScope==='deferred'?[]:await resourcePagedCollection<AnyRow>((from,to)=>{
+      let request=supabase.from('hr_employee_skills')
+        .select('id,employee_id,canonical_skill_id,initial_level,self_assessed_level,current_level,target_level,validation_status,validated_at,validated_by_employee_id,valid_until,status,archived_at,updated_at,evidence',{count:'exact'})
+        .eq('organization_id',organization.id);
+      if(assessmentScope!=='all')request=request.eq('employee_id',assessmentScope);
+      return request.order('id').range(from,to);
+    },row=>String(row.id),500,150000);
+    const names=new Map(projection.employees.map(person=>[person.id,person]));
+    const skills=new Map(projection.catalog.map(skill=>[skill.id,skill]));
+    const evaluations=rows.map(row=>{
+      const skill=skills.get(row.canonical_skill_id);
+      const person=names.get(row.employee_id);
+      return {...row,full_name:person?.full_name??null,employee_number:person?.employee_number??null,
+        skill_name:skill?.name??null,family:skill?.family??null,category:skill?.category??null,
+        skill_description:skill?.description??null,criticality:skill?.criticality??null,
+        gap:resourceSkillGap(row.current_level,row.target_level)};
+    });
+    return {organization,employees:projection.employees,catalog:projection.catalog,rows:evaluations,
+      cycles:[],needs:[],needSkills:[],canonicalRequirementsAvailable:false};
+  }
 
   const [employeeResult, catalogResult, cycleResult,needsResult,needSkillsResult] = await Promise.all([
     (supabase.from("hr_employee_overview" as never) as any)
@@ -638,7 +665,7 @@ function SkillResourceTable({rows,onOpen,onArchive,onRestore,onDecide}:{rows:Any
  {key:'gap',label:'Écart cible',value:r=>resourceSkillGap(r.current_level,r.target_level),secondary:true},{key:'validation',label:'Validation',value:validation,render:r=><P6SemanticBadge label={validation(r)} tone={resourceSkillValidation(r).tone}/>},
  {key:'date',label:'Évaluation',value:r=>r.assessment_date??null,secondary:true},{key:'validator',label:'Évaluateur',value:r=>r.validator_name??(r.validated_by_employee_id?'Évaluateur non accessible':null),secondary:true},{key:'validated',label:'Date de validation',value:r=>r.validated_at??null,secondary:true},{key:'proof',label:'Preuve',value:r=>r.evidence??null,secondary:true},
  ]}
- actions={row=><div className="flex items-center gap-2"><ActionMenu labels={{view:'Voir l’évaluation',edit:'Modifier les compétences',archive:'Archiver cette évaluation',restore:'Réactiver cette évaluation'}} onView={()=>onOpen(row)} onEdit={cap.canWrite?()=>onOpen(row):undefined} onArchive={cap.canWrite?()=>onArchive(row):undefined} onRestore={cap.canWrite?()=>onRestore(row):undefined} canRestore={!!row.archived_at||row.status==='archived'}/>{cap.canWrite&&(cap.canValidate||cap.canApprove)&&!row.archived_at&&<P6Button onClick={()=>onDecide(row)}>Valider</P6Button>}</div>}
+ actions={row=><div className="flex items-center gap-2"><ActionMenu labels={{view:'Voir l’évaluation',edit:'Modifier les compétences',archive:'Archiver cette évaluation',restore:'Réactiver cette évaluation'}} onView={()=>onOpen(row)} onEdit={cap.canWrite?()=>onOpen(row):undefined} onArchive={cap.canWrite?()=>onArchive(row):undefined} onRestore={cap.canWrite?()=>onRestore(row):undefined} canRestore={!!row.archived_at||row.status==='archived'}/>{(cap.canWrite||cap.skillsApprovalOnly)&&(cap.canValidate||cap.canApprove)&&!row.archived_at&&<P6Button onClick={()=>onDecide(row)}>Valider</P6Button>}</div>}
  renderCard={row=><article className="space-y-3 rounded-lg border p-4"><h3 className="text-sm font-semibold">{fullName(row)}</h3><p className="text-sm">{row.skill_name??'Référence non accessible'}</p><P6SemanticBadge label={validation(row)}/><dl className="grid grid-cols-3 gap-2 text-sm">{[['Initial',row.initial_level],['Actuel',row.current_level],['Cible',row.target_level]].map(([label,value])=><div key={String(label)}><dt>{label}</dt><dd>{levelText(value)}</dd></div>)}</dl><P6Button onClick={()=>onOpen(row)}>Ouvrir les compétences</P6Button></article>}
  />;
 }
@@ -930,7 +957,7 @@ function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; m
   const subtitle=skills?skillCopy.subtitle:config.subtitle;
   const deferredSkills=moduleKey==='skills'&&activeTab==='library';
   const assessmentScope=deferredSkills?'deferred':moduleKey==='skills'&&filters.resource!=='all'?filters.resource:'all';
-  const query = useQuery({ queryKey: ["hr-talent-module", moduleKey, orgId,assessmentScope], queryFn: () => loadData(orgId, moduleKey,assessmentScope) });
+  const query = useQuery({ queryKey: ["hr-talent-module", moduleKey, orgId,assessmentScope,capabilities.skillsApprovalOnly??false], queryFn: () => loadData(orgId, moduleKey,assessmentScope,capabilities.skillsApprovalOnly) });
   const queryClient = useQueryClient();
 
   const archiveMutation = useMutation({
@@ -1036,7 +1063,7 @@ function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; m
       {projectedSkills&&<NexaFounderSkillsAssessment orgId={orgId} catalog={data.catalog} search={filters.search}/>}
       {!projectedSkills&&activeTab==='assessments'&&moduleKey==='skills'&&<SkillResourceTable rows={filteredRows} onOpen={row=>openSkillWorkspace(row.employee_id)} onArchive={row=>archiveMutation.mutate(row)} onRestore={row=>restoreMutation.mutate(row)} onDecide={setSkillDecision}/>}
       {activeTab === "graphs" && <GraphsPanel moduleKey={moduleKey} rows={filteredRows} catalog={data.catalog.filter(skill=>(filters.module==='all'||skill.family===filters.module)&&(filters.submodule==='all'||skill.category===filters.submodule))} needs={data.needs} links={data.needSkills} requirementsAvailable={data.canonicalRequirementsAvailable} population={data.employees.filter(person=>(filters.resource==='all'||person.id===filters.resource)&&(filters.department==='all'||getEmployeeDepartment(person)===filters.department)).length} onOpenSkill={skills?openRadarSkill:undefined} /> }
-      {activeTab==='graphs'&&skills&&capabilities.canRead&&<ResourceSkillsMap
+      {activeTab==='graphs'&&skills&&capabilities.canRead&&!capabilities.skillsApprovalOnly&&<ResourceSkillsMap
         organizationId={data.organization.id} people={data.employees} assessments={data.rows} catalog={data.catalog}
         eligible={assessmentScope==='all'} canExport={capabilities.canExport}
         onOpenMatrix={()=>setWorkspace({tab:'library',library_view:'matrix',library_skill:'',library_origin:''})}/>}
