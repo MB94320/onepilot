@@ -14,7 +14,9 @@ import {readClosureJournalSnapshot} from "@/lib/finance/closureReconciliation";
 const copy = {
   FR: {
     title: "Commandes de clôture", operation: "Opération", choose: "Choisir une opération",
-    post: "Valider une FAE", lock: "Verrouiller le mois", reopen: "Rouvrir le mois", reverse: "Extourner en N+1",
+    post: "Valider une régularisation", sourceKind:"Type de régularisation", fae:"Facture à établir (FAE)", pca:"Produit constaté d’avance (PCA)",
+    invoice:"Facture émise", invoiceLine:"Numéro de ligne dans la facture", issued:"Facturée le", service:"Début de prestation",
+    net:"Montant HT à différer", days:"jours", pcaReason:"Justification du produit facturé avant prestation", lock: "Verrouiller le mois", reopen: "Rouvrir le mois", reverse: "Extourner en N+1",
     lockHelp: "Le verrou bloque les modifications des périodes financières qui couvrent ce mois dans l’organisation.",
     reverseHelp: "Le journal enregistre le montant opposé le premier jour du mois suivant.",
     reopenHelp: "La réouverture permet de corriger les périodes. Les écritures et les preuves restent dans le journal.",
@@ -31,7 +33,9 @@ const copy = {
   },
   EN: {
     title: "Closing commands", operation: "Action", choose: "Choose an action",
-    post: "Validate unbilled revenue", lock: "Lock the month", reopen: "Reopen the month", reverse: "Reverse next month",
+    post: "Validate an adjustment", sourceKind:"Adjustment type", fae:"Unbilled revenue (FAE)", pca:"Deferred revenue (PCA)",
+    invoice:"Issued invoice", invoiceLine:"Invoice line number", issued:"Invoiced on", service:"Service starts",
+    net:"Net amount to defer", days:"days", pcaReason:"Reason for invoicing before service", lock: "Lock the month", reopen: "Reopen the month", reverse: "Reverse next month",
     lockHelp: "The lock blocks changes to any financial period covering this month in the organisation.",
     reverseHelp: "The journal records the opposite amount on the first day of the next month.",
     reopenHelp: "Reopening allows corrections to financial periods. The journal keeps entries and evidence.",
@@ -90,6 +94,7 @@ export function FinanceClosureJournalActions({scope, snapshot, language, onReadb
   const formatAuditDate = new Intl.DateTimeFormat(language === "FR" ? "fr-FR" : "en-GB", {dateStyle: "short", timeStyle: "short"});
   const actions = availableActions(snapshot);
   const [action, setAction] = useState<ClosureJournalAction | "">("");
+  const [sourceKind,setSourceKind]=useState<"FAE"|"PCA">("FAE");
   const [reference, setReference] = useState("");
   const [lineNumber, setLineNumber] = useState("");
   const [source, setSource] = useState<VerifiedClosureSource | null>(null);
@@ -100,7 +105,7 @@ export function FinanceClosureJournalActions({scope, snapshot, language, onReadb
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [awaitingReceipt, setAwaitingReceipt] = useState<JournalWrite | null>(null);
-  const minorUnits = closureAmountMinorUnits(amount);
+  const minorUnits = source?.kind==="PCA" ? source.maximumMinorUnits : closureAmountMinorUnits(amount);
   const selectedAction = action && actions.includes(action) ? action : "";
   const formReady = selectedAction === "lock" ||
     (selectedAction === "reopen" && reason.trim().length > 0) ||
@@ -112,7 +117,8 @@ export function FinanceClosureJournalActions({scope, snapshot, language, onReadb
     setError("");
     setMessage("");
     setSource(null);
-    const selection = {...scope, reference: reference.trim(), lineNumber: Number(lineNumber)};
+    const selection = {...scope, reference: reference.trim(), lineNumber: Number(lineNumber),
+      ...(sourceKind==="PCA" ? {kind:"PCA" as const} : {})};
     setBusy(true);
     try {
       const result = await journalRpc(closureSourceArgs(selection));
@@ -179,20 +185,32 @@ export function FinanceClosureJournalActions({scope, snapshot, language, onReadb
           </select>
         </label>
         {selectedAction === "post" && <>
+          {snapshot.pcaAvailable&&<label className="grid gap-1">{labels.sourceKind}
+            <select className={fieldClass} value={sourceKind} onChange={event=>{
+              setSourceKind(event.target.value==="PCA"?"PCA":"FAE");setReference("");setLineNumber("");
+              setSource(null);setAmount("");setReason("");setError("");
+            }}>
+              <option value="FAE">{labels.fae}</option><option value="PCA">{labels.pca}</option>
+            </select>
+          </label>}
           <div className="grid gap-2 sm:grid-cols-2">
-            <label className="grid gap-1">{labels.reference}
+            <label className="grid gap-1">{sourceKind==="PCA"?labels.invoice:labels.reference}
               <input className={fieldClass} value={reference} maxLength={145} onChange={event => {
                 setReference(event.target.value); setSource(null); setAmount("");
               }} />
             </label>
-            <label className="grid gap-1">{labels.line}
+            <label className="grid gap-1">{sourceKind==="PCA"?labels.invoiceLine:labels.line}
               <input className={fieldClass} type="number" min={1} max={200} value={lineNumber} onChange={event => {
                 setLineNumber(event.target.value); setSource(null); setAmount("");
               }} />
             </label>
           </div>
           <P6Button type="button" onClick={() => void checkSource()} disabled={!reference.trim() || !lineNumber}>{labels.verify}</P6Button>
-          {source && <>
+          {source?.kind==="PCA" ? <div role="status">
+            <p>{labels.issued} {formatP6Date(source.issuedOn,{locale})} · {source.ageDays} {labels.days}</p>
+            <p>{labels.service} {formatP6Date(source.periodStart,{locale})} · {source.daysUntilService} {labels.days}</p>
+            <p>{labels.net} · {formatBillingDraftCents(source.maximumMinorUnits,source.currency,language)}</p>
+          </div> : source && <>
             <p role="status">{labels.accepted} {formatP6Date(source.acceptedOn, {locale})} · {labels.max} {
               formatBillingDraftCents(source.maximumMinorUnits, source.currency, language)
             }</p>
@@ -201,7 +219,7 @@ export function FinanceClosureJournalActions({scope, snapshot, language, onReadb
                 onChange={event => setAmount(event.target.value)} />
             </label>
             <p>{labels.evidenceHelp}</p>
-          </>}
+        </>}
         </>}
         {selectedAction === "lock" && <p>{labels.lockHelp}</p>}
         {selectedAction === "reopen" && <p>{labels.reopenHelp}</p>}
@@ -216,7 +234,7 @@ export function FinanceClosureJournalActions({scope, snapshot, language, onReadb
           </label>
         </>}
         {(selectedAction === "reopen" || (selectedAction === "post" && source)) && <label className="grid gap-1">
-          {selectedAction === "reopen" ? labels.reason : labels.justification}
+          {selectedAction === "reopen" ? labels.reason : source?.kind==="PCA" ? labels.pcaReason : labels.justification}
           <textarea className={fieldClass} rows={3} maxLength={selectedAction === "reopen" ? 500 : 1000}
             value={reason} onChange={event => setReason(event.target.value)} />
         </label>}

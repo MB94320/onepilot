@@ -6,9 +6,12 @@ export const closureJournalActions = ["post", "lock", "reopen", "reverse"] as co
 export type ClosureJournalAction = (typeof closureJournalActions)[number];
 export type JournalScope = {organizationId: string; month: string};
 export type PurchaseCutoffKind = "FNP" | "CCA";
-export type JournalSourceSelection = JournalScope & {reference: string; lineNumber: number; kind?: PurchaseCutoffKind};
+export type JournalSourceSelection = JournalScope & {reference: string; lineNumber: number; kind?: PurchaseCutoffKind | "PCA"};
 export type VerifiedClosureSource = JournalSourceSelection & {
   acceptedOn?: string;
+  issuedOn?: string;
+  ageDays?: number;
+  daysUntilService?: number;
   periodStart?: string;
   periodEnd?: string;
   currency: string;
@@ -65,6 +68,23 @@ export function readVerifiedClosureSource(value: unknown, selection: JournalSour
   } catch {
     validPeriod = false;
   }
+  let pcaTiming: Pick<VerifiedClosureSource,"issuedOn"|"ageDays"|"daysUntilService"> = {};
+  if (selection.kind === "PCA") {
+    if (typeof item.issuedOn !== "string" || typeof item.periodStart !== "string" ||
+        typeof item.ageDays !== "number" || typeof item.daysUntilService !== "number" ||
+        !Number.isSafeInteger(item.ageDays) || item.ageDays < 0 ||
+        !Number.isSafeInteger(item.daysUntilService) || item.daysUntilService < 1) {
+      throw new Error("FINANCE_CLOSURE_INVALID_RESPONSE");
+    }
+    const [year, month] = selection.month.split("-").map(Number);
+    const close = Date.UTC(year, month, 1) / 86_400_000 - 1;
+    const issued = dateDay(item.issuedOn);
+    if (issued < dateDay(selection.month) || issued > close || close - issued !== item.ageDays ||
+        dateDay(item.periodStart) - close !== item.daysUntilService) {
+      throw new Error("FINANCE_CLOSURE_INVALID_RESPONSE");
+    }
+    pcaTiming = {issuedOn:item.issuedOn,ageDays:item.ageDays,daysUntilService:item.daysUntilService};
+  }
   if (item.organizationId !== selection.organizationId || item.month !== selection.month ||
       item.reference !== selection.reference || item.lineNumber !== selection.lineNumber ||
       (selection.kind ? !validPeriod : !acceptedInMonth || typeof item.acceptedOn !== "string") ||
@@ -75,7 +95,7 @@ export function readVerifiedClosureSource(value: unknown, selection: JournalSour
   }
   const sourcePeriod = selection.kind ? {periodStart: item.periodStart as string, periodEnd: item.periodEnd as string}
     : {acceptedOn: item.acceptedOn as string};
-  return {...selection, ...sourcePeriod, currency: item.currency, maximumMinorUnits: item.maximumMinorUnits,
+  return {...selection, ...sourcePeriod, ...pcaTiming, currency: item.currency, maximumMinorUnits: item.maximumMinorUnits,
     evidenceVersionId: item.evidenceVersionId};
 }
 
@@ -106,7 +126,7 @@ export function closureJournalWriteArgs(command: JournalWrite) {
       uuid.test(command.source.evidenceVersionId) && /^[A-Z]{3}$/u.test(command.source.currency)) {
     const source = closureSourceArgs(command.source);
     return {...base, p_kind: command.source.kind ?? "FAE", p_currency: command.source.currency,
-      p_signed_minor_units: command.source.kind === "CCA" ? -command.amount : command.amount,
+      p_signed_minor_units: (command.source.kind === "CCA" || command.source.kind === "PCA") ? -command.amount : command.amount,
       p_source_key: source.p_source_key, p_source_line_number: source.p_source_line_number,
       p_evidence_version_id: command.source.evidenceVersionId, p_justification: command.justification.trim()};
   }

@@ -41,9 +41,10 @@ function mount(mode:'ok'|'wrong-version'|'network'|'status-unavailable'='ok',kin
   if(mode==='network') throw new Error('network');
   return {data:{...receipt,version:mode==='wrong-version'?2:receipt.version,reference:kind==='bl'?reference:'BFA-2026-001'},error:null};
  };
+ let stateHook=0;
  const loaded:Record<string,unknown>={
   react:{useRef:()=>({current:false}),useState:(value:unknown)=>[
-   value===false?true:kind==='bdf'&&value!==null?{0:{blReference:reference,blLineNumber:1}}:value,()=>{},
+   stateHook++===0?true:kind==='bdf'&&typeof value==='object'&&value!==null?{0:{blReference:reference,blLineNumber:1}}:value,()=>{},
   ]},
   '@tanstack/react-query':{
    useQueryClient:()=>queryClient,

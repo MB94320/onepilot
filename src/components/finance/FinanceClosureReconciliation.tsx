@@ -33,7 +33,7 @@ const copy = {
     serverCoverage: "Couverture du journal interne sur N et N+1.",
     matchedJournal: "Extourne rapprochée", missingJournal: "Extourne non enregistrée",
     journalChanged: "Le journal a changé. Rechargez-le avant de copier ou d’exporter.",
-    entry: "Écriture de clôture", reversal: "Extourne", kind: "Type", currency: "Devise", status: "Rapprochement",
+    pcaAge:"Âge PCA · jours", serviceWait:"Prestation dans · jours", entry: "Écriture de clôture", reversal: "Extourne", kind: "Type", currency: "Devise", status: "Rapprochement",
     timing: "Date d’extourne", later: "Après ouverture de N+1",
     empty: "Aucune écriture de clôture dans l’extrait pour ce mois.",
     states: {matched: "Correspondance dans l’extrait", pending: "Absence à vérifier", missing: "Absente de l’extrait",
@@ -59,7 +59,7 @@ const copy = {
     serverCoverage: "The internal journal covers N and N+1.",
     matchedJournal: "Reversal matched", missingJournal: "Reversal not recorded",
     journalChanged: "The journal changed. Reload it before copying or exporting.",
-    entry: "Closing entry", reversal: "Reversal", kind: "Type", currency: "Currency", status: "Reconciliation",
+    pcaAge:"PCA age · days", serviceWait:"Service in · days", entry: "Closing entry", reversal: "Reversal", kind: "Type", currency: "Currency", status: "Reconciliation",
     timing: "Reversal timing", later: "After the next month opened",
     empty: "The extract contains no closing entries for this month.",
     states: {matched: "Matched in extract", pending: "Check for missing reversal", missing: "Absent from extract",
@@ -73,7 +73,7 @@ function closureReconciliationTable(table: ReactElement, policy: P6ExportPolicy 
 
 async function requestJournal(organizationId: string, month: string, signal?: AbortSignal) {
   const request = createClient().rpc("p6one_finance_closure_journal" as never, {
-    p_tenant: organizationId, p_month: month, p_action: "get",
+    p_tenant: organizationId, p_month: month, p_action: "get", p_kind:"PCA",
   } as never);
   const {data, error} = await (signal ? request.abortSignal(signal) : request);
   if (error) throw new Error(error.code);
@@ -236,6 +236,10 @@ export function FinanceClosureReconciliation({language, organizationId, defaultM
             {key: "entry", label: labels.entry, value: row => row.entryId},
             {key: "kind", label: labels.kind, value: row => row.kind ?? "—"},
             {key: "currency", label: labels.currency, value: row => row.currency ?? "—"},
+            ...(result.rows.some(row=>row.pcaTiming)?[
+              {key:"agePca",label:labels.pcaAge,value:(row:typeof result.rows[number])=>row.pcaTiming?.ageDays??null},
+              {key:"untilService",label:labels.serviceWait,value:(row:typeof result.rows[number])=>row.pcaTiming?.daysUntilService??null},
+            ]:[]),
             {key: "reversal", label: labels.reversal, value: row => row.reversalIds.join(" · ") || "—"},
             {key: "status", label: labels.status, value: row => snapshot && row.status === "matched" ? labels.matchedJournal : snapshot && row.status === "missing" ? labels.missingJournal : labels.states[row.status]},
             {key: "timing", label: labels.timing, value: row => row.postedAfterOpening ? labels.later : "—"},

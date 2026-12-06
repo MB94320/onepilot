@@ -4,6 +4,8 @@ import {financeCollectionCurrencyCode} from "./collectionCurrencyCoverage.ts";
 
 type CutOffKind = "PCA" | "FAE" | "FNP" | "CCA";
 
+type PcaTiming={issuedOn:string;serviceStart:string;ageDays:number;daysUntilService:number};
+
 type JournalEntry = Readonly<{
   id: string;
   organizationId: string;
@@ -15,6 +17,7 @@ type JournalEntry = Readonly<{
   reconciliationKey: string;
   status: "draft" | "approved" | "posted";
   reversesEntryId: string | null;
+  pcaTiming?:PcaTiming;
 }>;
 
 type JournalSnapshot = Readonly<{
@@ -168,7 +171,7 @@ export function importClosureJournal(text: string, scope: {organizationId: strin
 
 export function readClosureJournalSnapshot(value: unknown, scope: {organizationId: string; month: string}) {
   const doc = importObject(value, "journal", ["organizationId", "journalId", "month", "locked", "revision",
-    "completeCoverage", "entries", "limitExceeded", "canValidate", "canApprove", "reversibleEntryIds", "history"]);
+    "completeCoverage", "entries", "limitExceeded", "canValidate", "canApprove", "reversibleEntryIds", "history", "pcaAvailable"]);
   if (doc.organizationId !== scope.organizationId || doc.journalId !== scope.organizationId) {
     throw new ClosureJournalImportError("organizationId");
   }
@@ -186,9 +189,10 @@ export function readClosureJournalSnapshot(value: unknown, scope: {organizationI
   if (!doc.limitExceeded && !reconciled.coverageComplete) throw new ClosureJournalImportError("coverage");
   const canValidate = doc.canValidate ?? false;
   const canApprove = doc.canApprove ?? false;
+  const pcaAvailable = doc.pcaAvailable ?? false;
   const reversibleEntryIds = doc.reversibleEntryIds ?? [];
   const rawHistory = doc.history ?? [];
-  if (typeof canValidate !== "boolean" || typeof canApprove !== "boolean" || !Array.isArray(reversibleEntryIds) ||
+  if (typeof canValidate !== "boolean" || typeof canApprove !== "boolean" || typeof pcaAvailable !== "boolean" || !Array.isArray(reversibleEntryIds) ||
       reversibleEntryIds.length > IMPORT_LIMIT_ENTRIES || !Array.isArray(rawHistory) || rawHistory.length > 20 ||
       ((!doc.locked || doc.limitExceeded || !canValidate) && reversibleEntryIds.length > 0)) {
     throw new ClosureJournalImportError("journal");
@@ -210,7 +214,7 @@ export function readClosureJournalSnapshot(value: unknown, scope: {organizationI
     return {id: event.id, at: event.at, bySelf: event.bySelf, action, entryId: event.entryId, reason: event.reason};
   });
   return {...reconciled, locked: doc.locked, revision: doc.revision, limitExceeded: doc.limitExceeded,
-    canValidate, canApprove, reversibleEntryIds: eligible, history};
+    canValidate, canApprove, pcaAvailable, reversibleEntryIds: eligible, history};
 }
 
 function reconcileJournalDocument(rawEntries: unknown, rawCoverage: unknown,
@@ -232,7 +236,7 @@ function reconcileJournalDocument(rawEntries: unknown, rawCoverage: unknown,
   const entries = rawEntries.map((value, index): JournalEntry => {
     const path = "entries." + (index + 1);
     const fields = ["id", "postedOn", "kind", "currency", "signedMinorUnits", "reconciliationKey", "status", "reversesEntryId"];
-    const entry = importObject(value, path, internal ? [...fields, "organizationId", "journalId"] : fields);
+    const entry = importObject(value, path, internal ? [...fields, "organizationId", "journalId", "pcaTiming"] : fields);
     if (internal && (entry.organizationId !== organizationId || entry.journalId !== journalId || entry.status !== "posted")) {
       throw new ClosureJournalImportError(path);
     }
@@ -245,6 +249,21 @@ function reconcileJournalDocument(rawEntries: unknown, rawCoverage: unknown,
     if (typeof entry.signedMinorUnits !== "number" || !Number.isSafeInteger(entry.signedMinorUnits)) {
       throw new ClosureJournalImportError(path + ".signedMinorUnits");
     }
+    let pcaTiming:PcaTiming|undefined;
+    if(entry.pcaTiming!==undefined){
+      if(kind!=="PCA"||entry.reversesEntryId!==null)throw new ClosureJournalImportError(path + ".pcaTiming");
+      const timing=importObject(entry.pcaTiming,path + ".pcaTiming",["issuedOn","serviceStart","ageDays","daysUntilService"]);
+      const issuedOn=importDate(timing.issuedOn,path + ".pcaTiming.issuedOn");
+      const serviceStart=importDate(timing.serviceStart,path + ".pcaTiming.serviceStart");
+      const close=dateDay(importDate(entry.postedOn,path + ".postedOn"));
+      if(typeof timing.ageDays!=="number"||typeof timing.daysUntilService!=="number"||
+         !Number.isSafeInteger(timing.ageDays)||timing.ageDays<0||
+         !Number.isSafeInteger(timing.daysUntilService)||timing.daysUntilService<1||
+         close-dateDay(issuedOn)!==timing.ageDays||dateDay(serviceStart)-close!==timing.daysUntilService){
+        throw new ClosureJournalImportError(path + ".pcaTiming");
+      }
+      pcaTiming={issuedOn,serviceStart,ageDays:timing.ageDays,daysUntilService:timing.daysUntilService};
+    }
     return {
       id: importText(entry.id, path + ".id"),
       organizationId,
@@ -255,6 +274,7 @@ function reconcileJournalDocument(rawEntries: unknown, rawCoverage: unknown,
       signedMinorUnits: entry.signedMinorUnits,
       reconciliationKey: importText(entry.reconciliationKey, path + ".reconciliationKey"),
       status,
+      ...(pcaTiming?{pcaTiming}:{}),
       reversesEntryId: entry.reversesEntryId === null ? null : importText(entry.reversesEntryId, path + ".reversesEntryId"),
     };
   });
@@ -263,6 +283,6 @@ function reconcileJournalDocument(rawEntries: unknown, rawCoverage: unknown,
   return {journalId, sourceDocument, month, ...result,
     rows: result.rows.map(row => {
       const entry = row.status === "duplicate" ? undefined : entriesById.get(row.entryId);
-      return {...row, kind: entry?.kind, currency: entry?.currency};
+      return {...row, kind: entry?.kind, currency: entry?.currency, ...(entry?.pcaTiming?{pcaTiming:entry.pcaTiming}:{})};
     })};
 }

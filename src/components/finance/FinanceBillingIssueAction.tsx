@@ -20,6 +20,7 @@ const copy = {
     title: 'Émission du bon de livraison',
     bdfTitle: 'Émission du bon de facturation sur BL acceptés',
     bdfIssued: 'Bon de facturation émis',
+    advance:'Préparer un BdF d’acompte', advanceHelp:'Le BdF d’acompte se fonde sur la commande publiée et la période de prestation future.',
     requestLine: 'Ligne BdF', selectAllocation: 'Choisir une ligne de BL accepté',
     replaceAllocation: 'Changer la ligne BL', clearAllocation: 'Retirer l’allocation',
     bdfPrompt: 'Associez chaque ligne enregistrée à une ligne de BL acceptée. L’émission débite le solde de chaque ligne source.',
@@ -43,6 +44,7 @@ const copy = {
     title: 'Delivery note issuance',
     bdfTitle: 'Issue the billing request against accepted delivery notes',
     bdfIssued: 'Billing request issued',
+    advance:'Prepare a deposit request', advanceHelp:'The deposit request is based on the published order and the future service period.',
     requestLine: 'Request line', selectAllocation: 'Choose an accepted delivery line',
     replaceAllocation: 'Change the delivery line', clearAllocation: 'Remove allocation',
     bdfPrompt: 'Link each saved line to an accepted delivery line. Issuance consumes the balance of each source line.',
@@ -64,9 +66,10 @@ const copy = {
   },
 };
 
-function readIssueState(value: unknown, kind: BillingDraftKind): {canIssue: boolean; reference: string | null} | null {
+function readIssueState(value: unknown, kind: BillingDraftKind): {canIssue: boolean; reference: string | null; canIssueAdvance?: boolean} | null {
   if (!value || typeof value !== 'object' || !('canIssue' in value) || typeof value.canIssue !== 'boolean') return null;
-  if (!('reference' in value)) return {canIssue: value.canIssue, reference: null};
+  if (!('reference' in value)) return {canIssue: value.canIssue, reference: null,
+    canIssueAdvance: 'canIssueAdvance' in value && value.canIssueAdvance===true};
   return typeof value.reference === 'string' && validReference(value.reference, kind)
     ? {canIssue: false, reference: value.reference} : null;
 }
@@ -112,12 +115,14 @@ export default function FinanceBillingIssueAction({organizationId, receipt, lang
   const queryClient = useQueryClient();
   const {rawUser} = useAuth();
   const [confirming, setConfirming] = useState(false);
+  const [advance,setAdvance]=useState(false);
   const submitting = useRef(false);
   const [picks, setPicks] = useState<Record<number, BillingBdfAllocation | null>>({});
   const [choosingLine, setChoosingLine] = useState<number | null>(null);
   const isBdf = kind === 'bdf';
   const allocations = lines.map((_, index) => picks[index] ?? null);
-  const complete = !isBdf || allocations.length > 0 && allocations.every(Boolean);
+  const advanceAvailable=isBdf&&status.data?.canIssueAdvance===true&&lines.length>0&&lines.every(line=>line.orderId&&line.orderLineId);
+  const complete = !isBdf || (advance?advanceAvailable:allocations.length > 0 && allocations.every(Boolean));
   const scope = {p_tenant: organizationId, p_id: receipt.id};
   const key = billingIssueKey(organizationId, kind, receipt, rawUser?.id);
   const issue = useMutation({
@@ -128,7 +133,7 @@ export default function FinanceBillingIssueAction({organizationId, receipt, lang
       if (!complete) throw Error('BDF_ALLOCATION_LINE_COVERAGE_REQUIRED');
       const issueRpc = isBdf ? 'p6one_billing_document_issue_bdf' : 'p6one_billing_document_issue_bl';
       const result = await createClient().rpc(issueRpc as never, {
-        ...scope, p_expected_version: receipt.version, ...(isBdf ? {p_allocations: allocations} : {}),
+        ...scope, p_expected_version: receipt.version, ...(isBdf ? {p_allocations: advance?[]:allocations} : {}),
       } as never);
       if (result.error) throw result.error;
       const data: unknown = result.data;
@@ -188,7 +193,8 @@ export default function FinanceBillingIssueAction({organizationId, receipt, lang
   return <section aria-label={isBdf ? labels.bdfTitle : labels.title} className="space-y-2 text-sm">
     {confirming ? <>
       <p>{labels.warning}</p>
-      {isBdf && <fieldset className="space-y-2" disabled={blocked} aria-label={labels.bdfTitle}>
+      {advance&&<p>{labels.advanceHelp}</p>}
+      {isBdf && !advance && <fieldset className="space-y-2" disabled={blocked} aria-label={labels.bdfTitle}>
         <p>{labels.bdfPrompt}</p>
         <ol className="space-y-2">{lines.map((line, index) => {
           const pick = picks[index];
@@ -220,7 +226,14 @@ export default function FinanceBillingIssueAction({organizationId, receipt, lang
         <P6Button type="button" disabled={blocked || !complete} onClick={() => void confirmIssue()}>{labels.confirm}</P6Button>
         <P6Button type="button" disabled={issue.isPending} onClick={() => setConfirming(false)}>{labels.cancel}</P6Button>
       </div>
-    </> : <P6Button type="button" disabled={blocked} onClick={() => setConfirming(true)}>{isBdf ? labels.bdfTitle : labels.issue}</P6Button>}
+    </> : <div className="flex flex-wrap gap-2">
+      <P6Button type="button" disabled={blocked} onClick={()=>{setAdvance(false);setConfirming(true);}}>
+        {isBdf ? labels.bdfTitle : labels.issue}
+      </P6Button>
+      {advanceAvailable&&<P6Button type="button" variant="secondary" disabled={blocked} onClick={()=>{setAdvance(true);setConfirming(true);}}>
+        {labels.advance}
+      </P6Button>}
+    </div>}
     {issue.isError && <p role="alert">{error}</p>}
   </section>;
 }

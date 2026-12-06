@@ -143,3 +143,23 @@ test("supplier cut-off uses the exact attested amount, period and sign for the s
       /INVALID_RESPONSE/);
   }
 });
+
+
+test("PCA consumes exact deferred net cents and exposes source aging separately from legacy journal entries",()=>{
+  const selected={organizationId:"20000000-0000-4000-8000-000000000001",month:"2026-12-01",
+    reference:"FAC-2026-001",lineNumber:1,kind:"PCA" as const};
+  const source=readVerifiedClosureSource({...selected,issuedOn:"2026-12-20",periodStart:"2027-01-15",periodEnd:"2027-01-31",
+    ageDays:11,daysUntilService:15,currency:"EUR",maximumMinorUnits:3000,evidenceVersionId:"30000000-0000-4000-8000-000000000001"},selected);
+  const write={scope:selected,commandId:"30000000-0000-4000-8000-000000000002",revision:0,action:"post" as const,
+    source,amount:3000,justification:"Facturation anticipée vérifiée"};
+  assert.equal(closureJournalWriteArgs(write).p_signed_minor_units,-3000);
+  assert.throws(()=>closureJournalWriteArgs({...write,amount:2999}),/INPUT/);
+  const timing={issuedOn:"2026-12-20",serviceStart:"2027-01-15",ageDays:11,daysUntilService:15};
+  const aging=readClosureJournalSnapshot({...snapshot,pcaAvailable:true,entries:[
+    {...original,kind:"PCA",signedMinorUnits:-3000,pcaTiming:timing},{...reversal,kind:"PCA",signedMinorUnits:3000},
+  ]},scope);
+  assert.equal(aging.pcaAvailable,true);
+  assert.deepEqual(aging.rows[0].pcaTiming,timing);
+  assert.throws(()=>readClosureJournalSnapshot({...snapshot,entries:[{...original,kind:"PCA",
+    pcaTiming:{...timing,ageDays:12}}]},scope),/pcaTiming/);
+});

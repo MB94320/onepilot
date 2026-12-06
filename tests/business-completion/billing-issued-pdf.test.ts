@@ -94,3 +94,13 @@ test('le rendu des documents émis garde la date figée dans le PDF et les méta
     assert.deepEqual(await buildOnepilotPdf(config),bytes);
   }
 });
+
+
+test('the anticipatory BDF PDF identifies the published contract and does not invent an accepted delivery note',()=>{
+  const reference='BFA-2026-009';
+  const config=billingIssuedBdfPdfConfig({...payload,kind:'bdf',reference,billingPurpose:'contractual_advance',
+    periodStart:'2027-01-01',periodEnd:'2027-01-15',blAllocations:[]},org,{id,version:3},reference,'EN');
+  assert.equal(config.title,'Deposit billing request');
+  assert.match(JSON.stringify(config),/ORDER-2026-047/);
+  assert.doesNotMatch(JSON.stringify(config),/Source delivery notes/);
+});

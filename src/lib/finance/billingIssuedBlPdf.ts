@@ -5,7 +5,7 @@ import {billingBdfReference, billingBlReference, readBillingBdfAllocations} from
 
 function billingIssuedPdfConfig(raw: unknown, organizationId: string, receipt: BillingDraftReceipt,
   reference: string, language: 'FR' | 'EN', kind: BillingDraftKind) {
-  const snapshot = raw as {reference?: unknown; issuedAt?: unknown; customerName?: unknown; blAllocations?: unknown;
+  const snapshot = raw as {reference?: unknown; issuedAt?: unknown; customerName?: unknown; blAllocations?: unknown; billingPurpose?:unknown;
     lines: {projectCode?: string; orderReference?: string; totalCents?: unknown}[]};
   const draft = readSavedBillingDraft(raw, receipt.id, kind);
   const referenceValid = (kind === 'bdf' ? billingBdfReference(reference) : billingBlReference(reference)) === reference;
@@ -44,7 +44,10 @@ function billingIssuedPdfConfig(raw: unknown, organizationId: string, receipt: B
   const date = new Intl.DateTimeFormat(french ? 'fr-FR' : 'en-GB',{dateStyle:'medium',timeZone:'UTC'})
     .format(new Date(snapshot.issuedAt));
   const tables = config.tables.map(table => ({...table,title:table.title.replace(/^(BROUILLON|DRAFT) - /, '')}));
-  if (kind === 'bdf') {
+  const advance=kind==='bdf'&&snapshot.billingPurpose==='contractual_advance';
+  if(advance&&(!Array.isArray(snapshot.blAllocations)||snapshot.blAllocations.length>0||!draft.periodStart||!draft.periodEnd||
+    !draft.lines.every(line=>line.orderId&&line.orderLineId)))throw Error('BILLING_ISSUE_SNAPSHOT_INVALID');
+  if (kind === 'bdf'&&!advance) {
     const allocations = readBillingBdfAllocations(snapshot.blAllocations, draft.lines.length);
     tables.push({
       title: french ? 'Bons de livraison sources' : 'Source delivery notes',
@@ -54,11 +57,12 @@ function billingIssuedPdfConfig(raw: unknown, organizationId: string, receipt: B
   }
   return {
     ...config,
-    title: kind === 'bl' ? (french ? 'Bon de livraison' : 'Delivery note') : (french ? 'Bon de facturation' : 'Billing request'),
+    title: kind === 'bl' ? (french ? 'Bon de livraison' : 'Delivery note') : advance ? (french ? 'Bon de facturation d’acompte' : 'Deposit billing request') : (french ? 'Bon de facturation' : 'Billing request'),
     subtitle: reference,
     generatedAt: snapshot.issuedAt,
     context: kind === 'bl' ? (french ? 'Document émis. Le visa, la signature et l’acceptation font l’objet de preuves distinctes.'
       : 'Issued document. Approval, signature and acceptance require separate evidence.')
+      : advance ? (french ? 'Acompte sur commande publiée pour une prestation future.' : 'Deposit against a published order for future service.')
       : (french ? 'Bon de facturation émis sur des BL acceptés.' : 'Billing request issued against accepted delivery notes.'),
     filters: {...config.filters,[french ? 'Date d’émission (UTC)' : 'Issue date (UTC)']:date},
     tables,
