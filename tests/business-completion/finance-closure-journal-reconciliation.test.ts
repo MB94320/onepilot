@@ -152,7 +152,9 @@ test("PCA consumes exact deferred net cents and exposes source aging separately 
     ageDays:11,daysUntilService:15,currency:"EUR",maximumMinorUnits:3000,evidenceVersionId:"30000000-0000-4000-8000-000000000001"},selected);
   const write={scope:selected,commandId:"30000000-0000-4000-8000-000000000002",revision:0,action:"post" as const,
     source,amount:3000,justification:"Facturation anticipée vérifiée"};
-  assert.equal(closureJournalWriteArgs(write).p_signed_minor_units,-3000);
+  const args=closureJournalWriteArgs(write);
+  assert.ok("p_signed_minor_units" in args);
+  assert.equal(args.p_signed_minor_units,-3000);
   assert.throws(()=>closureJournalWriteArgs({...write,amount:2999}),/INPUT/);
   const timing={issuedOn:"2026-12-20",serviceStart:"2027-01-15",ageDays:11,daysUntilService:15};
   const aging=readClosureJournalSnapshot({...snapshot,pcaAvailable:true,entries:[
