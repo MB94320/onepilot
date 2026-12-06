@@ -2,11 +2,11 @@ import {cookies} from 'next/headers';
 import {NextResponse} from 'next/server';
 import {normalizeDocumentIdentifier} from '@/lib/business/documentReferences';
 import {sameOriginBusinessRequest} from '@/lib/business/requestSecurity';
-import {financeAuthoritySubmodules,financeReadAuthority} from '@/lib/finance/authorization';
+import {financeReadAuthority} from '@/lib/finance/authorization';
 import {closureAmountMinorUnits} from '@/lib/finance/closureJournalCommands';
 import {financeCollectionCurrencyCode} from '@/lib/finance/collectionCurrencyCoverage';
 import {getUiContext} from '@/lib/server/auth/uiContext';
-import {OrganizationAuthorizationError,requireOrganizationAccess,ROLE_SIMULATION_COOKIE} from '@/lib/server/authorization/requireOrganizationAccess';
+import {ROLE_SIMULATION_COOKIE} from '@/lib/server/authorization/requireOrganizationAccess';
 import {pulseBoundedJson} from '@/lib/server/pulseProjectAnalysis';
 import {createClient} from '@/lib/supabase/server';
 
@@ -16,13 +16,10 @@ const datePattern=/^(19|20|21)\d{2}-\d{2}-\d{2}$/;
 
 async function budgetScope(orgId:string){
  const {organizationId}=await financeReadAuthority(orgId,getUiContext);
- await requireOrganizationAccess({orgId:organizationId,module:'finance',submodule:financeAuthoritySubmodules.margins,
-  action:'view',requireMembership:true,allowPlatformSuperadmin:false,authorizeMembershipRoles:false});
  return {organizationId,db:await createClient()};
 }
 
 function budgetFailure(error:unknown){
- if(error instanceof OrganizationAuthorizationError)return failure('FINANCE_BASELINE_DENIED',error.status===404?403:error.status);
  const code=error instanceof Error?error.message:'';
  if(code==='AUTH_REQUIRED')return failure(code,401);
  if(code==='FINANCE_READ_DENIED')return failure('FINANCE_BASELINE_DENIED',403);

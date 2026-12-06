@@ -13,7 +13,7 @@ import {delegatedStaffingRelativePath} from "@/lib/business/navigation";
 import {thirdPartyConsultationHref,thirdPartyDelegationObject} from "@/lib/business/thirdPartyConsultation";
 import {isProjectObjectScope,projectObjectConsultationHref,projectObjectDelegationId} from "@/lib/projects/projectObjectConsultation";
 import {
- adminAccessDelegationRule,adminBusinessObjectDelegationOffers,adminDelegationObjectId,adminDelegationExpiry,adminManagerTeamValidation,adminTenantDelegationOffers,adminProjectDelegationOffers,canReactivateDelegation,canShortenDelegation,isShorterDelegationExpiry,isAdminBusinessObjectDelegationOption,isAdminBusinessObjectDelegationScope,isAdminTenantDelegationOption,isAdminTenantDelegationScope,isAdminProjectDelegationOption,isAdminProjectDelegationScope,isAdminPublishedOrderDelegationOption,FINANCE_EXPENSES_DELEGATION_SCOPE,FINANCE_OVERVIEW_DELEGATION_SCOPE,MANAGER_TEAM_VALIDATION_SCOPE,PILOTAGE_ACCESS_SHARING_SCOPE,PUBLISHED_ORDER_DELEGATION_SCOPE,publishedOrderDelegationObject,sameDelegationOption,validAdminAccessDelegationPayload,
+ adminAccessDelegationRule,adminBusinessObjectDelegationOffers,adminDelegationObjectId,adminDelegationExpiry,adminManagerTeamValidation,adminTenantDelegationOffers,adminProjectDelegationOffers,canReactivateDelegation,canShortenDelegation,isShorterDelegationExpiry,isAdminBusinessObjectDelegationOption,isAdminBusinessObjectDelegationScope,isAdminTenantDelegationOption,isAdminTenantDelegationScope,isAdminProjectDelegationOption,isAdminProjectDelegationScope,isAdminPublishedOrderDelegationOption,FINANCE_EXPENSES_DELEGATION_SCOPE,FINANCE_MARGINS_DELEGATION_SCOPE,FINANCE_OVERVIEW_DELEGATION_SCOPE,MANAGER_TEAM_VALIDATION_SCOPE,PILOTAGE_ACCESS_SHARING_SCOPE,PUBLISHED_ORDER_DELEGATION_SCOPE,publishedOrderDelegationObject,sameDelegationOption,validAdminAccessDelegationPayload,
  type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminAccessDelegationRule,type AdminProjectDelegationOffer,
 } from "@/lib/admin/adminAccessDelegation";
 
@@ -267,7 +267,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  const date=(value:string)=>formatP6DateTime(value,{locale,timeZone:"UTC"});
  const scopeTitle=(scope:string)=>({
   [PILOTAGE_ACCESS_SHARING_SCOPE]:copy.pilotageScope,[FINANCE_OVERVIEW_DELEGATION_SCOPE]:copy.financeOverviewScope,
-  [FINANCE_EXPENSES_DELEGATION_SCOPE]:copy.financeExpensesScope,"projects.planning":copy.planning,"projects.governance":copy.governance,
+  [FINANCE_EXPENSES_DELEGATION_SCOPE]:copy.financeExpensesScope,[FINANCE_MARGINS_DELEGATION_SCOPE]:locale==="en"?"Project budget":"Budget du projet","projects.planning":copy.planning,"projects.governance":copy.governance,
   "resources.staffing":copy.staffingScope,"resources.absences":copy.absenceScope,[PUBLISHED_ORDER_DELEGATION_SCOPE]:copy.orderScope,
   client:copy.clientScope,supplier:copy.supplierScope,portfolio:copy.portfolioScope,lot:copy.lotScope,document:copy.documentScope,project:copy.project,
  } as Record<string,string>)[scope]??scope;

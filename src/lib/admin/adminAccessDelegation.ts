@@ -7,7 +7,8 @@ export const ADMIN_ACCESS_DELEGATION_ACTIONS = [
 export type AdminAccessDelegationAction = (typeof ADMIN_ACCESS_DELEGATION_ACTIONS)[number];
 export type AdminAccessDelegationOption = {module_key:string;permission_key:string;scope_key:string};
 export type AdminProjectDelegationOffer = AdminAccessDelegationOption & {max_ends_at:string|null};
-export type AdminProjectDelegationScope = "project" | "projects.planning" | "projects.governance" | "resources.staffing" | "resources.absences";
+export const FINANCE_MARGINS_DELEGATION_SCOPE = "finance.margins";
+export type AdminProjectDelegationScope = typeof FINANCE_MARGINS_DELEGATION_SCOPE | "project" | "projects.planning" | "projects.governance" | "resources.staffing" | "resources.absences";
 export const PILOTAGE_ACCESS_SHARING_SCOPE = "pilotage.access_sharing";
 export const FINANCE_OVERVIEW_DELEGATION_SCOPE = "finance.overview";
 export const FINANCE_EXPENSES_DELEGATION_SCOPE = "finance.expenses";
@@ -51,17 +52,18 @@ export const adminAccessDelegationTimestamp=(value:unknown):value is string=>typ
 export const sameDelegationOption=(a:AdminAccessDelegationOption,b:AdminAccessDelegationOption)=>
  a.module_key===b.module_key&&a.permission_key===b.permission_key&&a.scope_key===b.scope_key;
 
-function isTimedProjectResourceScope(value:unknown){
- return value==="resources.staffing"||value==="resources.absences";
+function isTimedProjectDelegationScope(value:unknown){
+ return value==="resources.staffing"||value==="resources.absences"||value===FINANCE_MARGINS_DELEGATION_SCOPE;
 }
 
 export function isAdminProjectDelegationScope(value:unknown):value is AdminProjectDelegationScope{
- return value==="project"||value==="projects.planning"||value==="projects.governance"||isTimedProjectResourceScope(value);
+ return value==="project"||value==="projects.planning"||value==="projects.governance"||isTimedProjectDelegationScope(value);
 }
 
 export function isAdminProjectDelegationOption(value:AdminAccessDelegationOption){
  if(value.scope_key==="projects.planning")return value.module_key==="projects"&&value.permission_key==="READ";
- if(isTimedProjectResourceScope(value.scope_key))return value.module_key==="resources"&&value.permission_key==="READ";
+ if(value.scope_key===FINANCE_MARGINS_DELEGATION_SCOPE)return value.module_key==="finance"&&["READ","WRITE","APPROVE"].includes(value.permission_key);
+ if(isTimedProjectDelegationScope(value.scope_key))return value.module_key==="resources"&&value.permission_key==="READ";
  if(value.scope_key==="projects.governance")return value.module_key==="projects"&&
   (value.permission_key==="WRITE"||value.permission_key==="APPROVE");
  if(value.scope_key!=="project")return false;
@@ -139,7 +141,7 @@ function adminScopedDelegationOffers(value:unknown,tenant:string,recipient:strin
   const validate = isAdminTenantDelegationScope(scope) ? isAdminTenantDelegationOption
    : isAdminBusinessObjectDelegationScope(scope) ? isAdminBusinessObjectDelegationOption : isAdminProjectDelegationOption;
   if(parsed.scope_key!==scope||!validate(parsed)
-    ||((isAdminTenantDelegationScope(scope)||isAdminBusinessObjectDelegationScope(scope)||isTimedProjectResourceScope(scope))&&end===null)
+    ||((isAdminTenantDelegationScope(scope)||isAdminBusinessObjectDelegationScope(scope)||isTimedProjectDelegationScope(scope))&&end===null)
     ||(end!==null&&(!adminAccessDelegationTimestamp(end)||Date.parse(end)<=Date.parse(row.checked_at))))return null;
   offers.push({...parsed,max_ends_at:end});
  }
@@ -216,7 +218,7 @@ export function validAdminAccessDelegationPayload(action:AdminAccessDelegationAc
  if(action==="extend_access_delegation"||action==="shorten_access_delegation")
   return Object.keys(patch).length===1&&adminAccessDelegationTimestamp(patch.ends_at);
  const selected=option(patch);
- return selected!==null&&(!isTimedProjectResourceScope(selected.scope_key)||adminAccessDelegationTimestamp(patch.ends_at))&&(isAdminProjectDelegationOption(selected)||
+ return selected!==null&&(!isTimedProjectDelegationScope(selected.scope_key)||adminAccessDelegationTimestamp(patch.ends_at))&&(isAdminProjectDelegationOption(selected)||
   ((isAdminTenantDelegationOption(selected)||isAdminBusinessObjectDelegationOption(selected))&&adminAccessDelegationTimestamp(patch.ends_at)))&&uuid(patch.scope_id)&&
   (patch.starts_at==null||adminAccessDelegationTimestamp(patch.starts_at))&&
   (patch.ends_at==null||adminAccessDelegationTimestamp(patch.ends_at))&&

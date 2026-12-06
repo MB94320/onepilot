@@ -13,8 +13,6 @@ const approved={organizationId:tenant,projectId:project,currency:'EUR',truncated
  {id:'row-1',version:1,effectiveOn:'2026-02-01',approvedAt:'2026-02-03T08:00:00Z',budget:1500},
 ]};
 function fixture({denied=false,code,history=approved}:{denied?:boolean;code?:string;history?:unknown}={}){
- class Denied extends Error {status=404;}
- const guardArgs:unknown[]=[];
  const reads:unknown[]=[];
  const deps:Record<string,unknown>={
   'next/headers':{cookies:async()=>({has:()=>false})},
@@ -23,16 +21,14 @@ function fixture({denied=false,code,history=approved}:{denied?:boolean;code?:str
   '@/lib/server/pulseProjectAnalysis':{pulseBoundedJson:async(body:ReadableStream)=>new Response(body).json()},
   'next/server':{NextResponse:{json:(data:unknown,init:ResponseInit)=>Response.json(data,init)}},
   '@/lib/business/documentReferences':{normalizeDocumentIdentifier:(value:string)=>value===project?value:null},
-  '@/lib/finance/authorization':{financeAuthoritySubmodules:{margins:'finance.margins'},financeReadAuthority:async(reference:string)=>{
+  '@/lib/finance/authorization':{financeReadAuthority:async(reference:string)=>{
    assert.equal(reference,tenant);
+   if(denied)throw new Error('FINANCE_READ_DENIED');
    return {organizationId:tenant};
   }},
   '@/lib/finance/collectionCurrencyCoverage':{financeCollectionCurrencyCode:(value:unknown)=>value},
   '@/lib/server/auth/uiContext':{getUiContext:()=>null},
-  '@/lib/server/authorization/requireOrganizationAccess':{OrganizationAuthorizationError:Denied,requireOrganizationAccess:async(args:unknown)=>{
-   guardArgs.push(args);
-   if(denied)throw new Denied();
-  }},
+  '@/lib/server/authorization/requireOrganizationAccess':{ROLE_SIMULATION_COOKIE:'simulated_role'},
   '@/lib/supabase/server':{createClient:async()=>({rpc:async(name:string,args:unknown)=>{
    reads.push([name,args]);
    const action=(args as {p_action?:string}).p_action;
@@ -49,16 +45,14 @@ function fixture({denied=false,code,history=approved}:{denied?:boolean;code?:str
  const write=(input:unknown,origin='https://example.test')=>exported.POST!(new Request('https://example.test/finance',{
   method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify(input),
  }),{params:Promise.resolve({orgId:tenant})});
- return {execute,write,reads,guardArgs};
+ return {execute,write,reads};
 }
 
-test('reads the bound approved budget history through the canonical Finance route guard',async()=>{
- const {execute,reads,guardArgs}=fixture();
+test('reads the bound approved budget history through the exact canonical budget RPC',async()=>{
+ const {execute,reads}=fixture();
  const response=await execute();
  assert.equal(response.status,200);
  assert.equal(response.headers.get('cache-control'),'private, no-store');
- assert.deepEqual(guardArgs,[{orgId:tenant,module:'finance',submodule:'finance.margins',action:'view',
-  requireMembership:true,allowPlatformSuperadmin:false,authorizeMembershipRoles:false}]);
  assert.deepEqual(reads,[['p6one_finance_budget_history',{p_org:tenant,p_project:project}]]);
  assert.deepEqual(await response.json(),approved);
 });
