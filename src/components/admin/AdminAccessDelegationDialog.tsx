@@ -207,7 +207,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  const billingReview=documentObject&&selected?.module_key==="finance";
  const billingEvidence=documentObject&&selected?.module_key==="documents"&&selected.permission_key==="APPROVE";
  const exactVersion=objectInput.trim();
- const objectId=documentObject?(adminDelegationObjectId(exactVersion)?exactVersion.toLowerCase():"")
+ const objectId=(documentObject||billingVisa)?(adminDelegationObjectId(exactVersion)?exactVersion.toLowerCase():"")
   :publishedOrder?publishedOrderDelegationObject(objectInput,tenantReference)
   : (projectObject?projectObjectDelegationId(objectInput,tenantReference,objectScope)
       :thirdPartyDelegationObject(objectInput,tenantReference,objectScope))??"";

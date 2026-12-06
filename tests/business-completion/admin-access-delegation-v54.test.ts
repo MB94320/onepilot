@@ -546,6 +546,8 @@ test("expense grants require separate timed READ and WRITE offers for the exact 
 });
 
 test("the independent billing visa is a dated exact offer for an issued billing document",async()=>{
+ const dialog=readFileSync("src/components/admin/AdminAccessDelegationDialog.tsx","utf8");
+ assert.match(dialog,/const objectId=\(documentObject\|\|billingVisa\)\?\(adminDelegationObjectId\(exactVersion\)/);
  const visa={module_key:"finance",permission_key:"APPROVE",scope_key:"finance.billing"};
  const offer={organization_id:tenant,user_id:user,scope_key:visa.scope_key,scope_id:project,checked_at:start,
   options:[{...visa,max_ends_at:end}]};
