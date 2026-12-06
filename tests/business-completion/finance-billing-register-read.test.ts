@@ -57,6 +57,22 @@ test('keeps unavailable issuance and zero distinct, and classifies legacy or res
  assert.equal(billingRegisterError('22023'),'cursor');
 });
 
+const issuedBdf={...source,kind:'bdf',reference:'BFA-2026-001',relatedDeliveryReferences:['BL-2026-001','BL-2026-1000']};
+
+test('related BL references are optional, exact and confined to the issued author BdF',()=>{
+ const parse=(row:unknown,kind:'bl'|'bdf'='bdf')=>readBillingRegisterPage({rows:[row],nextCursor:null},kind,1,null).rows[0];
+ assert.deepEqual(parse(issuedBdf).relatedDeliveryReferences,issuedBdf.relatedDeliveryReferences);
+ assert.equal(parse({...issuedBdf,relatedDeliveryReferences:undefined}).relatedDeliveryReferences,undefined);
+ for(const row of [{...issuedBdf,relatedDeliveryReferences:['INV-2026-001']},
+   {...issuedBdf,relatedDeliveryReferences:['BL-2026-001','BL-2026-001']},
+   {...issuedBdf,status:'draft',reference:undefined,issuedAt:undefined}]) {
+   assert.throws(()=>parse(row),/RESPONSE_INVALID/);
+ }
+ assert.throws(()=>parse({...source,relatedDeliveryReferences:['BL-2026-001']},'bl'),/RESPONSE_INVALID/);
+ assert.throws(()=>billing.readBillingSupervisionPage({rows:[{...issuedSummary,kind:'bdf',reference:'BFA-2026-001',
+   relatedDeliveryReferences:['BL-2026-001']}],nextCursor:null},'bdf',1,null),/RESPONSE_INVALID/);
+});
+
 const supervisionPage=billing.readBillingSupervisionPage({rows:[issuedSummary],nextCursor:id},'bl',1,null);
 test('COPIL reads issued summaries with exact cents and rejects author-level detail or bad cursor',()=>{
  const [document]=supervisionPage.rows;
@@ -79,14 +95,15 @@ const compiled=ts.transpileModule(readFileSync(componentPath,'utf8'),{
 const tenantId='10000000-0000-0000-0000-000000000001';
 const actorId='10000000-0000-0000-0000-000000000011';
 function renderRegister(language:'FR'|'EN',queryError?:string,activeTenant=tenantId,ordinary='legacy',
-  options:{supervision?:boolean;fetching?:boolean;supervisionAvailable?:boolean;openDrawer?:boolean}={}) {
+  options:{supervision?:boolean;fetching?:boolean;supervisionAvailable?:boolean;openDrawer?:boolean;kind?:'bl'|'bdf'}={}) {
+ const kind=options.kind??'bl';
  let queryCount=0;
  const dependencies:Record<string,unknown>={
    react:{...React,useState:(initial:unknown)=>React.useState(
      options.supervision&&initial==='authored'?'supervision':options.openDrawer&&initial===null?id:initial)},
    '@tanstack/react-query':{useQuery:({queryKey,enabled}:{queryKey:string[];enabled?:boolean})=>{
      if(queryKey[0]==='finance-billing-supervision-availability') {
-       assert.deepEqual(queryKey.slice(1),[actorId,tenantId,'bl']);
+       assert.deepEqual(queryKey.slice(1),[actorId,tenantId,kind]);
        return {isSuccess:options.supervisionAvailable===true};
      }
      if(queryKey[0]==='finance-billing-ordinary-restitution') {
@@ -96,12 +113,12 @@ function renderRegister(language:'FR'|'EN',queryError?:string,activeTenant=tenan
      queryCount++;
      assert.equal(queryKey[4],options.supervision?'supervision':'authored');
      return queryError?{error:new Error(queryError)}:{data:options.supervision?supervisionPage:
-       readBillingRegisterPage({rows:[source],nextCursor:id},'bl',1,null)};
+       readBillingRegisterPage({rows:[kind==='bdf'?issuedBdf:source],nextCursor:id},kind,1,null)};
    }},
    '@/components/p6/P6DataTable':{P6DataTable:(props:{
      rows:billing.BillingRegisterDocument[];columns:{label:string;value:(row:billing.BillingRegisterDocument)=>React.ReactNode}[];
-     canCopy:boolean;canExport:boolean;
-   })=>React.createElement('section',{'data-copy':props.canCopy,'data-export':props.canExport},props.columns.map(column=>
+     canCopy:boolean;canExport:boolean;exportConfig?:{columns?:unknown[]};
+   })=>React.createElement('section',{'data-copy':props.canCopy,'data-export':props.canExport,'data-export-cols':props.exportConfig?.columns?.length},props.columns.map(column=>
      React.createElement('p',{key:column.label},column.label,' ',column.value(props.rows[0]))))},
    '@/components/p6/P6ExportPolicy':{P6ExportPolicyProvider:({children}:{children:React.ReactNode})=>children,useP6ExportPolicy:()=>({copy:{allowed:true},allowed:false})},
    '@/components/p6/P6BusinessBadge':{P6SemanticBadge:()=>null},
@@ -121,10 +138,10 @@ function renderRegister(language:'FR'|'EN',queryError?:string,activeTenant=tenan
      React.createElement('span',{'data-evidence-tenant':props.organizationId,'data-evidence-review':props.canRecord})},
  };
  const fallback=createRequire(import.meta.url);
- const exported:{FinanceBillingDocumentRegister?:React.ComponentType<{organizationId:string;kind:'bl';projects:never[]}>}={};
+ const exported:{FinanceBillingDocumentRegister?:React.ComponentType<{organizationId:string;kind:'bl'|'bdf';projects:never[]}>}={};
  new Function('require','exports',compiled)((name:string)=>dependencies[name]??fallback(name),exported);
  assert.ok(exported.FinanceBillingDocumentRegister);
- const html=renderToStaticMarkup(React.createElement(exported.FinanceBillingDocumentRegister,{organizationId:tenantId,kind:'bl',projects:[]}));
+ const html=renderToStaticMarkup(React.createElement(exported.FinanceBillingDocumentRegister,{organizationId:tenantId,kind,projects:[]}));
  return {html,queryCount};
 }
 
@@ -145,6 +162,14 @@ test('opens the read-only PDF of the exact issued document, outside the steering
  const result=renderRegister('FR',undefined,tenantId,'allowed',{openDrawer:true});
  assert.ok(result.html.includes(`data-pdf-tenant="${tenantId}" data-pdf-id="${id}" data-pdf-reference="BL-2026-001"`));
  assert.doesNotMatch(renderRegister('FR',undefined,tenantId,'allowed',{supervision:true,openDrawer:true}).html,/data-pdf-reference/);
+});
+
+test('the author register shows associated BL references in both languages and keeps the five export columns',()=>{
+ const opts={kind:'bdf' as const};
+ assert.match(renderRegister('FR',undefined,tenantId,'allowed',opts).html,/N° BL associé BL-2026-001 · BL-2026-1000/);
+ assert.match(renderRegister('EN',undefined,tenantId,'allowed',opts).html,/Related delivery note BL-2026-001 · BL-2026-1000/);
+ assert.match(renderRegister('FR',undefined,tenantId,'allowed',opts).html,/data-export-cols="5"/);
+ assert.doesNotMatch(renderRegister('FR',undefined,tenantId,'allowed',{...opts,supervision:true}).html,/N° BL associé/);
 });
 
 test('ordinary restitution is opt-in and an explicit denial cannot fall back to legacy copy',()=>{

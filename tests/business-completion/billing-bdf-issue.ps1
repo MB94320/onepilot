@@ -21,6 +21,8 @@ $paths = @(
   "$candidates/finance-billing-bdf-allocation.sql",
   "$candidates/finance-billing-bdf-issue.sql",
   "$candidates/finance-billing-document-register.sql",
+  "$candidates/finance-billing-bdf-register-related-bl.sql",
+  "$candidates/finance-billing-bdf-register-related-bl-rollback.sql",
   "$candidates/finance-billing-bl-acceptance-disable.sql",
   "$candidates/finance-billing-bdf-issue-disable.sql",
   "$candidates/finance-billing-reference-width.sql",

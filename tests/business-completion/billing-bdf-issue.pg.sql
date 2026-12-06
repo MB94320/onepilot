@@ -106,6 +106,63 @@ BEGIN
 END
 $proof$;
 COMMIT;
+\ir ../../docs/p6one-v18/candidates/finance-billing-documents/finance-billing-bdf-register-related-bl.sql
+BEGIN;
+-- Simulate loss of just the BL's canonical authority while the BdF remains visible.
+DO $withdraw$
+DECLARE v_definition text:=replace(pg_get_functiondef('p6one_billing_drafts.read_accepted_bl_source(uuid,text,boolean)'::regprocedure),E'\r\n',E'\n');
+BEGIN
+ IF strpos(v_definition,E'BEGIN\n')=0 THEN RAISE EXCEPTION 'Missing BL reader fixture anchor'; END IF;
+ EXECUTE replace(v_definition,E'BEGIN\n',$guard$BEGIN
+ IF current_setting('p6one.test_related_bl_refused',true)=p_reference THEN
+   RAISE EXCEPTION 'Fixture denial of exact BL' USING ERRCODE='42501';
+ END IF;
+$guard$);
+END
+$withdraw$;
+SET LOCAL ROLE authenticated;
+SET LOCAL p6one.test_actor='10000000-0000-0000-0000-000000000011';
+SET LOCAL p6one.test_aal2='yes';
+SET LOCAL p6one.test_exact_scope='yes';
+SET LOCAL p6one.test_customer_read='yes';
+SET LOCAL p6one.test_export='no';
+DO $related$
+DECLARE
+ v_tenant uuid:='10000000-0000-0000-0000-000000000001';
+ v_bl text:='BL-'||extract(year FROM current_date)::integer||'-002';
+ v_bdf text:='BFA-'||extract(year FROM current_date)::integer||'-006';
+ v_page jsonb;
+BEGIN
+ v_page:=public.p6one_billing_document_register(v_tenant,'bdf');
+ IF NOT EXISTS (SELECT FROM jsonb_array_elements(v_page->'rows') row
+  WHERE row->>'reference'=v_bdf AND row->'relatedDeliveryReferences'=jsonb_build_array(v_bl)
+    AND row->>'totalCents'='3000' AND NOT (row ? 'blAllocations'))
+  OR EXISTS (SELECT FROM jsonb_array_elements(v_page->'rows') row
+    WHERE row->>'status'<>'issued' AND row ? 'relatedDeliveryReferences')
+ THEN RAISE EXCEPTION 'Author register must show only eligible official BL references and preserve totals'; END IF;
+ PERFORM set_config('p6one.test_related_bl_refused',v_bl,true);
+ v_page:=public.p6one_billing_document_register(v_tenant,'bdf');
+ IF NOT EXISTS (SELECT FROM jsonb_array_elements(v_page->'rows') row
+  WHERE row->>'reference'=v_bdf AND NOT (row ? 'relatedDeliveryReferences'))
+ THEN RAISE EXCEPTION 'Loss of BL authority must conceal the link and preserve the visible BdF'; END IF;
+ BEGIN
+  PERFORM public.p6one_billing_document_register('10000000-0000-0000-0000-000000000002','bdf');
+  RAISE EXCEPTION 'Foreign tenant BdF register allowed';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END
+$related$;
+ROLLBACK;
+\ir ../../docs/p6one-v18/candidates/finance-billing-documents/finance-billing-bdf-register-related-bl-rollback.sql
+DO $links_preserved$
+BEGIN
+ IF (SELECT count(*) FROM p6one_billing_drafts.bdf_line_allocations)<>4
+  OR EXISTS (SELECT FROM pg_proc WHERE oid='p6one_billing_drafts.read_register(uuid,text,uuid,integer)'::regprocedure
+    AND prosrc LIKE '%relatedDeliveryReferences%')
+ THEN RAISE EXCEPTION 'Projection rollback changed an allocation or left the projection'; END IF;
+ RAISE NOTICE 'PASS exact author BdF link, independent BL authority, unchanged immutable allocations and rollback';
+END
+$links_preserved$;
+
 \if :{?billing_reference_width}
 \ir billing-reference-width.pg.sql
 \elif :{?billing_tenant_mode}
