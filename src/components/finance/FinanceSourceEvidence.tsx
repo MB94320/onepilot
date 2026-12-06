@@ -42,6 +42,20 @@ type Evidence={organizationId:string;period:string;commandId:string;category:Cat
  currency:string;projectId:string|null;supplierId:string|null;documentId:string;versionId:string;bucket:string;path:string;etag:string|null;
  state:keyof typeof labels.FR.states;canUpload:boolean;canReview:boolean};
 type Intake={canReserve:boolean;documents:Evidence[]};
+
+const openingValidityMs=15*60*1000;
+
+function evidenceOpeningKey(actor:string,row:Evidence){
+ return 'p6one-finance-evidence-open:'+JSON.stringify([actor,row.organizationId,row.versionId,row.etag]);
+}
+
+function wasEvidenceOpened(actor:string,row:Evidence){
+ try{
+  const time=Number(sessionStorage.getItem(evidenceOpeningKey(actor,row)));
+  const age=Date.now()-time;
+  return time>0&&age>=0&&age<openingValidityMs;
+ }catch{return false;}
+}
 type Input={reference:string;currency:string;projectId?:string;supplierId?:string;date?:string};
 type Operation={action:'upload';file:File;input:Input;commandId:string}|{action:'resume';file:File;row:Evidence}
  |{action:'approve'|'reject';row:Evidence}|{action:'preview';row:Evidence};
@@ -97,11 +111,13 @@ export function FinanceSourceEvidence({tenant,actor,period,language,kind}:{
    const {data,error}=await db.storage.from(bucket).download(action.row.path);
    if(error||!data)throw Error('FINANCE_SOURCE_EVIDENCE_UNAVAILABLE');
    await assertBillingBlEvidencePdf(data);
-   setPreview({row:action.row,url:URL.createObjectURL(data)});setOpened(false);setChecked(false);
+   setPreview({row:action.row,url:URL.createObjectURL(data)});
+   setOpened(wasEvidenceOpened(actor,action.row));setChecked(false);
    return;
   }
   if(action.action==='approve'||action.action==='reject'){
    confirmEvidence(await request(scope,action.action,action.row.commandId,undefined,action.row.etag),scope);
+   try{sessionStorage.removeItem(evidenceOpeningKey(actor,action.row));}catch{/* storage can be disabled */}
    setPreview(null);setOpened(false);setChecked(false);
    return;
   }
@@ -168,7 +184,10 @@ export function FinanceSourceEvidence({tenant,actor,period,language,kind}:{
     {row.etag&&(row.canReview||row.state==='approved')&&<P6Button disabled={operation.isPending}
      onClick={()=>operation.mutate({action:'preview',row})}>{copy.prepare}</P6Button>}
     {activePreview?.row.versionId===row.versionId&&activePreview.row.etag===row.etag&&<div className="space-y-2">
-     <a className="underline" href={activePreview.url} target="_blank" rel="noreferrer" onClick={()=>setOpened(true)}>{copy.open}</a>
+     <a className="underline" href={activePreview.url} target="_blank" rel="noreferrer" onClick={()=>{
+      try{sessionStorage.setItem(evidenceOpeningKey(actor,row),String(Date.now()));}catch{/* keep the current review usable */}
+      setOpened(true);
+     }}>{copy.open}</a>
      {row.canReview&&<>
       <label className="block"><input type="checkbox" checked={checked} disabled={!opened||operation.isPending}
        onChange={event=>setChecked(event.target.checked)}/> {copy.checked}</label>
