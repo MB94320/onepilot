@@ -2,7 +2,7 @@
 
 ## Reprise et ordre des jalons
 
-Lire le [programme maître](P6ONE_PROGRAM_MASTER_L0_L12.md), l’[état canonique](P6ONE_PROGRAM_STATE.json), le [registre des écarts](P6ONE_GAP_REGISTER.md) et le [registre des preuves](P6ONE_PROOF_REGISTRY.csv). Reprendre au dernier SHA servi et au dernier scénario valable. Au point initial V10.5, Administration est à 15/23 PASS, matrice `771beb4`, DEMO `6ae5c1a`, rollback `4eff8fd`. Administration est clôturée techniquement. Le mandat en cours couvre les dix écarts Finance de la matrice `8c6921c7` et se termine à 28/28 PASS avec bilan Founder. La méthode s’applique aussi à la qualification finale et aux développements P6ONE Services.
+Lire le [programme maître](P6ONE_PROGRAM_MASTER_L0_L12.md), l’[état canonique](P6ONE_PROGRAM_STATE.json), le [registre des écarts](P6ONE_GAP_REGISTER.md) et le [registre des preuves](P6ONE_PROOF_REGISTRY.csv). Reprendre au dernier SHA servi et au dernier scénario valable. Au point initial V10.5, Administration est à 15/23 PASS, matrice `771beb4`, DEMO `6ae5c1a`, rollback `4eff8fd`. Administration est clôturée techniquement. Le mandat Finance reprend les exigences encore ouvertes dans le registre canonique et se termine à 28/28 PASS avec bilan Founder. La méthode s’applique aussi à la qualification finale et aux développements P6ONE Services.
 
 ## Réalisation
 
@@ -15,6 +15,15 @@ Lire le [programme maître](P6ONE_PROGRAM_MASTER_L0_L12.md), l’[état canoniqu
 - Pyramide par impact. Exécuter unités, intégration, PostgreSQL, RLS et Playwright selon les contrats touchés. Réserver les vérifications manuelles à la Golden UI et aux actions qui l’exigent. Réutiliser les preuves compatibles et qualifier entièrement le module avant clôture.
 - Grouper les scénarios métier et réutiliser les acteurs synthétiques établis, dont NEXA reader AAL2. Vérifier calculs, statuts, persistance, droits, refus, audit et restitutions via les vrais services. Utiliser une preuve pour plusieurs exigences seulement si elle démontre leurs critères. Garder la qualification visuelle représentative, FR/EN, clair/sombre et responsive.
 - Mesurer sur le serveur réel avec version, parcours, conditions et taille d’échantillon. Cibles initiales à évaluer, page métier sous 2 s, API simple p95 sous 500 ms, analyse complexe sous 3 s quand raisonnable. Corriger les coûts mesurés. Cloisonner tout cache par acteur et tenant et tenir compte des licences, périmètres, échéances et révocations.
+
+### Sobriété Supabase
+
+- Exécuter migrations et retours arrière, tests SQL répétitifs, calculs, charge et concurrence sur une base isolée ou en CI. Réserver DEMO aux parcours représentatifs, au SHA servi, aux droits réels et aux restitutions. Une seule coordination exécute les recettes hébergées. Réduire la concurrence et les relances quand la pression augmente.
+- Avant toute optimisation, conserver la date de remise à zéro, la fenêtre et les compteurs disponibles. Prioriser temps cumulé, appels, temps moyen et blocs temporaires par RPC. Relier les coûts aux appels React et API observés. Comparer les deltas sur un parcours et une fenêtre équivalents.
+- Éliminer les appels dupliqués démontrés en conservant les contrôles du moteur canonique. Tout partage de résultats doit respecter acteur, tenant, objet, durée, AAL et révocation. Qualifier les propositions SQL sur des mesures. Préserver les audits, les protections et l’isolation.
+- Conserver le plan gratuit, le compute, le disque et les paramètres globaux. Présenter l’option minimale au Founder si une limite mesurée empêche la recette. Une dépense et une modification de paramètres globaux requièrent un accord explicite.
+
+Référence DEMO du 6 décembre 2026. Base de 37 598 899 octets, 41 907 fichiers temporaires et 166 951 356 107 octets temporaires cumulés depuis le 13 novembre. Les requêtes encore présentes dans pg_stat_statements attribuent 54 378 496 octets depuis sa remise à zéro du 22 novembre. La fenêtre et les entrées retenues diffèrent. Les trois RPC Administration relevées servent de référence pour une mesure ciblée, sans attribution du cumul global.
 
 ## Promotion et clôture
 
