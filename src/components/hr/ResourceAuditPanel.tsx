@@ -17,7 +17,7 @@ export function ResourceAuditPanel({organizationId,employeeId,entityId,entityTyp
  const recruitmentHistory=recruitmentRecord===true;
  const skillAssessmentHistory=entityTypes?.length===1&&entityTypes[0]==='skill_assessment';
  const source=recruitmentHistory?'recruitment':skillAssessmentHistory?'skill-assessment':'resource';
- const exactScope=source==='recruitment'?Boolean(entityId):source==='skill-assessment'?Boolean(employeeId&&entityId):true;
+ const exactScope=source!=='recruitment'||Boolean(entityId);
  const query=useQuery({queryKey:['resource-server-audit',source,organizationId,employeeId,entityId,entityTypes],enabled:exactScope,queryFn:async()=>{
   if(source==='recruitment'){
    if(!entityId)return [];
@@ -26,11 +26,12 @@ export function ResourceAuditPanel({organizationId,employeeId,entityId,entityTyp
    return (result.data??[]) as unknown as ResourceAuditRow[];
   }
   if(source==='skill-assessment'){
-   if(!employeeId||!entityId)return [];
-   const result=await db.from('hr_audit_logs' as never)
+   let request=db.from('hr_audit_logs' as never)
     .select('id,organization_id,employee_id,entity_type,entity_id,action,performed_by,performed_at')
-    .eq('organization_id',organizationId).eq('employee_id',employeeId).eq('entity_type','skill_assessment').eq('entity_id',entityId)
-    .order('performed_at',{ascending:false}).limit(30);
+    .eq('organization_id',organizationId).eq('entity_type','skill_assessment');
+   if(employeeId)request=request.eq('employee_id',employeeId);
+   if(entityId)request=request.eq('entity_id',entityId);
+   const result=await request.order('performed_at',{ascending:false}).limit(30);
    if(result.error)throw Error('HR_AUDIT_READ_FAILED');
    return ((result.data??[]) as unknown as Omit<ResourceAuditRow,'performed_by_name'>[])
     .map(row=>({...row,performed_by_name:null}));

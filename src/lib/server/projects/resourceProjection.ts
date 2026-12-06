@@ -5,6 +5,8 @@ import {isEligibleEmployee,type ResourcePerson,type ResourceSources,type Resourc
 import {resourceTimeEntries} from '@/lib/hr/resourceTime';
 import {projectWorkloadChartProjection} from '@/lib/projects/projectWorkloadChartProjection';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
+import {readResourceCapacityAbsences} from '@/lib/hr/resourceCapacityAbsencesSource';
+import {resourceSourceFailureKind} from '@/lib/hr/resourceSourceAvailability';
 import {missingResourceCapacityRpc} from '@/lib/hr/resourceSourceCompatibility';
 import type {ResourceTaskPlan} from '@/lib/hr/resourceTaskPlans';
 import {requireOrganizationAccess} from '@/lib/server/authorization/requireOrganizationAccess';
@@ -24,10 +26,10 @@ type CapacityInputs=Pick<ResourceSources,'contracts'|'absences'|'schedules'|'cal
 };
 type Db=Awaited<ReturnType<typeof createClient>>;
 
-async function readCapacityInputs(db:Db,tenantId:string,from:string,to:string):Promise<CapacityInputs>{
+async function readCapacityInputs(db:Db,tenantId:string,from:string,to:string,employeeIds:readonly string[]):Promise<CapacityInputs>{
  const [contracts,absences,assignments,employees,people,schedules,calendars,holidays]=await Promise.all([
   db.from('hr_employee_contracts').select('employee_id,status,is_primary,start_date,end_date,weekly_hours,daily_working_hours,activity_rate,working_time_type,work_schedule_id,weekly_pattern,weekly_work_pattern').eq('organization_id',tenantId),
-  db.rpc('p6one_hr_capacity_absences' as never,{p_organization_id:tenantId,p_from:from,p_to:to} as never),
+  readResourceCapacityAbsences(tenantId,employeeIds,{from,to},args=>db.rpc('p6one_hr_capacity_absences' as never,args as never)),
   db.from('project_staffing_assignments').select('employee_id,project_id,assignment_status,start_date,end_date,planned_hours').eq('organization_id',tenantId).in('assignment_status',['planned','confirmed','active']),
   db.from('project_staffing_employee_overview').select('employee_id,is_active,employment_status').eq('organization_id',tenantId),
   db.from('hr_employees').select('id,site_id,country_code,arrival_date,departure_date,site:hr_sites(country_code)').eq('organization_id',tenantId),
@@ -36,7 +38,8 @@ async function readCapacityInputs(db:Db,tenantId:string,from:string,to:string):P
   db.from('hr_holidays').select('calendar_id,holiday_date,is_working_day,hours_override').eq('organization_id',tenantId),
  ]);
  if(missingResourceCapacityRpc(absences.error))throw Error('RESOURCE_CAPACITY_ABSENCES_UNAVAILABLE');
- if([contracts,absences,assignments,employees,people,schedules,calendars,holidays].some(result=>result.error||Array.isArray(result.data)&&result.data.length>=1000))throw Error('RESOURCE_SOURCE_UNAVAILABLE');
+ if(resourceSourceFailureKind(absences.error)==='permission')throw Error('RESOURCE_READ_DENIED');
+ if(absences.error||[contracts,assignments,employees,people,schedules,calendars,holidays].some(result=>result.error||Array.isArray(result.data)&&result.data.length>=1000))throw Error('RESOURCE_SOURCE_UNAVAILABLE');
  const byId=new Map(people.data?.map(row=>[row.id,row]));
  return {
   contracts:contracts.data??[],absences:absences.data??[],assignments:assignments.data??[],
@@ -52,7 +55,7 @@ export async function readProjectResourceProjection(db:Awaited<ReturnType<typeof
  const starts=tasks.map(task=>task.startDate).filter(Boolean).sort();const ends=tasks.map(task=>task.dueDate).filter(Boolean).sort();
  if(!starts.length||!ends.length)throw Error('RESOURCE_HORIZON_UNAVAILABLE');
  const [capacity,entries,taskPlans]=await Promise.all([
-  readCapacityInputs(db,tenantId,starts[0],ends.at(-1)!),
+  readCapacityInputs(db,tenantId,starts[0],ends.at(-1)!,people.map(person=>person.id)),
   db.from('hr_time_activity_entries').select('employee_id,canonical_project_id,activity_date,total_hours,validation_manager_status,manager_validated_at,archived_at').eq('organization_id',tenantId).eq('canonical_project_id',projectId).eq('validation_manager_status','approved').is('archived_at',null),
   resourcePagedCollection<ResourceTaskPlan>((from,to)=>db.from('project_tasks').select('id,project_id,parent_task_id,task_kind,status,archived_at,assignee_employee_id,start_date,due_date,planned_hours',{count:'exact'}).eq('organization_id',tenantId).eq('project_id',projectId).order('id').range(from,to),row=>row.id)
    .then(rows=>({available:true,rows,reason:null})).catch(()=>({available:false,rows:[] as ResourceTaskPlan[],reason:'Planning Projet inaccessible ou incomplet ; aucun remplacement par la charge affectée.'})),

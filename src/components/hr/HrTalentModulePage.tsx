@@ -1,4 +1,5 @@
-"use client";
+'use client';
+import dynamic from 'next/dynamic';
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import {assertResourceCollectionComplete} from '@/lib/hr/resourceCollection';
 import {missingResourceColumn} from '@/lib/hr/resourceSourceCompatibility';
@@ -131,6 +132,7 @@ const talentWorkspaceDefaults={...emptyFilters,tab:'main',library_view:'resource
 const skillsWorkspaceDefaults={...talentWorkspaceDefaults,tab:'library'};
 const skillLibraryViews=['resource','matrix','catalog'] as const;
 
+const ResourceSkillsMap=dynamic(()=>import('./ResourceSkillsMap').then(module=>module.ResourceSkillsMap));
 const selectClassName = goldenDatasetSelectClassName;
 
 const levelShortLabels = ["N0", "N1", "N2", "N3", "N4"];
@@ -1034,6 +1036,10 @@ function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; m
       {projectedSkills&&<NexaFounderSkillsAssessment orgId={orgId} catalog={data.catalog} search={filters.search}/>}
       {!projectedSkills&&activeTab==='assessments'&&moduleKey==='skills'&&<SkillResourceTable rows={filteredRows} onOpen={row=>openSkillWorkspace(row.employee_id)} onArchive={row=>archiveMutation.mutate(row)} onRestore={row=>restoreMutation.mutate(row)} onDecide={setSkillDecision}/>}
       {activeTab === "graphs" && <GraphsPanel moduleKey={moduleKey} rows={filteredRows} catalog={data.catalog.filter(skill=>(filters.module==='all'||skill.family===filters.module)&&(filters.submodule==='all'||skill.category===filters.submodule))} needs={data.needs} links={data.needSkills} requirementsAvailable={data.canonicalRequirementsAvailable} population={data.employees.filter(person=>(filters.resource==='all'||person.id===filters.resource)&&(filters.department==='all'||getEmployeeDepartment(person)===filters.department)).length} onOpenSkill={skills?openRadarSkill:undefined} /> }
+      {activeTab==='graphs'&&skills&&capabilities.canRead&&<ResourceSkillsMap
+        organizationId={data.organization.id} people={data.employees} assessments={data.rows} catalog={data.catalog}
+        eligible={assessmentScope==='all'} canExport={capabilities.canExport}
+        onOpenMatrix={()=>setWorkspace({tab:'library',library_view:'matrix',library_skill:'',library_origin:''})}/>}
       {activeTab === "library" && <ResourceSkillLibraryWorkspace organizationId={data.organization.id} view={libraryView} requirementsAvailable={data.canonicalRequirementsAvailable} allCatalog={data.catalog} onReturnToRadar={libraryView==='catalog'&&workspace.library_origin==='radar'?returnToRadar:undefined} onEditingChange={setSkillsEditing} onSaved={async()=>{await Promise.all([queryClient.invalidateQueries({queryKey:["hr-talent-module","skills",orgId]}, {throwOnError:true}),queryClient.invalidateQueries({queryKey:["rh-skill-matrix-observations",data.organization.id]})]);}} catalog={visibleLibraryCatalog} rows={data.rows} people={data.employees} needs={data.needs} links={data.needSkills}/>}
       {activeTab === "alerts" && <AlertsPanel moduleKey={moduleKey} rows={filteredRows} onOpen={row=>{if(moduleKey==='skills')openSkillWorkspace(row.employee_id);else{setSelectedReview(row);setShowCreateModal(true);}}} />}
     </P6PageShell>

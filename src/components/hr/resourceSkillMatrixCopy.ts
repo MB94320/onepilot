@@ -12,6 +12,10 @@ const fr={
  projectUnavailable:'Projet indisponible',projectDetail:'Le projet sélectionné ne figure pas parmi les besoins ouverts accessibles.',
  resetProject:'Tous les besoins ouverts',resetComparison:'Revenir au niveau actuel',unavailableProjectOption:'Projet sélectionné indisponible',
  readError:'Les évaluations du périmètre ne sont pas entièrement accessibles.',
+ versatilityTitle:'Polyvalence des ressources affichées',
+ versatilityCoverage:(proven:string,assessed:string,total:string,chapters:string)=>`${proven} compétences validées N1+ · ${assessed}/${total} niveaux attestés · ${chapters} chapitres couverts`,
+ versatilityHelp:'Seules les validations encore valides entrent dans le calcul. Un niveau N0 est attesté sans compter comme compétence acquise.',
+ openAssessment:(name:string)=>`Ouvrir l’évaluation de ${name}`,
 };
 const en:typeof fr={
  title:'Skills matrix',skill:'Skill',measure:'Measure',job:'Job',allJobs:'All jobs',missingJob:'Job not provided',
@@ -25,6 +29,10 @@ const en:typeof fr={
  projectUnavailable:'Project unavailable',projectDetail:'The selected project is absent from the accessible open staffing needs.',
  resetProject:'All open needs',resetComparison:'Return to current levels',unavailableProjectOption:'Selected project unavailable',
  readError:'The assessments in this scope could not all be read.',
+ versatilityTitle:'Versatility for displayed resources',
+ versatilityCoverage:(proven:string,assessed:string,total:string,chapters:string)=>`${proven} validated L1+ skills · ${assessed}/${total} attested levels · ${chapters} chapters covered`,
+ versatilityHelp:'Only current validations are counted. An attested L0 does not count as an acquired skill.',
+ openAssessment:(name:string)=>`Open the assessment for ${name}`,
 };
 
 export const resourceSkillMatrixCopy=(locale:'fr'|'en')=>locale==='en'?en:fr;

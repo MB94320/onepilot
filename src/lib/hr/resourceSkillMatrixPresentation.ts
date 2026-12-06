@@ -48,3 +48,27 @@ export function resourceSkillMatrixCell(assessment:ResourceSkillMatrixAssessment
  const level=resourceSkillLevel(dimension==='initial'?assessment?.initial_level:dimension==='target'?assessment?.target_level:current);
  return {label:level===null?(en?'Not provided':'Non renseigné'):`N${level}${dimension==='current'?' · '+status:''}`,tone:dimension==='current'?validation?.tone??'neutral' as const:'neutral' as const,gap};
 }
+
+/** Coverage of the skills actually shown in a matrix column. An absent,
+ * disputed, expired or declared observation never counts as competence. */
+export function resourceSkillMatrixVersatility(
+ skills: readonly {id:string;family?:string|null}[],
+ employeeId:string,
+ assessments:ReadonlyMap<string,ResourceSkillMatrixAssessment|null>,
+ asOf:ReadonlyMap<string,string>,
+){
+ const uniqueSkills=new Map(skills.map(skill=>[skill.id,skill]));
+ const families=new Set<string>();
+ let assessed=0,proven=0;
+ for(const skill of uniqueSkills.values()){
+  const assessment=assessments.get(JSON.stringify([employeeId,skill.id]));
+  if(!assessment)continue;
+  const level=resourceSkillLevel(assessment.current_level);
+  if(level===null||!resourceSkillValidation(assessment,asOf.get(skill.id)).validated)continue;
+  assessed++;
+  if(level===0)continue;
+  proven++;
+  if(skill.family?.trim())families.add(skill.family.trim());
+ }
+ return {proven,assessed,chapters:families.size,total:uniqueSkills.size};
+}

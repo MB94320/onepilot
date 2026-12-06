@@ -1,5 +1,5 @@
 'use client';
-import {useMemo} from 'react';
+import {useMemo,useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {createClient} from '@/lib/supabase/client';
 import {P6ActionMenu,P6Button,P6CoverageNotice,P6SemanticBadge} from '@/components/p6/P6Primitives';
@@ -8,15 +8,16 @@ import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {formatP6Number} from '@/lib/p6-ui/formatters';
 import {resourceSkillAssessmentIndex,resourceSkillColumns} from '@/lib/hr/resourceSkills';
-import {resourceSkillMatrixCell,resourceSkillMatrixScope,resourceSkillRequirementLevels,resourceSkillRequirementDate,type ResourceSkillMatrixAssessment,type ResourceSkillMatrixDimension,type ResourceSkillNeed,type ResourceSkillNeedLink} from '@/lib/hr/resourceSkillMatrixPresentation';
+import {resourceSkillMatrixCell,resourceSkillMatrixScope,resourceSkillRequirementLevels,resourceSkillRequirementDate,resourceSkillMatrixVersatility,type ResourceSkillMatrixAssessment,type ResourceSkillMatrixDimension,type ResourceSkillNeed,type ResourceSkillNeedLink} from '@/lib/hr/resourceSkillMatrixPresentation';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {ResourceDataTable} from './ResourceDataTable';
 import {useResourceCapabilities} from './ResourceCapabilities';
 import {resourceSkillMatrixCopy} from './resourceSkillMatrixCopy';
 type Skill={id:string;name:string;family?:string|null;category?:string|null};
 type Person={id:string;full_name?:string|null;employee_number?:string|null;job_id?:string|null;job_name?:string|null};
-export function ResourceSkillMatrix({organizationId,catalog,assessments,people,needs,links,fixedProject,requirementsAvailable=true,initialDimension='current',onSkill}:{organizationId?:string;initialDimension?:ResourceSkillMatrixDimension;requirementsAvailable?:boolean;fixedProject?:Readonly<{id:string;label:string}>;catalog:Skill[];assessments:ResourceSkillMatrixAssessment[];people:Person[];needs:ResourceSkillNeed[];links:ResourceSkillNeedLink[];onSkill:(id:string)=>void}){
+export function ResourceSkillMatrix({organizationId,catalog,assessments,people,needs,links,fixedProject,requirementsAvailable=true,initialDimension='current',onSkill,onResource}:{organizationId?:string;initialDimension?:ResourceSkillMatrixDimension;requirementsAvailable?:boolean;fixedProject?:Readonly<{id:string;label:string}>;catalog:Skill[];assessments:ResourceSkillMatrixAssessment[];people:Person[];needs:ResourceSkillNeed[];links:ResourceSkillNeedLink[];onSkill:(id:string)=>void;onResource?:(id:string)=>void}){
  const cap=useResourceCapabilities();
+ const [showVersatility,setShowVersatility]=useState(false);
  const locale=useP6SelectorLanguage()==='EN'?'en':'fr';
  const copy=resourceSkillMatrixCopy(locale);
  const number=(value:number)=>formatP6Number(value,{locale});
@@ -40,6 +41,8 @@ export function ResourceSkillMatrix({organizationId,catalog,assessments,people,n
  const requirements=resourceSkillRequirementLevels(openNeeds,links,projectScope);
  const result=(skill:Skill,personId:string,view=dimension)=>{const key=JSON.stringify([personId,skill.id]);return resourceSkillMatrixCell(index.get(key),view,requirements.get(skill.id),index.has(key)&&index.get(key)===null,view==='gap'?resourceSkillRequirementDate(needs,projectScope,undefined,skill.id,links):undefined,locale,Boolean(organizationId||fixedProject));};
  const rows=catalog.filter(skill=>(projectScope==='all'||requirements.has(skill.id))&&(gapScope==='all'||visible.some(person=>{const gap=result(skill,person.id,'gap').gap;return gapScope==='unknown'?requirements.has(skill.id)&&gap===null:gap!==null&&gap>0;})));
+ const horizon=new Map(showVersatility&&projectScope!=='all'?rows.map(skill=>[skill.id,resourceSkillRequirementDate(openNeeds,projectScope,undefined,skill.id,links)]):[]);
+ const versatility=showVersatility?visible.map(person=>({person,coverage:resourceSkillMatrixVersatility(rows,person.id,index,horizon)})):[];
  const resetComparison=()=>setScope({matrix_dimension:'current',matrix_project:'all',matrix_gaps:'all',matrix_page:'0'});
  const controls=<div className="space-y-3">
   <div className="flex flex-wrap items-end gap-3 text-xs">
@@ -54,7 +57,19 @@ export function ResourceSkillMatrix({organizationId,catalog,assessments,people,n
   {state==='project-unavailable'?<P6CoverageNotice title={copy.projectUnavailable} tone="warning" action={<P6Button onClick={()=>setScope({matrix_project:'all',matrix_page:'0'})}>{copy.resetProject}</P6Button>}>{copy.projectDetail}</P6CoverageNotice>
    :<P6CoverageNotice title={copy.requirementsUnavailable} tone="warning" action={<P6Button onClick={resetComparison}>{copy.resetComparison}</P6Button>}>{copy.requirementsDetail}</P6CoverageNotice>}
  </div>;
- return <div className="space-y-3">{controls}<ResourceDataTable<Skill> label={copy.title} rows={rows} loading={!!organizationId&&observations.isLoading} error={observations.error?copy.readError:undefined} onRetry={()=>void observations.refetch()} contextKey={'rh-skill-matrix-'+dimension} minWidthClassName="min-w-[760px]" stickyActions canCopy={cap.canExport&&!observations.error} canExport={cap.canExport&&!observations.error}
+ return <div className="space-y-3">{controls}
+  {visible.length>0&&rows.length>0&&(!organizationId||observations.isSuccess)&&!observations.isError&&
+   <details className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700" onToggle={event=>setShowVersatility(event.currentTarget.open)}>
+    <summary className="cursor-pointer font-medium">{copy.versatilityTitle}</summary>
+    <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{copy.versatilityHelp}</p>
+    <ul className="mt-2 divide-y divide-slate-200 dark:divide-slate-700">
+     {versatility.map(({person,coverage})=><li className="flex flex-wrap items-center justify-between gap-2 py-2" key={person.id}>
+      <div><p className="font-medium">{person.label}</p><p className="text-xs">{copy.versatilityCoverage(number(coverage.proven),number(coverage.assessed),number(coverage.total),number(coverage.chapters))}</p></div>
+      {cap.canRead&&onResource&&<P6Button variant="secondary" onClick={()=>onResource(person.id)}>{copy.openAssessment(person.label)}</P6Button>}
+     </li>)}
+    </ul>
+   </details>}
+  <ResourceDataTable<Skill> label={copy.title} rows={rows} loading={!!organizationId&&observations.isLoading} error={observations.error?copy.readError:undefined} onRetry={()=>void observations.refetch()} contextKey={'rh-skill-matrix-'+dimension} minWidthClassName="min-w-[760px]" stickyActions canCopy={cap.canExport&&!observations.error} canExport={cap.canExport&&!observations.error}
    legend={copy.legend}
    columns={[{key:'name',label:copy.skill,value:s=>s.name,filter:{kind:'text'},headerClassName:'w-52 min-w-52 max-w-52',cellClassName:'w-52 min-w-52 max-w-52'},...visible.map(person=>({key:'person-'+person.id,label:person.label,value:(skill:Skill)=>result(skill,person.id).label,headerClassName:'w-36 min-w-36 max-w-36 [&_button]:whitespace-normal [&_button]:break-words',cellClassName:'w-36 min-w-36 max-w-36',render:(skill:Skill)=>{const value=result(skill,person.id);return <P6SemanticBadge label={value.label} tone={value.tone}/>;}}))]}
    actions={skill=><P6ActionMenu label={skill.name} onView={()=>onSkill(skill.id)}/>}/></div>;

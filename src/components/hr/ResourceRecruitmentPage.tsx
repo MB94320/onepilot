@@ -12,6 +12,7 @@ import {P6KpiGrid,P6PageShell,P6PageHeader,P6ActionMenu,P6FilterBar,P6Button,P6E
 import {P6Kanban} from '@/components/p6/P6Kanban';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {createClient} from '@/lib/supabase/client';
+import {useAuth} from '@/lib/AuthContext';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {recruitmentAge,recruitmentAlerts,recruitmentHasRecordedTrial,recruitmentAnalytics,recruitmentStageTone,recruitmentScope,recruitmentOnboardingHandoff,recruitmentPipeline,recruitmentResourceHandoff,recruitmentSelection,recruitmentStageLabels,recruitmentTerminal,type RecruitmentRecord} from '@/lib/hr/resourceRecruitment';
 import {ResourceDataTable} from './ResourceDataTable';
@@ -30,23 +31,43 @@ export type ResourceRecruitmentData={organization:{id:string;name:string};userId
 const db=createClient();
 const label=(row:RecruitmentRecord)=>recruitmentStageLabels[String(row.stage??row.status)]??'État non disponible';
 const text=(value:unknown)=>typeof value==='string'&&value.trim()?value:'Non renseigné';
-async function loadData(reference:string):Promise<ResourceRecruitmentData>{
- const user=await db.auth.getUser();if(user.error||!user.data.user)throw Error('Votre session n’est plus disponible. Reconnectez-vous normalement.');
+async function loadData(reference:string,actor:string):Promise<ResourceRecruitmentData>{
+ const user=await db.auth.getUser();if(user.error||user.data.user?.id!==actor)throw Error('Votre session n’est plus disponible. Reconnectez-vous normalement.');
  const base=db.from('organizations').select('id,name');const org=await (/^[a-f0-9-]{36}$/i.test(reference)?base.eq('id',reference):base.eq('slug',reference)).single();
  if(org.error||!org.data)throw Error('Le périmètre n’est pas accessible.');
  const rows=async<T extends {id:string}>(table:string,columns:string)=>resourcePagedCollection<T>(async(from,to)=>{const result=await db.from(table as never).select(columns,{count:'exact'}).eq('organization_id',org.data.id).order('id').range(from,to);return {data:result.data as unknown as T[]|null,count:result.count,error:result.error};},row=>row.id);
- const [requisitions,applications,employees,contracts,onboarding,needs]=await Promise.all([
+ const referenceData=async()=>{
+  const result=await db.rpc('p6one_hr_recruitment_references' as never,{p_organization_id:org.data.id} as never);
+  if(result.error){
+   if(result.status!==404||result.error.code!=='PGRST202'||!/function\s+(?:public\.)?p6one_hr_recruitment_references\s*\(/i.test(result.error.message)){
+    throw Error('Les références du recrutement ne sont pas accessibles dans votre périmètre.');
+   }
+   const [employees,contracts,onboarding]=await Promise.all([
+    rows<Reference>('hr_employee_overview','id,full_name,employee_number'),
+    rows<Reference>('hr_employee_contracts','id,employee_id,start_date,end_date,probation_start_date,probation_end_date,status'),
+    rows<Reference>('hr_onboarding_plans','id,employee_id,start_date,end_date:target_end_date,status,archived_at'),
+   ]);
+   return {employees,contracts,onboarding};
+  }
+  const value=result.data as (Pick<ResourceRecruitmentData,'employees'|'contracts'|'onboarding'>&{organizationId:string})|null;
+  if(value?.organizationId!==org.data.id||[value.employees,value.contracts,value.onboarding].some(items=>!Array.isArray(items)||items.some(item=>!item||typeof item.id!=='string'))){
+   throw Error('Les références du recrutement n’ont pas pu être confirmées. Rechargez la page.');
+  }
+  return {employees:value.employees,contracts:value.contracts,onboarding:value.onboarding};
+ };
+ const [requisitions,applications,references,needs]=await Promise.all([
   rows<RecruitmentRecord>('hr_recruitment_requisitions','*'),rows<RecruitmentRecord>('hr_recruitment_applications','*'),
-  rows<Reference>('hr_employee_overview','id,full_name,employee_number'),rows<Reference>('hr_employee_contracts','id,employee_id,start_date,end_date,probation_start_date,probation_end_date,status'),
-  rows<Reference>('hr_onboarding_plans','id,employee_id,start_date,end_date:target_end_date,status,archived_at'),rows<Reference>('project_staffing_needs','id,title'),
+  referenceData(),rows<Reference>('project_staffing_needs','id,title'),
  ]);
- return {organization:org.data,userId:user.data.user.id,requisitions,applications,employees,contracts,onboarding,needs};
+ return {organization:org.data,userId:user.data.user.id,requisitions,applications,...references,needs};
 }
 export function ResourceRecruitmentPage({params}:{params:Promise<{orgId:string}>}){
  const {orgId}=use(params),cap=useResourceCapabilities();
+ const {rawUser,isLoadingAuth}=useAuth();
+ const actor=rawUser?.id;
  const [context,setContext]=useWorkspaceQuery({view:'applications',record:'',kind:'application',draft:'',resource:'',onboarding:'',scopeNeed:'all',scopeManager:'all',scopeRecruiter:'all',scopeStage:'all',scopeSearch:''},{scopeNeed:'recruit_need',scopeManager:'recruit_manager',scopeRecruiter:'recruit_recruiter',scopeStage:'recruit_stage',scopeSearch:'recruit_search',view:'recruit_view',record:'recruit_record',kind:'recruit_kind',draft:'recruit_draft',resource:'recruit_resource',onboarding:'recruit_onboarding'});
- const query=useQuery({queryKey:['rh-recruitment',orgId],queryFn:()=>loadData(orgId)});
- if(query.isLoading)return <P6Loading label="Chargement du recrutement autorisé…"/>;
+ const query=useQuery({queryKey:['rh-recruitment',orgId,actor],enabled:Boolean(actor),queryFn:()=>actor?loadData(orgId,actor):Promise.reject(Error('Votre session n’est plus disponible.'))});
+ if(isLoadingAuth||query.isLoading)return <P6Loading label="Chargement du recrutement autorisé…"/>;
  if(query.error||!query.data)return <P6EmptyState title="Recrutement indisponible" description={query.error?.message??'Le périmètre complet n’est pas accessible.'} action={<P6Button onClick={()=>void query.refetch()}>Réessayer</P6Button>}/>;
  const data=query.data,today=new Date(),iso=[today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-');
  const people=new Map(data.employees.map(person=>[person.id,person.full_name??person.employee_number??'Ressource non renseignée'])),needs=new Map(data.requisitions.map(req=>[req.id,req]));

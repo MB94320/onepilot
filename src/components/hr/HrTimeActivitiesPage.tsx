@@ -5,6 +5,7 @@ import {useSearchParams} from 'next/navigation';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {optionalTimeRows} from '@/lib/hr/resourceTimeRead';
+import {readResourceCapacityAbsences} from '@/lib/hr/resourceCapacityAbsencesSource';
 import {BusinessWorkflowNav} from '@/components/layout/BusinessLocalNav';
 import {archiveTimeEntries,correctOwnRejectedTimeProject,decideTimeEntries,readTimeDecisionHistory,restoreTimeEntries,saveTimeEntries,submitOwnTimeEntry,type TimeDecisionHistoryRow,type TimeSaveCommand} from '@/lib/hr/saveTimeEntries';
 import {GovernedResourceChartCard as HrChartCard,ResourceTimeProjectHoursChart} from './ResourceChartCard';
@@ -124,7 +125,6 @@ type Assignment = {
   end_date?: string | null;
 };
 type Absence = {
-  id: string;
   employee_id: string;
   start_date: string;
   end_date: string;
@@ -398,7 +398,6 @@ async function loadTimeData(slugOrId: string): Promise<TimeData> {
     entryRows,
     projectResult,
     assignmentResult,
-    absenceResult,
     holidayResult,
     contractsResult,schedulesResult,calendarsResult,peopleResult,authResult,
   ] = await Promise.all([
@@ -420,8 +419,6 @@ async function loadTimeData(slugOrId: string): Promise<TimeData> {
       .eq("organization_id", organization.id)
       .in("assignment_status", [...staffingTimeEligibleStatuses])
       .limit(5000),
-    supabase.rpc('p6one_hr_capacity_absences' as never,{p_organization_id:organization.id} as never)
-      .limit(5000),
     supabase.from("hr_holidays")
       .select(
         "id, calendar_id, holiday_date, name, is_working_day, hours_override",
@@ -438,7 +435,6 @@ async function loadTimeData(slugOrId: string): Promise<TimeData> {
     supabase.from('hr_employees').select('id,user_id,first_name,last_name,employee_number,site_id,country_code,arrival_date,departure_date,site:hr_sites(country_code)').eq('organization_id',organization.id),
     supabase.auth.getUser(),
   ]);
-  const missingAbsences = missingResourceCapacityRpc(absenceResult.error);
   const error=resourceSourceUnavailable([{source:'Session',error:authResult.error||(!authResult.data.user&&Error('Session indisponible'))}]);
   if(error)throw error;
   const employeeSource=optionalTimeRows('Ressources',employeeResult);
@@ -452,14 +448,19 @@ async function loadTimeData(slugOrId: string): Promise<TimeData> {
   const peopleSource=optionalTimeRows('Références des ressources',siteProjectionDenied
     ?await supabase.from('hr_employees').select('id,user_id,first_name,last_name,employee_number,site_id,country_code,arrival_date,departure_date').eq('organization_id',organization.id)
     :peopleResult);
-  const absenceSource=optionalTimeRows<Absence & ResourceSources['absences'][number]>('Absences applicables',absenceResult);
-  const capacityReady=!siteProjectionDenied&&[holidaySource,contractSource,scheduleSource,calendarSource,peopleSource,absenceSource].every(source=>source.available);
-  const notices=[employeeSource,projectSource,assignmentSource,holidaySource,contractSource,scheduleSource,calendarSource,peopleSource,...(missingAbsences?[]:[absenceSource])]
-   .flatMap(source=>source.notice?[source.notice]:[]);
   const employees:Employee[]=employeeResult.error?.code==='42501'&&peopleSource.available
     ?peopleSource.rows.map(person=>({...person,full_name:[person.first_name,person.last_name].filter(Boolean).join(' ')}))
     :employeeSource.rows.flatMap(employee=>employee.id
       ? [{...employee,id:employee.id,...peopleSource.rows.find(person=>person.id===employee.id)}] : []);
+  const absenceResult = await readResourceCapacityAbsences(
+    organization.id, employees.map(employee=>employee.id), undefined,
+    args=>supabase.rpc('p6one_hr_capacity_absences' as never,args as never),
+  );
+  const missingAbsences = missingResourceCapacityRpc(absenceResult.error);
+  const absenceSource=optionalTimeRows<Absence & ResourceSources['absences'][number]>('Absences applicables',absenceResult);
+  const capacityReady=!siteProjectionDenied&&[holidaySource,contractSource,scheduleSource,calendarSource,peopleSource,absenceSource].every(source=>source.available);
+  const notices=[employeeSource,projectSource,assignmentSource,holidaySource,contractSource,scheduleSource,calendarSource,peopleSource,...(missingAbsences?[]:[absenceSource])]
+   .flatMap(source=>source.notice?[source.notice]:[]);
   const employeeMap = new Map(
     employees.map((employee) => [employee.id, employee]),
   );
