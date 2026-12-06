@@ -6,6 +6,7 @@ import {P6BusinessAlert} from "@/components/p6/P6BusinessAlert";
 import {ProjectTimeCostsPanel} from '@/components/finance/ProjectTimeCostsPanel';
 import {confirmFinanceExpenseWrite, financeExpenseDeclaredAmounts, financeExpenseEditorTotal, financeExpenseLineValues, financeExpenseObservationMatches, financeExpenseReconciliation, type FinanceExpenseObservation, summarizeFinanceExpenseReconciliations, summarizeFinanceExpenses} from "@/lib/business/financeExpenses";
 import {resourcePagedCollection, type ResourcePage} from "@/lib/hr/resourcePagedCollection";
+import {financeClientFilterValue,financeClientsForProjects,financeProjectClientReference} from "@/lib/finance/financeClientScope";
 import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, readFinanceProjectScope, financePeriodSourceHref, financeCashReconciliation, readFinanceRecordRequest, readFinancePeriodOrigin, readFinanceInvoiceScope, financeInvoiceScopeMatches, financeReceivable, financeReceivableStatus, financePeriodCashOutflow, financePeriodNetCash, financeCashOutflowNeedsReconciliation, financePeriodEconomics, financePeriodForecast, financeLatestProjectPeriods, financeLatestPortfolioForecast, financeReceivableAgeDetail, financeReceivableAgeBands, summarizeFinanceReceivableAge} from "@/lib/business/financePeriods";
 import {formatP6Currency,formatP6Date,formatP6Month,formatP6Number,formatP6Percent,p6MeasuredNumber} from "@/lib/p6-ui/formatters";
 import {p6Typography} from "@/lib/p6-ui/typography";
@@ -295,6 +296,29 @@ async function resolveOrganization(orgId: string) {
   return result.data;
 }
 
+async function loadFinanceClients(organizationId:string,projects:readonly FinanceProject[],periodProjectIds:readonly (string|null)[]) {
+ const financialProjects=new Set(periodProjectIds);
+ const linkedProjects=projects.filter(project=>financialProjects.has(project.id));
+ const refs=linkedProjects.map(project=>financeProjectClientReference(project,organizationId));
+ const ids=(kind:'commerce'|'historical')=>[...new Set(refs.flatMap(ref=>ref?.kind===kind?[ref.id]:[]))];
+ async function catalogue<T>(ids:readonly string[],read:(ids:string[])=>PromiseLike<{data:T[]|null;error:unknown}>) {
+  const rows:T[]=[];
+  for(let offset=0;offset<ids.length;offset+=80){
+   const page=await read(ids.slice(offset,offset+80));
+   if(page.error||!page.data)return [];
+   rows.push(...page.data);
+  }
+  return rows;
+ }
+ const [canonical,historical]=await Promise.all([
+  catalogue(ids('commerce'),ids=>supabase.from('external_organizations').select('id,organization_id,legal_name,status,roles')
+   .eq('organization_id',organizationId).contains('roles',['client']).neq('status','ARCHIVED').in('id',ids)),
+  catalogue(ids('historical'),ids=>supabase.from('project_clients').select('id,organization_id,name')
+   .eq('organization_id',organizationId).in('id',ids)),
+ ]);
+ return financeClientsForProjects(organizationId,linkedProjects,canonical,historical);
+}
+
 async function loadFinance(orgId: string, expensesOnly: boolean) {
  const organization = await resolveOrganization(orgId);
  const paged = <Entry extends {id: string}>(read: (from: number, to: number) => PromiseLike<ResourcePage<Entry>>) =>
@@ -307,7 +331,8 @@ async function loadFinance(orgId: string, expensesOnly: boolean) {
     .eq("organization_id",organization.id).is("archived_at",null).order("period_start").order("id").range(from,to)),
    projectsRead,
   ]);
-  return {organization,periods,projects,employees:[],reports:[],items:[]};
+  const clients=await loadFinanceClients(organization.id,projects,periods.map(row=>row.project_id));
+  return {organization,periods,projects,clients,employees:[],reports:[],items:[]};
  }
  const [projects,reports,items,employeeResult] = await Promise.all([
   projectsRead,
@@ -318,7 +343,8 @@ async function loadFinance(orgId: string, expensesOnly: boolean) {
   supabase.from("hr_employees").select("id,first_name,last_name,employee_number")
    .eq("organization_id",organization.id).order("last_name"),
  ]);
- return {organization,periods:[],projects,employees:employeeResult.data??[],reports:reports.reverse(),items};
+ const clients=await loadFinanceClients(organization.id,projects,reports.map(row=>row.project_id));
+ return {organization,periods:[],projects,clients,employees:employeeResult.data??[],reports:reports.reverse(),items};
 }
 
 
@@ -391,7 +417,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const collectionMonth=(value:unknown)=>formatP6Month(txt(value),{locale:collectionsLocale,fallback:'—'});
   const agingEvidence=financeAgingEvidenceCopy[language==='EN'?'EN':'FR'];
   const collectionDate=(value:unknown)=>formatP6Date(txt(value),{locale:collectionsLocale,fallback:'—'});
-  const query = useQuery({ queryKey: ["finance-operations", orgId, expensesOnly], queryFn: () => loadFinance(orgId, expensesOnly) });
+  const query = useQuery({ queryKey: ["finance-operations", orgId, expensesOnly, expenseActorId], queryFn: () => loadFinance(orgId, expensesOnly) });
   const [workspace,setWorkspace]=useWorkspaceQuery(financeWorkspaceDefaults);
   const {section,presentation:tab}=readFinanceWorkspace(mode,workspace);
   const inOperations=section==="operations";
@@ -563,12 +589,13 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   });
   const scopedSourceRows=sourceRows.filter(row=>matchesRequestedInvoice(row)&&(!requestedProject||row.project_id===requestedProject.id)
     &&(!yearFilter||txt(row.displayDate).startsWith(yearFilter)));
-  const clientIdOf=(row:RegisterRow)=>projectMap.get(row.project_id??"")?.client_id??"";
-  const clientOf=(row:RegisterRow)=>txt(row.expense?.client_name||row.period?.client_name||projectMap.get(row.project_id??"")?.client_name);
+  const clientIdOf=(row:RegisterRow)=>data?.clients.get(row.project_id??"")?.key??"";
+  const clientOf=(row:RegisterRow)=>data?.clients.get(row.project_id??"")?.label??txt(row.expense?.client_name||row.period?.client_name||projectMap.get(row.project_id??"")?.client_name);
   const clients=[...new Map(sourceRows.flatMap(row=>{
-    const id=clientIdOf(row), label=clientOf(row);
-    return id&&label?[[id,label] as const]:[];
+    const client=data?.clients.get(row.project_id??"");
+    return client?[[client.key,client.label] as const]:[];
   })).entries()].sort(([,left],[,right])=>left.localeCompare(right,collectionsLocale));
+  const effectiveClientFilter=financeClientFilterValue(clientFilter,clients.map(([key])=>key));
   const valuationCurrencies=isValuation?[...new Set(sourceRows.map(row=>row.currency??"unknown"))].sort():[];
   const months=[...new Set(sourceRows.map(row=>monthKey(row.displayDate)).filter(month=>/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month)))].sort().reverse();
   const collectionAlertRow=(row:RegisterRow)=>row.kind==='period'?{
@@ -611,7 +638,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       row.period?.dispute_reason,row.period?.comment,clientOf(row),
     ].map(txt).join(" ").toLocaleLowerCase("fr");
     return (!search || searchText.includes(search.toLocaleLowerCase("fr")))&&(!statusFilter||row.displayStatusKey===statusFilter)
-      &&(!clientFilter||clientIdOf(row)===clientFilter)
+      &&(!effectiveClientFilter||clientIdOf(row)===effectiveClientFilter)
       &&(!currencyFilter||(row.currency??"unknown")===currencyFilter);
   };
   const filtered = scopedSourceRows.filter(row => matchesNonDateFilters(row) && (!monthFilter||monthKey(row.displayDate)===monthFilter));
@@ -1829,10 +1856,10 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
             <option value="">{workflowCopy.allMonths}</option>
             {[...new Set([...months,...(monthFilter?[monthFilter]:[])])].map(month=><option key={month} value={month}>{collectionMonth(month+"-01")}</option>)}
           </select>}
-        {(clients.length>0||clientFilter)&&<select aria-label={workflowCopy.client} className={hrSelectClassName} value={clientFilter} onChange={event=>setWorkspace({finance_client:event.target.value})}>
+        {(clients.length>0||clientFilter)&&<select aria-label={workflowCopy.client} className={hrSelectClassName} value={effectiveClientFilter} onChange={event=>setWorkspace({finance_client:event.target.value})}>
           <option value="">{workflowCopy.allClients}</option>
           {clients.map(([id,label])=><option key={id} value={id}>{label}</option>)}
-          {clientFilter&&!clients.some(([id])=>id===clientFilter)&&<option value={clientFilter}>{workflowCopy.unavailableClient}</option>}
+          {effectiveClientFilter&&!clients.some(([id])=>id===effectiveClientFilter)&&<option value={effectiveClientFilter}>{workflowCopy.unavailableClient}</option>}
         </select>}
         {(valuationCurrencies.length>1||currencyFilter)&&<select aria-label={workflowCopy.currency} className={hrSelectClassName}
           value={currencyFilter??""} onChange={event=>setWorkspace({finance_currency:event.target.value})}>
