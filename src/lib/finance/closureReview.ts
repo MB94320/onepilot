@@ -161,6 +161,24 @@ export function financeExpectedReceipts(
   return {scheduled, unavailable, unscheduled, dueWithoutForecast};
 }
 
+export const financeReceiptScenarioDelays = [0, 15, 30] as const;
+export type FinanceReceiptScenarioDelay = typeof financeReceiptScenarioDelays[number];
+
+export function financeReceiptDelayScenario(
+  rows: ReturnType<typeof financeExpectedReceipts>["scheduled"],
+  delayDays: FinanceReceiptScenarioDelay,
+  asOf?: string,
+) {
+  if (delayDays === 0) return financeExpectedReceiptSchedule(rows, asOf);
+  const shifted = [];
+  for (const row of rows) {
+    const expectedDate = new Date((dateDay(row.expectedDate) + delayDays) * 86400000).toISOString().slice(0, 10);
+    if (!validDate(expectedDate)) return null;
+    shifted.push({...row, expectedDate});
+  }
+  return financeExpectedReceiptSchedule(shifted, asOf);
+}
+
 /** Group only dated, reconciled forecast rows. Currency amounts never cross a
  * currency boundary and forecasts before the cut-off stay in their own month. */
 export function financeExpectedReceiptSchedule(

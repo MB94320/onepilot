@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {financeClosurePeriodCoverage, financeClosureReview, financeExpectedReceipts, financeExpectedReceiptSchedule, type FinanceClosureSourceRow} from "../../src/lib/finance/closureReview.ts";
+import {financeClosurePeriodCoverage, financeClosureReview, financeExpectedReceipts, financeExpectedReceiptSchedule, financeReceiptDelayScenario, type FinanceClosureSourceRow} from "../../src/lib/finance/closureReview.ts";
 
 const december: FinanceClosureSourceRow = {
   id: "december", projectId: "orion", projectCode: "PRJ-2026-003", projectLabel: "ORION",
@@ -124,6 +124,21 @@ test("cash schedule groups recorded forecast months and currencies without movin
     {id:"2026-12:USD",month:"2026-12",currency:"USD",count:1,reviewCount:1,amount:40},
     {id:"2027-01:EUR",month:"2027-01",currency:"EUR",count:1,reviewCount:0,amount:300},
   ]);
+});
+
+test("delay scenarios retain amounts and currencies while shifting only projections", () => {
+  const [baseline] = financeExpectedReceipts([cashSource]).scheduled;
+  const rows = [
+    {...baseline, expectedDate: "2026-12-29"},
+    {...baseline, id: "p2", currency: "USD", amount: 40, expectedDate: "2026-12-29"},
+  ];
+  assert.deepEqual(financeReceiptDelayScenario(rows, 0), financeExpectedReceiptSchedule(rows));
+  assert.deepEqual(financeReceiptDelayScenario(rows, 15, "2027-01-10"), [
+    {id:"2027-01:EUR",month:"2027-01",currency:"EUR",count:1,reviewCount:0,amount:300},
+    {id:"2027-01:USD",month:"2027-01",currency:"USD",count:1,reviewCount:0,amount:40},
+  ]);
+  assert.equal(rows[0].expectedDate, "2026-12-29");
+  assert.equal(financeReceiptDelayScenario([{...baseline, expectedDate: "9999-12-31"}], 30), null);
 });
 
 test("cash schedule leaves counts or totals unavailable when the date or sum cannot be justified", () => {

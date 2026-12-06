@@ -10,7 +10,7 @@ import OnepilotPdfButton from "@/components/projects/OnepilotPdfButton";
 import {financeClosureReport} from "@/lib/finance/closureReport";
 import {P6DataTable} from "@/components/p6/P6DataTable";
 import {P6Button, P6CoverageNotice, P6SectionCard} from "@/components/p6/P6Primitives";
-import {financeClosurePeriodCoverage, financeClosureReview, financeExpectedReceipts, financeExpectedReceiptSchedule, type FinanceClosureSourceRow} from "@/lib/finance/closureReview";
+import {financeClosurePeriodCoverage, financeClosureReview, financeExpectedReceipts, financeReceiptDelayScenario, financeReceiptScenarioDelays, type FinanceClosureSourceRow, type FinanceReceiptScenarioDelay} from "@/lib/finance/closureReview";
 import {formatP6Currency, formatP6Date, formatP6Month} from "@/lib/p6-ui/formatters";
 
 export type {FinanceClosureSourceRow};
@@ -46,6 +46,11 @@ const copy = {
     forecastReview: "Dates prévisionnelles dépassées",
     forecastReviewHelp: (date: string) => "Prévisions à réexaminer à la date de référence du " + date + ".",
     forecastEmpty: "Aucune prévision documentée dans ce périmètre.",
+    delayScenario: "Scénario de retard des encaissements",
+    delayBaseline: "Prévisions enregistrées",
+    delayDays: (days: number) => `Retard de ${days} jours`,
+    delayHelp: "La simulation applique ce retard aux seules dates prévisionnelles, à partir des soldes ouverts de chaque devise.",
+    delayUnavailable: "Le décalage dépasse les dates prises en charge.",
     invoiceReference: "Facture", expectedDate: "Date prévisionnelle", dueDate: "Échéance contractuelle", openBalance: "Solde à encaisser",
     operating: "BFR d’exploitation", overall: "BFR global", days: "BFR en jours de CA",
     unavailable: "Non calculable",
@@ -81,6 +86,11 @@ const copy = {
     forecastReview: "Past expected dates",
     forecastReviewHelp: (date: string) => "Forecasts requiring review as of " + date + ".",
     forecastEmpty: "No documented collection expectations in this scope.",
+    delayScenario: "Collection delay scenario",
+    delayBaseline: "Recorded forecasts",
+    delayDays: (days: number) => `${days}-day delay`,
+    delayHelp: "The scenario applies this delay to expected dates using the open balances in each currency.",
+    delayUnavailable: "The delay exceeds the supported date range.",
     invoiceReference: "Invoice", expectedDate: "Expected collection date", dueDate: "Contractual due date", openBalance: "Open balance",
     operating: "Operating BFR", overall: "Total BFR", days: "BFR in revenue days",
     unavailable: "Not computable",
@@ -110,10 +120,14 @@ export function FinanceClosureReview({
 }: Props) {
   const labels = copy[language];
   const [reportOpen, setReportOpen] = useState(false);
+  const [receiptDelay, setReceiptDelay] = useState<FinanceReceiptScenarioDelay>(0);
   const locale = language === "EN" ? "en" : "fr";
   const expectedReceipts = showCashCoverage || cashReceiptsView ? financeExpectedReceipts(rows, contextRows) : null;
   const forecastDate = cashReportingDate ?? workingCapitalScope?.reportingDate;
-  const receiptSchedule = expectedReceipts ? financeExpectedReceiptSchedule(expectedReceipts.scheduled, forecastDate) : [];
+  const delayDays = cashReceiptsView === "forecast" ? receiptDelay : 0;
+  const scenarioSchedule = expectedReceipts ? financeReceiptDelayScenario(expectedReceipts.scheduled, delayDays, forecastDate) : [];
+  const receiptSchedule = scenarioSchedule ?? [];
+  const scheduleLabel = delayDays === 0 ? labels.forecastSchedule : labels.delayDays(delayDays);
   const detailedReceipts = cashReceiptsView === "schedule" && expectedReceipts
     ? [...expectedReceipts.scheduled, ...expectedReceipts.dueWithoutForecast].sort((a, b) =>
       (a.dueDate ?? a.expectedDate ?? "").localeCompare(b.dueDate ?? b.expectedDate ?? "") || a.reference.localeCompare(b.reference))
@@ -135,15 +149,25 @@ export function FinanceClosureReview({
     <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
       {labels.forecastCoverage(expectedReceipts.scheduled.length, expectedReceipts.unscheduled, expectedReceipts.unavailable)}
     </p>
-    {cashReceiptsView === "forecast" && receiptSchedule.length === 0 && <p className="mt-2 text-sm">{labels.forecastEmpty}</p>}
+    {cashReceiptsView === "forecast" && expectedReceipts.scheduled.length > 0 && <div className="mt-3 space-y-2">
+      <div role="group" aria-label={labels.delayScenario} className="flex flex-wrap gap-2">
+        {financeReceiptScenarioDelays.map(days => <P6Button key={days} aria-pressed={delayDays === days}
+          variant={delayDays === days ? "primary" : "secondary"} onClick={() => setReceiptDelay(days)}>
+          {days === 0 ? labels.delayBaseline : labels.delayDays(days)}
+        </P6Button>)}
+      </div>
+      {delayDays > 0 && <p className="text-xs text-slate-600 dark:text-slate-300">{labels.delayHelp}</p>}
+      {scenarioSchedule === null && <p role="status">{labels.delayUnavailable}</p>}
+    </div>}
+    {cashReceiptsView === "forecast" && expectedReceipts.scheduled.length === 0 && <p className="mt-2 text-sm">{labels.forecastEmpty}</p>}
     {cashReceiptsView !== "schedule" && receiptSchedule.length > 0 && <div className="mt-3 space-y-2">
-      <p className="text-xs text-slate-600 dark:text-slate-300">{labels.forecastScheduleHelp}
+      <p className="text-xs text-slate-600 dark:text-slate-300">{delayDays === 0 && labels.forecastScheduleHelp}
         {forecastDate && <> {labels.forecastReviewHelp(formatP6Date(forecastDate, {locale}))}</>}
       </p>
       {receiptSchedule.some(row => row.amount === null) && <p className="text-xs">{labels.forecastAmountsUnavailable}</p>}
-      <P6DataTable contextKey="finance-expected-receipt-schedule" label={labels.forecastSchedule}
+      <P6DataTable contextKey="finance-expected-receipt-schedule" label={scheduleLabel}
         rows={receiptSchedule} initialDensity="compact" canCopy={canCopy} canExport={canExport}
-        exportConfig={{fileName: "onepilot-finance-expected-receipt-schedule"}}
+        exportConfig={{fileName: delayDays === 0 ? "onepilot-finance-expected-receipt-schedule" : `onepilot-finance-receipt-scenario-${delayDays}d`}}
         columns={[
           {key: "month", label: labels.period, value: row => row.month,
             displayValue: row => formatP6Month(row.month + "-01", {locale})},
