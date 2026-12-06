@@ -27,6 +27,8 @@ Référence DEMO du 6 décembre 2026. Base de 37 598 899 octets, 41 907 fichiers
 
 Point de mesure du 6 décembre 2026. Le catalogue des délégations totalise 995 appels, 1 252 s et 33,7 Mo temporaires dans les requêtes retenues. Le correctif local évite son chargement hors des parcours concernés et partage la réponse strictement dans le même rendu. Mesurer son effet lors de la prochaine promotion groupée. Le registre de facturation a coûté 464 s pour 339 appels du RPC public. Son contrôle de restitution peut relire la même page côté SQL. Conserver cette relecture et la vérification à l’action tant que le coût de la seconde lecture et une alternative de même sécurité ne sont pas démontrés. Ce point relève du backlog de performance.
 
+Mesure de référence sur `85611dc3`. Sous ORION owner AAL2, une lecture HTTP 200 de la page Administration d’ORION a pris 3 228 ms. Le compteur du catalogue a progressé de 996 à 997, pour 2 279,03 ms et 21 blocs temporaires supplémentaires. La mesure porte sur cette lecture et sur un compteur PostgreSQL agrégé. Rejouer le même GET, sous le même acteur, après la promotion groupée et comparer le nombre d’appels avant toute conclusion sur la latence. Le correctif `73acb325` et le test adjacent corrigé en `d13caa6e` sont qualifiés localement.
+
 ## Promotion et clôture
 
 - La documentation seule ne reconstruit pas l’image. Qualifier les migrations et rollbacks sur une base isolée via les scénarios correspondants. Qualifier le code applicatif et la configuration de livraison dans le CI image. Une promotion exige un commit qualifié, le SHA réellement servi et un rollback compatible. Utiliser les déclencheurs GitHub autorisés et regrouper les promotions.
