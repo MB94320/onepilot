@@ -12,9 +12,13 @@ export function missingResourceColumn(error: unknown, column: string) {
   return ['42703', 'PGRST204'].includes(code) && message.split(/[^a-zA-Z0-9_]+/).includes(column);
 }
 
-export function missingResourceCapacityRpc(error: unknown) {
+export function missingResourceRpc(error: unknown, name: string) {
   const { code, message } = providerError(error);
-  return ['42883', 'PGRST202'].includes(code) && message.split(/[^a-zA-Z0-9_]+/).includes('p6one_hr_capacity_absences');
+  return ['42883', 'PGRST202'].includes(code) && message.split(/[^a-zA-Z0-9_]+/).includes(name);
+}
+
+export function missingResourceCapacityRpc(error: unknown) {
+  return missingResourceRpc(error, 'p6one_hr_capacity_absences');
 }
 
 /** A bounded retry for an explicitly optional column. Keep the normal

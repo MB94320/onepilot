@@ -2,6 +2,7 @@ import {resourceSourceUnavailable} from './resourceSourceAvailability';
 import {missingResourceCapacityRpc,readResourceColumns} from './resourceSourceCompatibility';
 import {createClient} from '@/lib/supabase/client';
 import {assertResourceCollectionComplete} from './resourceCollection';
+import {readStaffingContractInputs,staffingContractInputsRpc} from './resourceStaffingContractInputs';
 import {resourceTimeEntries} from './resourceTime';
 import type {ResourceTaskPlanSource,ResourceTaskPlan} from './resourceTaskPlans';
 import {resourcePagedCollection} from './resourcePagedCollection';
@@ -85,23 +86,6 @@ export type EmployeeOverview = {
   average_allocation_percent: number;
   loaded_hourly_cost: number;
   loaded_daily_cost: number;
-};
-
-export type EmployeeContract = {
-  id: string;
-  organization_id: string;
-  employee_id: string;
-  status?: string | null;
-  is_primary?: boolean | null;
-  start_date?: string | null;
-  end_date?: string | null;
-  weekly_hours?: number | null;
-  weekly_working_hours?: number | null;
-  weekly_contract_hours?: number | null;
-  base_weekly_hours?: number | null;
-  daily_working_hours?: number | null;
-  activity_rate?: number | null;
-  activity_rate_percent?: number | null;
 };
 
 export type AbsenceOverview = {
@@ -204,7 +188,7 @@ export type StaffingData = {
   projects: ProjectRecord[];
   projectOverview: ProjectOverview[];
   employeeOverview: EmployeeOverview[];
-  contracts: EmployeeContract[];
+  contracts: ResourceSources['contracts'];
   absences: AbsenceOverview[];
   assignments: StaffingAssignment[];
   assignmentNeedLinksAvailable:boolean;
@@ -272,12 +256,11 @@ async function readStaffingSources(
     projectsResult,
     projectOverviewResult,
     employeeOverviewResult,
-    contractsResult,
     assignmentsResult,
     needsResult,
     timeEntriesResult,
     skillMatchesResult,
-    peopleResult,schedulesResult,calendarsResult,holidaysResult,capacityAbsencesResult,taskPlansResult,
+    peopleResult,calendarsResult,holidaysResult,capacityAbsencesResult,taskPlansResult,
   ] = await Promise.all([
     supabase.from("hr_settings" as never)
       .select(
@@ -307,10 +290,6 @@ async function readStaffingSources(
       .select("*")
       .eq("organization_id", organization.id)
       .order("full_name"),
-
-    supabase.from("hr_employee_contracts" as never)
-      .select("*")
-      .eq("organization_id", organization.id),
 
     staffingAssignmentCollection(readAssignments)
       .then(data=>({data,error:null})).catch(error=>({data:null,error})),
@@ -354,7 +333,6 @@ async function readStaffingSources(
     },row=>JSON.stringify([row.staffing_need_id,row.employee_id]))
       .then(data=>({data,error:null})).catch(error=>({data:null,error})) : Promise.resolve({data:[],error:null}),
     supabase.from('hr_employees').select('id,site_id,country_code,arrival_date,departure_date,site:hr_sites(country_code)').eq('organization_id',organization.id),
-    supabase.from('hr_work_schedules').select('id,monday_hours,tuesday_hours,wednesday_hours,thursday_hours,friday_hours,saturday_hours,sunday_hours').eq('organization_id',organization.id),
     supabase.from('hr_holiday_calendars').select('id,site_id,country_code,is_default,is_active,created_at').eq('organization_id',organization.id),
     supabase.from('hr_holidays').select('calendar_id,holiday_date,is_working_day,hours_override').eq('organization_id',organization.id),
     supabase.rpc('p6one_hr_capacity_absences' as never,{p_organization_id:organization.id} as never),
@@ -369,21 +347,41 @@ async function readStaffingSources(
     {source:'Projets',error:projectsResult.error},
     {source:'Synthèse des affectations par projet',error:projectOverviewResult.error},
     {source:'Synthèse des ressources',error:employeeOverviewResult.error},
-    {source:'Contrats',error:contractsResult.error},
     {source:'Affectations',error:assignmentsResult.error},
     {source:'Besoins de ressources',error:needsResult.error},
     {source:'Temps approuvés',error:timeEntriesResult.error},
     {source:'Correspondances de compétences',error:skillMatchesResult.error},
     {source:'Références des ressources',error:peopleResult.error},
-    {source:'Rythmes de travail',error:schedulesResult.error},
     {source:'Calendriers',error:calendarsResult.error},
     {source:'Jours fériés',error:holidaysResult.error},
     {source:'Absences applicables à la capacité',error:missingAbsences ? null : capacityAbsencesResult.error},
   ]);
   if (sourceError) throw sourceError;
   // Paginated collections have already verified their exact counts.
-  for(const result of [clientsResult,projectsResult,projectOverviewResult,employeeOverviewResult,contractsResult,needsResult,peopleResult,schedulesResult,calendarsResult,holidaysResult])assertResourceCollectionComplete(result.data);
+  for(const result of [clientsResult,projectsResult,projectOverviewResult,employeeOverviewResult,needsResult,peopleResult,calendarsResult,holidaysResult])assertResourceCollectionComplete(result.data);
   if (!missingAbsences) assertResourceCollectionComplete(capacityAbsencesResult.data);
+
+  const people = peopleResult.data ?? [];
+  const contractInputs = await readStaffingContractInputs(
+    organization.id, people.map(person => person.id), period,
+    inputs => supabase.rpc(staffingContractInputsRpc as never, inputs as never),
+    async () => {
+      const [contracts, schedules] = await Promise.all([
+        supabase.from('hr_employee_contracts')
+          .select('id,employee_id,status,is_primary,start_date,end_date,weekly_hours,daily_working_hours,activity_rate,working_time_type,work_schedule_id,weekly_pattern,weekly_work_pattern')
+          .eq('organization_id', organization.id),
+        supabase.from('hr_work_schedules')
+          .select('id,monday_hours,tuesday_hours,wednesday_hours,thursday_hours,friday_hours,saturday_hours,sunday_hours')
+          .eq('organization_id', organization.id),
+      ]);
+      if (contracts.error || schedules.error) throw contracts.error ?? schedules.error;
+      assertResourceCollectionComplete(contracts.data);
+      assertResourceCollectionComplete(schedules.data);
+      return {contracts: contracts.data ?? [], schedules: schedules.data ?? []};
+    },
+  ).catch(error => {
+    throw resourceSourceUnavailable([{source:'Capacité contractuelle',error}]) ?? error;
+  });
 
   return {
     taskPlans:taskPlansResult.error?{available:false,rows:[],reason:'Planning Projet inaccessible ou au-delà du périmètre complet chargé ; aucune somme partielle.'}:{available:true,rows:taskPlansResult.data,reason:null},
@@ -393,15 +391,15 @@ async function readStaffingSources(
       ...(historicalTimeProjection ? ['historicalTime' as const] : []),
       ...(historicalSkillProjection ? ['historicalSkills' as const] : []),
     ],
-    capacitySources:{absencesAvailable:!missingAbsences,contracts:contractsResult.data??[],schedules:schedulesResult.data??[],calendars:calendarsResult.data??[],holidays:holidaysResult.data??[],absences:capacityAbsencesResult.data??[]},
-    resourcePeople:peopleResult.data??[],
+    capacitySources:{absencesAvailable:!missingAbsences,...contractInputs,calendars:calendarsResult.data??[],holidays:holidaysResult.data??[],absences:capacityAbsencesResult.data??[]},
+    resourcePeople:people,
     organization,
     settings: (settingsResult.data ?? null) as HrSettings | null,
     clients: (clientsResult.data ?? []) as ClientRecord[],
     projects: (projectsResult.data ?? []) as ProjectRecord[],
     projectOverview: (projectOverviewResult.data ?? []) as ProjectOverview[],
     employeeOverview: (employeeOverviewResult.data ?? []) as EmployeeOverview[],
-    contracts: (contractsResult.data ?? []) as EmployeeContract[],
+    contracts: contractInputs.contracts,
     absences: [],
     assignments: assignmentsResult.data ?? [],
     assignmentNeedLinksAvailable,

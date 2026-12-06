@@ -65,10 +65,13 @@ test('page and canonical form consume the shared language without changing workf
     assert.match(source,/useP6SelectorLanguage\(\)/);
     assert.match(source,/getHrAbsenceCopy\(language\)/);
   }
-  assert.match(page,/p6one_hr_decide_absence/);
+  const transport=readFileSync(new URL('../../src/lib/hr/resourceAbsenceAccess.ts',import.meta.url),'utf8');
+  assert.match(page,/decideAbsence\(db,data.source/);
+  assert.match(transport,/p6one_hr_decide_absence/);
   assert.match(page,/manager_approve/);
   assert.match(page,/hr_approve/);
-  assert.match(form,/p6one_hr_save_absence/);
+  assert.match(form,/saveAbsence\(db,source/);
+  assert.match(transport,/p6one_hr_save_absence/);
   assert.match(form,/status:mode/);
   assert.match(form,/submitValue="submitted"/);
   assert.match(form,/value="draft"/);
@@ -93,7 +96,9 @@ test('an exact absence detail survives F5 in consultation and preserves register
   assert.match(page,/onView=\{\(\)=>setWorkspace\(\{absence_request:row.id\}\)\}/);
   assert.match(page,/request=\{selectedRequest\} consultation onClose=\{clearRequest\}/);
   assert.match(page,/onReset=\{\(\)=>setWorkspace\(filterDefaults\)\}/);
-  assert.match(form,/const readonly=consultation\|\|!cap.canWrite/);
+  assert.match(form,/const readonly=consultation\|\|\(source==='governed'\?[^\n]*:!cap.canWrite\)/);
+  assert.match(page,/workspaceKey=JSON\.stringify\(\[orgId,tenant\.active\?\.id,account\]\)/);
+  assert.match(page,/<HrAbsencesWorkspace key=\{workspaceKey\}/);
   assert.equal(getHrAbsenceCopy('EN').requestSelection.unavailable,'Absence request unavailable');
 });
 

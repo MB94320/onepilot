@@ -120,6 +120,6 @@ export function ResourceSkillDecision({organizationId,row,onClose,onSaved}:{orga
  </fieldset>
  {error&&<p role="alert" className="rounded border border-rose-300 p-3 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
  {confirmedAt&&<p role="status" className="text-sm">{text('Décision retrouvée dans l’évaluation canonique','Decision found on the canonical assessment')} · {formatP6DateTime(confirmedAt,{locale:english?'en':'fr'})}</p>}
- <details className="text-xs"><summary className="cursor-pointer font-medium">{text('Historique serveur de l’évaluation','Assessment history')}</summary><ResourceAuditPanel organizationId={organizationId} employeeId={row.employee_id} entityId={row.id}/></details>
+ <details className="text-xs"><summary className="cursor-pointer font-medium">{text('Historique serveur de l’évaluation','Assessment history')}</summary><ResourceAuditPanel organizationId={organizationId} employeeId={row.employee_id} entityId={row.id} entityTypes={['skill_assessment']}/></details>
  </ResourceFormShell>;
 }

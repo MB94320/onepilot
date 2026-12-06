@@ -3,6 +3,7 @@ import {formatP6Date,formatP6DateTime,formatP6Number,p6MeasuredNumber} from '../
 
 const fr = {
   requestSelection: { unavailable:'Demande d’absence indisponible', detail:'Cette demande n’est pas accessible dans le périmètre actuel.', back:'Revenir au registre' },
+  privateType: 'Absence', governedActor: 'Acteur habilité',
   loading: 'Chargement des absences…', unavailable: 'Données indisponibles.', retry: 'Réessayer', projectCapacity: 'Absences déduites de la capacité du projet DEMO', notProvided: 'Non renseigné',
   loadOrganizationError: 'Organisation inaccessible.', loadDataError: 'Les demandes ou leurs références ne sont pas accessibles. Réessayez ou vérifiez votre périmètre.',
   header: { title: 'Absences & disponibilité', subtitle: 'Demandes opérationnelles, décisions indépendantes et impact sur la capacité canonique', primary: 'Nouvelle demande', writeRequired: 'L’autorisation d’écriture Ressources est requise.' },
@@ -41,6 +42,7 @@ const fr = {
 
 const en = {
   requestSelection: { unavailable:'Absence request unavailable', detail:'This request is unavailable in the current scope.', back:'Back to the register' },
+  privateType: 'Absence', governedActor: 'Authorized actor',
   loading: 'Loading absences…', unavailable: 'Data unavailable.', retry: 'Try again', projectCapacity: 'Absences deducted from demo project capacity', notProvided: 'Not provided',
   loadOrganizationError: 'Organization unavailable.', loadDataError: 'Requests or their references are unavailable. Try again or check your scope.',
   header: { title: 'Absences & availability', subtitle: 'Operational requests, independent decisions, and impact on canonical capacity', primary: 'New request', writeRequired: 'Resources write permission is required.' },
@@ -142,6 +144,7 @@ export function hrAbsenceDecisionError(message: string, language: LanguageCode) 
 }
 
 export function hrAbsenceSaveError(message: string, language: LanguageCode) {
+  if (message === 'RH_ABSENCE_CROSS_YEAR_SPLIT_REQUIRED') return language === 'EN' ? 'Create one absence request for each calendar year.' : 'Créez une demande d’absence par année civile.';
   if (language === 'EN') {
     if (/CONCURRENT/.test(message)) return 'The request changed after it was opened. Reopen it before saving.';
     if (/CALENDAR|CONTRACT|PATTERN|DISTRIBUTION/.test(message)) return 'The required dated contract, calendar, or work pattern is missing or ambiguous. The amount cannot be assumed.';

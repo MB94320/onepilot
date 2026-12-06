@@ -8,13 +8,33 @@ import {createClient} from '@/lib/supabase/client';
 import {resourceAuditEntityLabel,resourceAuditPresentation,type ResourceAuditRow} from '@/lib/hr/resourceContracts';
 import {ResourceDataTable as P6DataTable} from './ResourceDataTable';
 const db=createClient();
-type AuditScope={organizationId:string;employeeId?:string;entityId?:string;entityTypes?:readonly string[]};
+type AuditScope={organizationId:string;employeeId?:string;entityId?:string;entityTypes?:readonly string[];recruitmentRecord?:boolean};
 
-export function ResourceAuditPanel({organizationId,employeeId,entityId,entityTypes}:AuditScope){
+export function ResourceAuditPanel({organizationId,employeeId,entityId,entityTypes,recruitmentRecord}:AuditScope){
  const english = useP6SelectorLanguage() === "EN";
  const locale = english ? "en" : "fr";
  const t = (fr: string, en: string) => english ? en : fr;
- const query=useQuery({queryKey:['resource-server-audit',organizationId,employeeId,entityId,entityTypes],queryFn:async()=>{
+ const recruitmentHistory=recruitmentRecord===true;
+ const skillAssessmentHistory=entityTypes?.length===1&&entityTypes[0]==='skill_assessment';
+ const source=recruitmentHistory?'recruitment':skillAssessmentHistory?'skill-assessment':'resource';
+ const exactScope=source==='recruitment'?Boolean(entityId):source==='skill-assessment'?Boolean(employeeId&&entityId):true;
+ const query=useQuery({queryKey:['resource-server-audit',source,organizationId,employeeId,entityId,entityTypes],enabled:exactScope,queryFn:async()=>{
+  if(source==='recruitment'){
+   if(!entityId)return [];
+   const result=await db.rpc('p6one_hr_recruitment_history' as never,{p_organization_id:organizationId,p_entity_id:entityId} as never);
+   if(result.error)throw Error('HR_AUDIT_READ_FAILED');
+   return (result.data??[]) as unknown as ResourceAuditRow[];
+  }
+  if(source==='skill-assessment'){
+   if(!employeeId||!entityId)return [];
+   const result=await db.from('hr_audit_logs' as never)
+    .select('id,organization_id,employee_id,entity_type,entity_id,action,performed_by,performed_at')
+    .eq('organization_id',organizationId).eq('employee_id',employeeId).eq('entity_type','skill_assessment').eq('entity_id',entityId)
+    .order('performed_at',{ascending:false}).limit(30);
+   if(result.error)throw Error('HR_AUDIT_READ_FAILED');
+   return ((result.data??[]) as unknown as Omit<ResourceAuditRow,'performed_by_name'>[])
+    .map(row=>({...row,performed_by_name:null}));
+  }
   let request=db.from('p6one_hr_resource_activity' as never).select('id,organization_id,employee_id,entity_type,entity_id,action,performed_by,performed_at,performed_by_name').eq('organization_id',organizationId).order('performed_at',{ascending:false}).limit(30);
   if(employeeId)request=request.eq('employee_id',employeeId);if(entityId)request=request.eq('entity_id',entityId);
   if(entityTypes?.length)request=request.in('entity_type',[...entityTypes]);

@@ -65,11 +65,11 @@ test('a reasoned refusal must match the exact newer authorized request and retur
 test('the mounted decisions keep the refusal reason and use read-only recovery after a lost response',()=>{
  const page=readFileSync('src/components/hr/HrAbsencesPage.tsx','utf8');
  assert.match(page,/canSubmit=Boolean\(decision&&latestDecision&&latestDecision\.updated_at===decision\.row\.updated_at/);
- assert.match(page,/p_id:attempt\.row\.id,p_expected_updated_at:attempt\.row\.updated_at,\s*p_action:attempt\.action,p_comment:attempt\.comment/);
+ assert.match(page,/decideAbsence\(db,data\.source,data\.organization\.id,attempt\.row\.id,attempt\.row\.updated_at,\s*attempt\.action,attempt\.comment\)/);
  const readOnlyRecovery=page.slice(page.indexOf('async function verifyDecision('),page.indexOf('async function submitDecision('));
  assert.match(readOnlyRecovery,/resourceAbsenceDecisionReadback\(attempt,refreshed\.data\.requests\)/);
  assert.match(readOnlyRecovery,/window\.location\.href===origin/);
- assert.doesNotMatch(readOnlyRecovery,/\.rpc\(/);
+ assert.doesNotMatch(readOnlyRecovery,/\.rpc\(|decideAbsence\(/);
  assert.match(page,/valid=\{Boolean\(comment\.trim\(\)\)&&canSubmit&&!unconfirmed\}/);
  assert.match(page,/receipt\.acknowledged\?copy\.decision\.saved:copy\.decision\.observed/);
  assert.match(getHrAbsenceCopy('FR').decision.observed,/auteur.*pas pu/);

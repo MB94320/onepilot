@@ -1,6 +1,7 @@
 'use client';
 import {ResourceFormShell} from './ResourceFormShell';
 import {P6DateInput} from '@/components/p6/P6DateInput';
+import {previewAbsence,readAbsenceHistory,saveAbsence,type AbsenceReadSource} from '@/lib/hr/resourceAbsenceAccess';
 import {resourceEligibleAbsenceBalances} from '@/lib/hr/resourceAbsencePresentation';
 import {useState} from 'react';import {useQuery} from '@tanstack/react-query';
 import {P6Button,P6SemanticBadge} from '@/components/p6/P6Primitives';import {ResourceDataTable as P6DataTable} from './ResourceDataTable';
@@ -11,19 +12,19 @@ import {getHrAbsenceCopy,hrAbsenceAmount,hrAbsenceDate,hrAbsenceSaveError,hrAbse
 import type {GoldenColumn} from '@/components/golden/GoldenTable';
 type Row=Record<string,unknown>&{id:string};
 const db=createClient();
-export default function HrCanonicalAbsenceForm({organizationId,employees,types,balances,request,onClose,onSaved,consultation=false}:{organizationId:string;employees:Row[];types:Row[];balances:Row[];request:Row|null;onClose:()=>void;onSaved:()=>void|Promise<void>;consultation?:boolean}){
+export default function HrCanonicalAbsenceForm({organizationId,source,account,employees,types,balances,request,onClose,onSaved,consultation=false}:{organizationId:string;source:AbsenceReadSource;account?:string;employees:Row[];types:Row[];balances:Row[];request:Row|null;onClose:()=>void;onSaved:()=>void|Promise<void>;consultation?:boolean}){
  const language=useP6SelectorLanguage(),copy=getHrAbsenceCopy(language),cap=useResourceCapabilities(),[id]=useState(request?.id??crypto.randomUUID());
  const [employee,setEmployee]=useState(String(request?.employee_id??'')),[kind,setKind]=useState(String(request?.absence_type_id??'')),[manager,setManager]=useState(String(request?.manager_employee_id??'')),[balance,setBalance]=useState(String(request?.balance_id??''));
  const [from,setFrom]=useState(String(request?.start_date??'')),[to,setTo]=useState(String(request?.end_date??'')),[first,setFirst]=useState(String(request?.start_period??'full_day')),[last,setLast]=useState(String(request?.end_period??'full_day'));
  const [reason,setReason]=useState(String(request?.reason??'')),[comment,setComment]=useState(String(request?.employee_comment??'')),[document,setDocument]=useState(String(request?.document_url??'')),[documentName,setDocumentName]=useState(String(request?.document_name??''));
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[pendingMode,setPendingMode]=useState<string|null>(null);
- const readonly=consultation||!cap.canWrite||!!request&&(request.status!=='draft'||Boolean(request.is_archived)),select=hrSelectClassName+' w-full',input=hrInputClassName+' w-full';
+ const readonly=consultation||(source==='governed'?!employees.some(row=>row.can_prepare===true):!cap.canWrite)||!!request&&(request.status!=='draft'||Boolean(request.is_archived)),select=hrSelectClassName+' w-full',input=hrInputClassName+' w-full';
  const selectedType=types.find(t=>t.id===kind),hour=selectedType?.unit==='hour',validPeriod=!!employee&&!!from&&!!to&&to>=from;
  const eligibleBalances=resourceEligibleAbsenceBalances(balances,{employee,kind,from,to});
  const balanceApplies=eligibleBalances.some(row=>row.id===balance);
  const effectiveBalance=balanceApplies?balance:"";
- const preview=useQuery({queryKey:['rh-absence-preview',organizationId,employee,from,to,first,last,language],enabled:validPeriod&&!readonly,queryFn:async()=>{const result=await db.rpc('calculate_hr_absence_amount' as never,{target_employee_id:employee,target_start_date:from,target_end_date:to,target_start_period:first,target_end_period:last} as never);if(result.error)throw Error(hrAbsenceSaveError(result.error.message,language));return (result.data as unknown as Row[])[0];},retry:false});
- const audit=useQuery({queryKey:['rh-absence-audit',organizationId,id,language],enabled:!!request,queryFn:async()=>{const result=await db.from('hr_absence_approvals' as never).select('id,action,previous_status,next_status,actor_user_id,created_at').eq('organization_id',organizationId).eq('request_id',id).order('created_at',{ascending:false}).limit(30);if(result.error)throw Error(copy.form.historyUnavailable);return result.data as unknown as Row[];}});
+ const preview=useQuery({queryKey:['rh-absence-preview',organizationId,source,account,employee,from,to,first,last,language],enabled:validPeriod&&!readonly,queryFn:async()=>{const result=await previewAbsence(db,source,{organizationId,employee,from,to,first,last});if(result.error)throw Error(hrAbsenceSaveError(result.error.message,language));return result.data;},retry:false});
+ const audit=useQuery({queryKey:['rh-absence-audit',organizationId,id,source,account,language],enabled:!!request,queryFn:async()=>{try{return await readAbsenceHistory(db,source,organizationId,id);}catch{throw Error(copy.form.historyUnavailable);}}});
  const measured=readonly?request:preview.data,details=measured?.calculation_details as Record<string,unknown>|undefined;
  const amount=readonly?request?.requested_amount:hour?details?.hours:measured?.requested_amount;
  const amountUnit=hrAbsenceUnitLabel(readonly?request?.absence_unit:selectedType?.unit,language);
@@ -34,7 +35,7 @@ export default function HrCanonicalAbsenceForm({organizationId,employees,types,b
   const mode=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')??'draft';
   if(!employee||!kind||!validPeriod||preview.isFetching||preview.error||!preview.data||typeof amount!=='number'||amount<=0){setError(copy.form.invalidCanonicalAmount);return;}
   if(mode==='submitted'&&submissionDocumentIssue){setError(submissionDocumentIssue);return;}
-  setPendingMode(mode);setBusy(true);setError('');try{const result=await db.rpc('p6one_hr_save_absence' as never,{p_organization_id:organizationId,p_id:id,p_expected_updated_at:request?.updated_at??null,p_values:{employee_id:employee,absence_type_id:kind,balance_id:effectiveBalance||null,manager_employee_id:manager||null,start_date:from,end_date:to,start_period:first,end_period:last,reason:reason.trim()||null,employee_comment:comment.trim()||null,document_url:document.trim()||null,document_name:documentName.trim()||null,status:mode}} as never);if(result.error){setError(hrAbsenceSaveError(result.error.message,language));return;}await onSaved();onClose();}catch{setError(copy.form.saveRetry);}finally{setBusy(false);setPendingMode(null);}
+  setPendingMode(mode);setBusy(true);setError('');try{const result=await saveAbsence(db,source,organizationId,id,request?.updated_at??null,{employee_id:employee,absence_type_id:kind,balance_id:effectiveBalance||null,manager_employee_id:manager||null,start_date:from,end_date:to,start_period:first,end_period:last,reason:reason.trim()||null,employee_comment:comment.trim()||null,document_url:document.trim()||null,document_name:documentName.trim()||null,status:mode});if(result.error){setError(hrAbsenceSaveError(result.error.message,language));return;}await onSaved();onClose();}catch{setError(copy.form.saveRetry);}finally{setBusy(false);setPendingMode(null);}
  }
  const snapshot=JSON.stringify({employee,kind,manager,balance,from,to,first,last,reason,comment,document,documentName});
  const [initialSnapshot]=useState(snapshot);
@@ -47,7 +48,7 @@ export default function HrCanonicalAbsenceForm({organizationId,employees,types,b
   {key:'action',label:copy.form.action,value:row=>Object.hasOwn(auditLabels,String(row.action))?auditLabels[String(row.action)]:hrAbsenceText(row.action,language)},
   {key:'before',label:copy.form.before,value:row=>hrAbsenceStatusLabel(row.previous_status,language)},
   {key:'after',label:copy.form.after,value:row=>hrAbsenceStatusLabel(row.next_status,language)},
-  {key:'actor',label:copy.form.actor,value:row=>hrAbsenceText(row.actor_user_id,language)},
+  {key:'actor',label:copy.form.actor,value:row=>hrAbsenceText(source==='governed'?copy.governedActor:row.actor_user_id,language)},
  ];
  return <ResourceFormShell title={request?copy.form.titleEdit:copy.form.titleNew} description={copy.form.description} afterForm={request&&<div className="mt-5">{audit.error?<p role="alert">{audit.error.message}</p>:<P6DataTable<Row> label={copy.form.history} rows={audit.data??[]} contextKey="rh-absence-history" canCopy={false} canExport={false} loading={audit.isPending} legend={copy.form.historyLegend} columns={auditColumns}/>}</div>} onClose={onClose} onSubmit={save} dirty={snapshot!==initialSnapshot} busy={busy} valid={canSave} disabledReason={disabledReason} readOnly={readonly} submitLabel={copy.form.send} submitValue="submitted" primaryDisabledReason={submissionDocumentIssue} primaryLoading={busy&&pendingMode==='submitted'} secondaryActions={(formId,submission)=><P6Button type="submit" form={formId} value="draft" loading={busy&&pendingMode==='draft'} disabled={submission.disabled} disabledReason={submission.disabledReason}>{copy.form.saveDraft}</P6Button>}>
   {readonly&&<p className="mb-4 text-sm">{copy.form.readOnly}</p>}

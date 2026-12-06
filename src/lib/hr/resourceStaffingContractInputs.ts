@@ -1,0 +1,48 @@
+import type {ResourceSources} from '../projects/resourceWorkloadEngine.ts';
+import {missingResourceRpc} from './resourceSourceCompatibility.ts';
+
+export const staffingContractInputsRpc = 'p6one_hr_staffing_contract_inputs';
+
+type ContractInputs = Pick<ResourceSources, 'contracts' | 'schedules'>;
+type Response = {data: unknown; error: unknown};
+type Period = {from: string; to: string};
+type Inputs = {p_organization_id: string; p_employee_ids: string[]; p_from: string; p_to: string};
+
+export async function readStaffingContractInputs(
+  organizationId: string,
+  employeeIds: readonly string[],
+  period: Period | undefined,
+  rpc: (inputs: Inputs) => PromiseLike<Response>,
+  legacy: () => Promise<ContractInputs>,
+): Promise<ContractInputs> {
+  if (!period) return legacy();
+  const ids = [...new Set(employeeIds)];
+  const contracts: ContractInputs['contracts'][number][] = [];
+  const schedules = new Map<string, ContractInputs['schedules'][number]>();
+  for (let offset = 0; offset < ids.length; offset += 200) {
+    const batch = ids.slice(offset, offset + 200);
+    const {data, error} = await rpc({
+      p_organization_id: organizationId,
+      p_employee_ids: batch,
+      p_from: period.from,
+      p_to: period.to,
+    });
+    if (offset === 0 && missingResourceRpc(error, staffingContractInputsRpc)) return legacy();
+    if (error) throw error;
+    const projection = data as Partial<ContractInputs> & {
+      organizationId?: unknown; from?: unknown; to?: unknown; employeeIds?: unknown;
+    } | null;
+    const allowed = new Set(batch);
+    if (!projection || projection.organizationId !== organizationId ||
+        projection.from !== period.from || projection.to !== period.to ||
+        !Array.isArray(projection.employeeIds) || projection.employeeIds.length !== batch.length ||
+        projection.employeeIds.some((id, index) => id !== batch[index]) ||
+        !Array.isArray(projection.contracts) || !Array.isArray(projection.schedules) ||
+        projection.contracts.some(row => !row || !allowed.has(row.employee_id))) {
+      throw new Error('La source contractuelle ne correspond pas au périmètre demandé.');
+    }
+    contracts.push(...projection.contracts);
+    for (const schedule of projection.schedules) schedules.set(schedule.id, schedule);
+  }
+  return {contracts, schedules: [...schedules.values()]};
+}

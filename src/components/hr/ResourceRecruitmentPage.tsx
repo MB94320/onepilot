@@ -24,7 +24,7 @@ import {p6ChartColors} from '@/lib/p6-ui/chartStyle';
 import {goldenDatasetSelectClassName} from '@/components/golden/GoldenPage';
 import {ResourceRecruitmentEditor} from './ResourceRecruitmentEditor';
 
-type Reference={id:string;employee_id?:string;title?:string;full_name?:string|null;employee_number?:string|null;start_date?:string|null;end_date?:string|null;probation_start_date?:string|null;probation_end_date?:string|null};
+type Reference={id:string;employee_id?:string;status?:string;archived_at?:string|null;title?:string;full_name?:string|null;employee_number?:string|null;start_date?:string|null;end_date?:string|null;probation_start_date?:string|null;probation_end_date?:string|null};
 type ApplicationPresentation=RecruitmentRecord&{needTitle:unknown;manager:string|undefined;recruiter:string|undefined;age:number|null;alerts:string[]};
 export type ResourceRecruitmentData={organization:{id:string;name:string};userId:string;requisitions:RecruitmentRecord[];applications:RecruitmentRecord[];employees:Reference[];contracts:Reference[];onboarding:Reference[];needs:Reference[]};
 const db=createClient();
@@ -37,8 +37,8 @@ async function loadData(reference:string):Promise<ResourceRecruitmentData>{
  const rows=async<T extends {id:string}>(table:string,columns:string)=>resourcePagedCollection<T>(async(from,to)=>{const result=await db.from(table as never).select(columns,{count:'exact'}).eq('organization_id',org.data.id).order('id').range(from,to);return {data:result.data as unknown as T[]|null,count:result.count,error:result.error};},row=>row.id);
  const [requisitions,applications,employees,contracts,onboarding,needs]=await Promise.all([
   rows<RecruitmentRecord>('hr_recruitment_requisitions','*'),rows<RecruitmentRecord>('hr_recruitment_applications','*'),
-  rows<Reference>('hr_employee_overview','id,full_name,employee_number'),rows<Reference>('hr_employee_contracts','id,employee_id,start_date,end_date,probation_start_date,probation_end_date'),
-  rows<Reference>('hr_onboarding_plans','id,employee_id,start_date,target_end_date'),rows<Reference>('project_staffing_needs','id,title'),
+  rows<Reference>('hr_employee_overview','id,full_name,employee_number'),rows<Reference>('hr_employee_contracts','id,employee_id,start_date,end_date,probation_start_date,probation_end_date,status'),
+  rows<Reference>('hr_onboarding_plans','id,employee_id,start_date,end_date:target_end_date,status,archived_at'),rows<Reference>('project_staffing_needs','id,title'),
  ]);
  return {organization:org.data,userId:user.data.user.id,requisitions,applications,employees,contracts,onboarding,needs};
 }
