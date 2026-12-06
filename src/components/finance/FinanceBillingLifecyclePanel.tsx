@@ -3,17 +3,20 @@
 import {useRef,useState} from 'react';
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
 import {goldenInputClassName} from '@/components/golden/GoldenPage';
-import {P6Button,P6SectionCard} from '@/components/p6/P6Primitives';
+import {P6Button,P6SectionCard,P6PropertyGrid} from '@/components/p6/P6Primitives';
 import {formatP6DateTime} from '@/lib/p6-ui/formatters';
 import {createClient} from '@/lib/supabase/client';
 import {billingRegisterQueryKey} from '@/lib/finance/billingDocumentRegister';
-import type {BillingDraftKind} from '@/lib/finance/billingDraftRead';
+import {billingDraftReceipt,type BillingDraftKind} from '@/lib/finance/billingDraftRead';
+import {billingBlReference,billingBdfReference} from '@/lib/finance/billingBlAcceptance';
 
 const actions=['visa','sign','transmit','cancel','archive'] as const;
 type Action=typeof actions[number];
 type Scope={organizationId:string;actorId:string;id:string;reference:string;version:number;kind:BillingDraftKind;language:'FR'|'EN'};
 type Event={action:Action;evidence:string|null;reason:string;recordedAt:string};
-type Lifecycle={history:Partial<Record<Action,Event>>;available:Action[]};
+type VisaLine={description:string;quantity:string;totalCents:number;projectCode?:string|null};
+type VisaPreview={customer:string;currency:string;lines:VisaLine[]};
+type Lifecycle={history:Partial<Record<Action,Event>>;available:Action[];preview?:VisaPreview};
 const isAction=(value:unknown):value is Action=>actions.some(action=>action===value);
 const attest=(action:Action)=>action==='visa'||action==='sign'||action==='transmit';
 
@@ -24,6 +27,17 @@ function readEvent(value:unknown,scope:Scope,action:Action):Event {
   ||(attest(action)?typeof row.evidence!=='string'||!row.evidence:row.evidence!==null))
   throw new Error('BILLING_LIFECYCLE_UNCONFIRMED');
  return {action,evidence:row.evidence as string|null,reason:row.reason,recordedAt:row.recordedAt};
+}
+
+function readVisaPreview(value:unknown):VisaPreview|undefined {
+ if(value===undefined)return undefined;
+ const row=value as Partial<VisaPreview>|null;
+ if(typeof row?.customer!=='string'||typeof row.currency!=='string'||!/^[A-Z]{3}$/.test(row.currency)
+  ||!Array.isArray(row.lines)||row.lines.length<1||row.lines.length>200
+  ||row.lines.some(line=>typeof line?.description!=='string'||typeof line.quantity!=='string'
+    ||!Number.isSafeInteger(line.totalCents)||(line.projectCode!=null&&typeof line.projectCode!=='string')))
+  throw new Error('BILLING_LIFECYCLE_UNCONFIRMED');
+ return {customer:row.customer,currency:row.currency,lines:row.lines};
 }
 
 function readLifecycle(value:unknown,scope:Scope):Lifecycle {
@@ -37,7 +51,7 @@ function readLifecycle(value:unknown,scope:Scope):Lifecycle {
   if(!isAction(action))throw new Error('BILLING_LIFECYCLE_UNCONFIRMED');
   history[action]=readEvent(event,scope,action);
  }
- return {history,available:row.available};
+ return {history,available:row.available,preview:readVisaPreview(row.preview)};
 }
 
 export function FinanceBillingLifecyclePanel(scope:Scope){
@@ -80,6 +94,7 @@ export function FinanceBillingLifecyclePanel(scope:Scope){
  });
  const code=(query.error as {code?:string}|null)?.code;
  if(query.isPending||code==='PGRST202'||code==='42883')return null;
+ const preview=query.data?.preview;
  const history=Object.values(query.data?.history??{}).sort((a,b)=>a.recordedAt.localeCompare(b.recordedAt));
  const eligible=(action:Action)=>!query.isError&&query.data?.available.includes(action)===true;
  function configure(action:Action){
@@ -88,6 +103,16 @@ export function FinanceBillingLifecyclePanel(scope:Scope){
  return <P6SectionCard title={text('Suivi du document émis','Issued document lifecycle')}>
   {query.isError&&<p role="status">{text('Le suivi du document est indisponible ou à accès restreint.',
    'Document lifecycle is unavailable or restricted.')}</p>}
+  {preview&&<div className="space-y-2">
+   <P6PropertyGrid items={[{label:text('Client','Customer'),value:preview.customer}]}/>
+   <ol className="space-y-1 text-sm">
+    {preview.lines.map((line,index)=><li className="break-words" key={index}>
+     {line.description} · {line.projectCode&&<>{line.projectCode} · </>}{line.quantity} · {new Intl.NumberFormat(scope.language==='EN'?'en':'fr',{
+      style:'currency',currency:preview.currency,
+     }).format(line.totalCents/100)} {text('HT','excl. tax')}
+    </li>)}
+   </ol>
+  </div>}
   {history.length>0&&<ol className="space-y-2 text-sm">
    {history.map(event=><li key={event.action} className="break-words">
     <strong>{names[event.action]}</strong> · {formatP6DateTime(event.recordedAt,{locale:scope.language==='EN'?'en':'fr'})}
@@ -127,5 +152,40 @@ export function FinanceBillingLifecyclePanel(scope:Scope){
   {request.isError&&<p role="alert">{text('Opération refusée ou non confirmée. Relisez le suivi avant de réessayer.',
    'The action was refused or remains unconfirmed. Check the lifecycle before retrying.')}</p>}
   {query.isError&&<P6Button type="button" variant="secondary" onClick={()=>void query.refetch()}>{text('Relire le suivi','Check lifecycle')}</P6Button>}
+ </P6SectionCard>;
+}
+
+type VisaQueueScope=Pick<Scope,'actorId'|'kind'|'language'|'organizationId'>;
+
+export function FinanceBillingVisaQueue(scope:VisaQueueScope){
+ const [selectedId,setSelectedId]=useState<string|null>(null);
+ const queue=useQuery({
+  queryKey:['finance-billing-visa-queue',scope.actorId,scope.organizationId,scope.kind],
+  gcTime:0,staleTime:0,retry:false,
+  queryFn:async({signal})=>{
+   const result=await createClient().rpc('p6one_billing_document_visa_queue' as never,{
+    p_tenant:scope.organizationId,p_kind:scope.kind,
+   } as never).abortSignal(signal);
+   if(result.error)throw result.error;
+   const entries=result.data as unknown;
+   if(!Array.isArray(entries)||entries.length>25)throw new Error('BILLING_LIFECYCLE_UNCONFIRMED');
+   return entries.map(value=>{
+    const row=value as {reference?:unknown}|null;
+    const receipt=billingDraftReceipt(value);
+    const rawReference=typeof row?.reference==='string'?row.reference:'';
+    const reference=scope.kind==='bl'?billingBlReference(rawReference):billingBdfReference(rawReference);
+    if(!receipt||!reference)throw new Error('BILLING_LIFECYCLE_UNCONFIRMED');
+    return {...receipt,reference};
+   });
+  },
+ });
+ if(!queue.data?.length||queue.isError)return null;
+ const selected=queue.data.find(item=>item.id===selectedId);
+ return <P6SectionCard title={scope.language==='EN'?'My independent visas':'Mes visas indépendants'}>
+  <div className="flex flex-wrap gap-2">
+   {queue.data.map(row=><P6Button key={row.id} type="button" aria-pressed={selectedId===row.id}
+    onClick={()=>setSelectedId(row.id)}>{row.reference}</P6Button>)}
+  </div>
+  {selected&&<FinanceBillingLifecyclePanel key={selected.id} {...scope} {...selected}/>}
  </P6SectionCard>;
 }

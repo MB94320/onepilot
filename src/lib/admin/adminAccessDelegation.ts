@@ -18,9 +18,10 @@ export function isAdminTenantDelegationScope(value:unknown):value is AdminTenant
  return value===PILOTAGE_ACCESS_SHARING_SCOPE||value===FINANCE_OVERVIEW_DELEGATION_SCOPE||value===FINANCE_EXPENSES_DELEGATION_SCOPE;
 }
 export const PUBLISHED_ORDER_DELEGATION_SCOPE = "contract";
-export type AdminBusinessObjectDelegationScope = "contract" | "client" | "supplier" | "document" | ProjectObjectScope;
+export const FINANCE_VISA_DELEGATION_SCOPE = "finance.billing";
+export type AdminBusinessObjectDelegationScope = typeof FINANCE_VISA_DELEGATION_SCOPE | "contract" | "client" | "supplier" | "document" | ProjectObjectScope;
 export function isAdminBusinessObjectDelegationScope(value:unknown):value is AdminBusinessObjectDelegationScope {
- return value===PUBLISHED_ORDER_DELEGATION_SCOPE||value==="client"||value==="supplier"||value==="document"||isProjectObjectScope(value);
+ return value===FINANCE_VISA_DELEGATION_SCOPE||value===PUBLISHED_ORDER_DELEGATION_SCOPE||value==="client"||value==="supplier"||value==="document"||isProjectObjectScope(value);
 }
 export type AdminAccessDelegationRule = AdminAccessDelegationOption & {
  id:string; organization_id:string; user_id:string; scope_id:string;
@@ -86,6 +87,7 @@ export function isAdminPublishedOrderDelegationOption(value:AdminAccessDelegatio
 }
 
 export function isAdminBusinessObjectDelegationOption(value:AdminAccessDelegationOption){
+ if(value.scope_key===FINANCE_VISA_DELEGATION_SCOPE)return value.module_key==="finance"&&value.permission_key==="APPROVE";
  if(value.scope_key==="document")return (value.module_key==="documents"&&["EXPORT","APPROVE"].includes(value.permission_key))
   ||(value.module_key==="finance"&&value.permission_key==="READ");
  return value.permission_key==="READ"&&isAdminBusinessObjectDelegationScope(value.scope_key)
@@ -95,10 +97,11 @@ export function adminDelegationOptionsForRecipient(
  options:readonly AdminAccessDelegationOption[],role:string,
 ):readonly AdminAccessDelegationOption[] {
  if(role==="external")return options.filter(option=>isAdminPilotageDelegationOption(option)||
-   (option.scope_key!=="document"&&isAdminBusinessObjectDelegationOption(option))||
+   (option.scope_key!=="document"&&option.scope_key!==FINANCE_VISA_DELEGATION_SCOPE&&isAdminBusinessObjectDelegationOption(option))||
    ((option.scope_key==="projects.planning"||option.scope_key==="resources.staffing")&&isAdminProjectDelegationOption(option)));
  if(role==="finance_director")return options.filter(isAdminFinanceOverviewDelegationOption);
- return ["manager","member","user"].includes(role)?options.filter(option=>!isAdminFinanceOverviewDelegationOption(option)):[];
+ return ["manager","member","user"].includes(role)?options.filter(option=>!isAdminFinanceOverviewDelegationOption(option)&&
+  (option.scope_key!==FINANCE_VISA_DELEGATION_SCOPE||role==="manager")):[];
 }
 export function isAdminAccessDelegationAction(action:string):action is AdminAccessDelegationAction {
  return (ADMIN_ACCESS_DELEGATION_ACTIONS as readonly string[]).includes(action);

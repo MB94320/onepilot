@@ -13,7 +13,7 @@ import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {FinanceBillingBlAvailabilityLookup} from './FinanceBillingBlReceipt';
 import {FinanceIssuedBillingPdf} from './FinanceBillingIssueAction';
 import {FinanceBillingInvoicePanel} from './FinanceBillingInvoicePanel';
-import {FinanceBillingLifecyclePanel} from './FinanceBillingLifecyclePanel';
+import {FinanceBillingLifecyclePanel,FinanceBillingVisaQueue} from './FinanceBillingLifecyclePanel';
 import {createClient} from '@/lib/supabase/client';
 import type {BillingDraftKind} from '@/lib/finance/billingDraftRead';
 import {
@@ -89,6 +89,7 @@ function BillingRegisterView(props:Props&{actorId:string}) {
       </P6Button>
     </div>}
     {props.kind==='bl'&&<FinanceBillingBlAvailabilityLookup organizationId={props.organizationId} language={english?'EN':'FR'} canRecord/>}
+    <FinanceBillingVisaQueue organizationId={props.organizationId} actorId={props.actorId} kind={props.kind} language={english?'EN':'FR'}/>
     <BillingDocumentRegister key={view} {...props} view={view}/>
   </>;
 }

@@ -484,3 +484,22 @@ test("expense grants require separate timed READ and WRITE offers for the exact 
  assert.deepEqual(await port.manageAdminAccess(readOnly.db,"create_access_delegation",tenant,user,reason,payload,[write]),{error:"ROLE_DENIED"});
  assert.equal(readOnly.calls.length,1);
 });
+
+test("the independent billing visa is a dated exact offer for an issued billing document",async()=>{
+ const visa={module_key:"finance",permission_key:"APPROVE",scope_key:"finance.billing"};
+ const offer={organization_id:tenant,user_id:user,scope_key:visa.scope_key,scope_id:project,checked_at:start,
+  options:[{...visa,max_ends_at:end}]};
+ const payload={...visa,scope_id:project,starts_at:null,ends_at:end};
+ const saved={...record,...visa,scope_id:project};
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([visa],"manager"),[visa]);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([visa],"member"),[]);
+ assert.deepEqual(contract.adminDelegationOptionsForRecipient([visa],"external"),[]);
+ assert.equal(contract.validAdminAccessDelegationPayload("create_access_delegation",{...payload,ends_at:null}),false);
+ assert.equal(contract.isAdminBusinessObjectDelegationOption({...visa,permission_key:"WRITE"}),false);
+ const eligible=fixture({offers:offer,rpc:saved,read:{...saved,effect:"allow"}});
+ assert.deepEqual(await port.manageAdminAccess(eligible.db,"create_access_delegation",tenant,user,reason,payload,[visa]),{receipt:saved});
+ assert.deepEqual(eligible.calls[0],{name:"p6_admin_access_delegation_options_for_object",
+  args:{p_tenant:tenant,p_recipient:user,p_scope:"finance.billing",p_scope_id:project}});
+ assert.equal(contract.adminBusinessObjectDelegationOffers(offer,other,user,project,"finance.billing"),null);
+ assert.equal(contract.adminBusinessObjectDelegationOffers(offer,tenant,user,other,"finance.billing"),null);
+});

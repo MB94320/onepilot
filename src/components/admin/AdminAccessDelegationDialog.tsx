@@ -13,7 +13,7 @@ import {delegatedStaffingRelativePath} from "@/lib/business/navigation";
 import {thirdPartyConsultationHref,thirdPartyDelegationObject} from "@/lib/business/thirdPartyConsultation";
 import {isProjectObjectScope,projectObjectConsultationHref,projectObjectDelegationId} from "@/lib/projects/projectObjectConsultation";
 import {
- adminAccessDelegationRule,adminBusinessObjectDelegationOffers,adminDelegationObjectId,adminDelegationExpiry,adminManagerTeamValidation,adminTenantDelegationOffers,adminProjectDelegationOffers,canReactivateDelegation,canShortenDelegation,isShorterDelegationExpiry,isAdminBusinessObjectDelegationOption,isAdminBusinessObjectDelegationScope,isAdminTenantDelegationOption,isAdminTenantDelegationScope,isAdminProjectDelegationOption,isAdminProjectDelegationScope,isAdminPublishedOrderDelegationOption,FINANCE_EXPENSES_DELEGATION_SCOPE,FINANCE_MARGINS_DELEGATION_SCOPE,FINANCE_OVERVIEW_DELEGATION_SCOPE,MANAGER_TEAM_VALIDATION_SCOPE,PILOTAGE_ACCESS_SHARING_SCOPE,PUBLISHED_ORDER_DELEGATION_SCOPE,publishedOrderDelegationObject,sameDelegationOption,validAdminAccessDelegationPayload,
+ adminAccessDelegationRule,adminBusinessObjectDelegationOffers,adminDelegationObjectId,adminDelegationExpiry,adminManagerTeamValidation,adminTenantDelegationOffers,adminProjectDelegationOffers,canReactivateDelegation,canShortenDelegation,isShorterDelegationExpiry,isAdminBusinessObjectDelegationOption,isAdminBusinessObjectDelegationScope,isAdminTenantDelegationOption,isAdminTenantDelegationScope,isAdminProjectDelegationOption,isAdminProjectDelegationScope,isAdminPublishedOrderDelegationOption,FINANCE_EXPENSES_DELEGATION_SCOPE,FINANCE_MARGINS_DELEGATION_SCOPE,FINANCE_VISA_DELEGATION_SCOPE,FINANCE_OVERVIEW_DELEGATION_SCOPE,MANAGER_TEAM_VALIDATION_SCOPE,PILOTAGE_ACCESS_SHARING_SCOPE,PUBLISHED_ORDER_DELEGATION_SCOPE,publishedOrderDelegationObject,sameDelegationOption,validAdminAccessDelegationPayload,
  type AdminAccessDelegationAction,type AdminAccessDelegationOption,type AdminAccessDelegationRule,type AdminProjectDelegationOffer,
 } from "@/lib/admin/adminAccessDelegation";
 
@@ -203,6 +203,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  const projectScope=isAdminProjectDelegationScope(selected?.scope_key)?selected.scope_key:null;
  const projectObject=isProjectObjectScope(objectScope);
  const documentObject=objectScope==="document";
+ const billingVisa=selected?.scope_key===FINANCE_VISA_DELEGATION_SCOPE;
  const billingReview=documentObject&&selected?.module_key==="finance";
  const billingEvidence=documentObject&&selected?.module_key==="documents"&&selected.permission_key==="APPROVE";
  const exactVersion=objectInput.trim();
@@ -267,7 +268,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
  const date=(value:string)=>formatP6DateTime(value,{locale,timeZone:"UTC"});
  const scopeTitle=(scope:string)=>({
   [PILOTAGE_ACCESS_SHARING_SCOPE]:copy.pilotageScope,[FINANCE_OVERVIEW_DELEGATION_SCOPE]:copy.financeOverviewScope,
-  [FINANCE_EXPENSES_DELEGATION_SCOPE]:copy.financeExpensesScope,[FINANCE_MARGINS_DELEGATION_SCOPE]:locale==="en"?"Project budget":"Budget du projet","projects.planning":copy.planning,"projects.governance":copy.governance,
+  [FINANCE_EXPENSES_DELEGATION_SCOPE]:copy.financeExpensesScope,[FINANCE_VISA_DELEGATION_SCOPE]:locale==="en"?"Issued billing document visa":"Visa de document de facturation émis",[FINANCE_MARGINS_DELEGATION_SCOPE]:locale==="en"?"Project budget":"Budget du projet","projects.planning":copy.planning,"projects.governance":copy.governance,
   "resources.staffing":copy.staffingScope,"resources.absences":copy.absenceScope,[PUBLISHED_ORDER_DELEGATION_SCOPE]:copy.orderScope,
   client:copy.clientScope,supplier:copy.supplierScope,portfolio:copy.portfolioScope,lot:copy.lotScope,document:copy.documentScope,project:copy.project,
  } as Record<string,string>)[scope]??scope;
@@ -307,7 +308,7 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
        ?delegatedWbsPath(tenantReference,rule.scope_id):null;
       const staffing=active&&tenantReference&&rule.scope_key==="resources.staffing"&&isAdminProjectDelegationOption(rule)&&rule.revoked_at===null
        ?delegatedStaffingRelativePath(rule.scope_id):null;
-      const businessObject=active&&isAdminBusinessObjectDelegationOption(rule)
+      const businessObject=active&&rule.scope_key!==FINANCE_VISA_DELEGATION_SCOPE&&isAdminBusinessObjectDelegationOption(rule)
        ?isAdminPublishedOrderDelegationOption(rule)
         ?`/${encodeURIComponent(tenantReference)}/commandes-consultation/${encodeURIComponent(rule.scope_id)}`
         :isProjectObjectScope(rule.scope_key)?projectObjectConsultationHref(tenantReference,rule.scope_key,rule.scope_id)
@@ -363,8 +364,8 @@ export function AdminAccessDelegationDialog({tenantId,tenantReference,recipientI
     {selected?.scope_key==="project"&&selected.permission_key==="APPROVE"&&<p className="text-xs sm:col-span-2">{copy.projectApproval}</p>}
     {tenantScope?<p className="text-xs sm:col-span-2">{tenantScope===FINANCE_EXPENSES_DELEGATION_SCOPE?copy.financeExpensesScopeLimit:
       tenantScope===FINANCE_OVERVIEW_DELEGATION_SCOPE?copy.financeOverviewRead:copy.pilotageRead}</p>:objectScope?<label className="grid gap-1 text-sm sm:col-span-2">
-     {publishedOrder?copy.orderField:projectObject?copy.projectObjectField:documentObject?(billingReview?copy.billingReviewField:copy.documentField):copy.partyField}<input className={goldenInputClassName} value={objectInput} disabled={saving} onChange={event=>setObjectInput(event.target.value)}/>
-     <span className="text-xs">{publishedOrder?copy.orderRead:projectObject?copy.projectObjectRead:documentObject?(billingReview?copy.billingReviewRead:billingEvidence?copy.billingEvidenceApproval:copy.documentRead):copy.partyRead}</span>
+     {publishedOrder?copy.orderField:projectObject?copy.projectObjectField:billingVisa?(locale==="en"?"Issued billing document ID":"Identifiant du document de facturation émis"):documentObject?(billingReview?copy.billingReviewField:copy.documentField):copy.partyField}<input className={goldenInputClassName} value={objectInput} disabled={saving} onChange={event=>setObjectInput(event.target.value)}/>
+     <span className="text-xs">{publishedOrder?copy.orderRead:projectObject?copy.projectObjectRead:billingVisa?(locale==="en"?"Only the independent visa on this issued version is delegated.":"Seul le visa indépendant sur cette version émise est délégué."):documentObject?(billingReview?copy.billingReviewRead:billingEvidence?copy.billingEvidenceApproval:copy.documentRead):copy.partyRead}</span>
     </label>:<label className="grid gap-1 text-sm sm:col-span-2">{copy.project}
      <select className={goldenInputClassName} value={projectId} disabled={!selected||saving} onChange={event=>setProjectId(event.target.value)}>
       <option value="">{copy.select}</option>
