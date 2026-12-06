@@ -10,6 +10,7 @@ import {CLOSURE_JOURNAL_IMPORT_LIMIT, ClosureJournalImportError, importClosureJo
 import {authorizeP6Copy, authorizeP6Export, type P6ExportPolicy} from "@/lib/p6-ui/exportAuthorization";
 import {createClient} from "@/lib/supabase/client";
 import {FinanceClosureJournalActions} from "./FinanceClosureJournalActions";
+import {FinancePurchaseCutOff} from "./FinancePurchaseCutOff";
 
 const copy = {
   FR: {
@@ -225,6 +226,9 @@ export function FinanceClosureReconciliation({language, organizationId, defaultM
         {snapshot && !snapshot.limitExceeded && (snapshot.canValidate || snapshot.canApprove || snapshot.history.length > 0) &&
           <FinanceClosureJournalActions key={actor + ":" + snapshot.month} language={language}
             scope={{organizationId, month: snapshot.month}} snapshot={snapshot} onReadback={readBackJournal} />}
+        {snapshot&&!snapshot.limitExceeded&&actor&&<FinancePurchaseCutOff key={actor+":"+organizationId+":"+snapshot.month}
+          actorId={actor} scope={{organizationId,month:snapshot.month}} revision={snapshot.revision}
+          locked={snapshot.locked} canValidate={snapshot.canValidate} language={language} onReadback={readBackJournal}/>}
         {result.rows.length ? closureReconciliationTable(<P6DataTable contextKey="finance-closure-reversals" label={labels.title}
           rows={result.rows.map((row, index) => ({...row, id: String(index)}))} initialDensity="compact"
           canCopy={canCopy} canExport={canExport} exportConfig={{fileName: "p6one-finance-closure-reversals", sheetName: labels.title}}

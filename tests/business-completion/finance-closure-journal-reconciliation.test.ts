@@ -121,3 +121,25 @@ test("journal controls default closed and only expose extourne targets for unloc
   assert.throws(() => readClosureJournalSnapshot({...openCandidate, entries: [original, reversal]}, scope), /reversibleEntryIds/);
   assert.throws(() => readClosureJournalSnapshot({...openCandidate, history: [{...audit, action: "other"}]}, scope), /history/);
 });
+
+test("supplier cut-off uses the exact attested amount, period and sign for the shared journal", () => {
+  const cases = [
+    {kind: "FNP", periodStart: "2026-12-01", periodEnd: "2026-12-20", minor: 7000},
+    {kind: "CCA", periodStart: "2027-01-01", periodEnd: "2027-01-31", minor: -10000},
+  ] as const;
+  for (const {kind, periodStart, periodEnd, minor} of cases) {
+    const selection = {...canonicalScope, kind, reference: "EXTRACT-1", lineNumber: 1};
+    const source = {...selection, currency: "EUR", maximumMinorUnits: Math.abs(minor),
+      evidenceVersionId: canonicalEvidence, periodStart, periodEnd};
+    const attested = readVerifiedClosureSource(source, selection);
+    const command = {scope: canonicalScope, commandId: "00000000-0000-0000-0000-000000000801", revision: 1,
+      action: "post" as const, source: attested, amount: attested.maximumMinorUnits, justification: "Pièces achats vérifiées"};
+    assert.equal(closureSourceArgs(selection).p_kind, kind);
+    const args = closureJournalWriteArgs(command);
+    assert.ok("p_signed_minor_units" in args);
+    assert.equal(args.p_signed_minor_units, minor);
+    assert.throws(() => closureJournalWriteArgs({...command, amount: Math.abs(minor)-1}), /JOURNAL_INPUT/);
+    assert.throws(() => readVerifiedClosureSource({...source, periodStart: "2026-11-01", periodEnd: "2027-01-10"}, selection),
+      /INVALID_RESPONSE/);
+  }
+});

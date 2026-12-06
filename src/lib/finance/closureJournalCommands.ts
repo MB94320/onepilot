@@ -5,9 +5,12 @@ const monthPattern = /^(19|20|21)\d{2}-(0[1-9]|1[0-2])-01$/u;
 export const closureJournalActions = ["post", "lock", "reopen", "reverse"] as const;
 export type ClosureJournalAction = (typeof closureJournalActions)[number];
 export type JournalScope = {organizationId: string; month: string};
-export type JournalSourceSelection = JournalScope & {reference: string; lineNumber: number};
+export type PurchaseCutoffKind = "FNP" | "CCA";
+export type JournalSourceSelection = JournalScope & {reference: string; lineNumber: number; kind?: PurchaseCutoffKind};
 export type VerifiedClosureSource = JournalSourceSelection & {
-  acceptedOn: string;
+  acceptedOn?: string;
+  periodStart?: string;
+  periodEnd?: string;
   currency: string;
   maximumMinorUnits: number;
   evidenceVersionId: string;
@@ -38,7 +41,8 @@ export function closureSourceArgs(selection: JournalSourceSelection) {
     throw new Error("FINANCE_CLOSURE_JOURNAL_INPUT");
   }
   return {p_tenant: selection.organizationId, p_month: selection.month, p_action: "source",
-    p_source_key: selection.reference, p_source_line_number: selection.lineNumber};
+    p_source_key: selection.reference, p_source_line_number: selection.lineNumber,
+    ...(selection.kind ? {p_kind: selection.kind} : {})};
 }
 
 export function readVerifiedClosureSource(value: unknown, selection: JournalSourceSelection): VerifiedClosureSource {
@@ -50,15 +54,28 @@ export function readVerifiedClosureSource(value: unknown, selection: JournalSour
   } catch {
     acceptedInMonth = false;
   }
+  let validPeriod = false;
+  try {
+    if (selection.kind && item.kind === selection.kind && typeof item.periodStart === "string" && typeof item.periodEnd === "string") {
+      const start = dateDay(item.periodStart), end = dateDay(item.periodEnd), close = dateDay(selection.month);
+      const [year, month] = selection.month.split("-").map(Number);
+      const next = Date.UTC(year, month, 1) / 86_400_000;
+      validPeriod = start <= end && (selection.kind === "FNP" ? end >= close && end < next : start >= next);
+    }
+  } catch {
+    validPeriod = false;
+  }
   if (item.organizationId !== selection.organizationId || item.month !== selection.month ||
       item.reference !== selection.reference || item.lineNumber !== selection.lineNumber ||
-      !acceptedInMonth || typeof item.acceptedOn !== "string" ||
+      (selection.kind ? !validPeriod : !acceptedInMonth || typeof item.acceptedOn !== "string") ||
       typeof item.currency !== "string" || !/^[A-Z]{3}$/u.test(item.currency) ||
       typeof item.maximumMinorUnits !== "number" || !Number.isSafeInteger(item.maximumMinorUnits) ||
       item.maximumMinorUnits <= 0 || typeof item.evidenceVersionId !== "string" || !uuid.test(item.evidenceVersionId)) {
     throw new Error("FINANCE_CLOSURE_INVALID_RESPONSE");
   }
-  return {...selection, acceptedOn: item.acceptedOn, currency: item.currency, maximumMinorUnits: item.maximumMinorUnits,
+  const sourcePeriod = selection.kind ? {periodStart: item.periodStart as string, periodEnd: item.periodEnd as string}
+    : {acceptedOn: item.acceptedOn as string};
+  return {...selection, ...sourcePeriod, currency: item.currency, maximumMinorUnits: item.maximumMinorUnits,
     evidenceVersionId: item.evidenceVersionId};
 }
 
@@ -83,11 +100,13 @@ export function closureJournalWriteArgs(command: JournalWrite) {
   }
   if (action === "reverse" && uuid.test(command.entryId)) return {...base, p_original_entry_id: command.entryId};
   if (action === "post" && command.source.organizationId === scope.organizationId && command.source.month === scope.month &&
-      Number.isSafeInteger(command.amount) && command.amount > 0 && command.amount <= command.source.maximumMinorUnits &&
+      Number.isSafeInteger(command.amount) && command.amount > 0 &&
+      (command.source.kind ? command.amount === command.source.maximumMinorUnits : command.amount <= command.source.maximumMinorUnits) &&
       command.justification.trim() && command.justification.trim().length <= 1000 &&
       uuid.test(command.source.evidenceVersionId) && /^[A-Z]{3}$/u.test(command.source.currency)) {
     const source = closureSourceArgs(command.source);
-    return {...base, p_kind: "FAE", p_currency: command.source.currency, p_signed_minor_units: command.amount,
+    return {...base, p_kind: command.source.kind ?? "FAE", p_currency: command.source.currency,
+      p_signed_minor_units: command.source.kind === "CCA" ? -command.amount : command.amount,
       p_source_key: source.p_source_key, p_source_line_number: source.p_source_line_number,
       p_evidence_version_id: command.source.evidenceVersionId, p_justification: command.justification.trim()};
   }
