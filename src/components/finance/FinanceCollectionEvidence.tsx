@@ -8,6 +8,7 @@ import {P6Button,P6CoverageNotice} from '@/components/p6/P6Primitives';
 import {requestFinanceCollectionPaymentAuthority} from '@/lib/finance/authorization';
 import {readFinanceCollectionDso} from '@/lib/finance/collectionDso';
 import {createClient} from '@/lib/supabase/client';
+import {FinanceBankEvidence} from './FinanceBankEvidence';
 
 const copy = {
   fr: {
@@ -88,8 +89,8 @@ export function FinanceCollectionDso({scope,periodIds}:{scope:Scope;periodIds:re
   </P6CoverageNotice>;
 }
 
-export function FinanceCollectionEvidence({scope,reference,maximum,onRecorded}:{
-  scope:Period;reference:string;maximum:number;onRecorded:()=>void;
+export function FinanceCollectionEvidence({scope,reference,maximum,canRecord,onRecorded}:{
+  scope:Period;reference:string;maximum:number;canRecord:boolean;onRecorded:()=>void;
 }){
   const labels=copy[scope.locale];
   const cache=useQueryClient();
@@ -103,7 +104,7 @@ export function FinanceCollectionEvidence({scope,reference,maximum,onRecorded}:{
   const query=useQuery({queryKey:key,queryFn:({signal})=>loadPeriod(scope,signal),enabled:open,retry:false,gcTime:0});
   const current=query.isSuccess&&!query.isFetching?query.data:null;
   const parsedAmount=Number(draft.amount);
-  const ready=current&&Number.isFinite(parsedAmount)&&parsedAmount>0&&parsedAmount<=maximum&&draft.date&&draft.reference.trim();
+  const ready=canRecord&&current&&Number.isFinite(parsedAmount)&&parsedAmount>0&&parsedAmount<=maximum&&draft.date&&draft.reference.trim();
 
   async function submit(){
     if(!ready||!current||saving)return;
@@ -140,14 +141,15 @@ export function FinanceCollectionEvidence({scope,reference,maximum,onRecorded}:{
         <p>{reference} · {labels.description}</p>
         <Link prefetch={false} href={`/${encodeURIComponent(scope.tenant)}/documents/bibliotheque`} className="underline">{labels.ged}</Link>
         <form className="grid gap-3 sm:grid-cols-3" onSubmit={event=>{event.preventDefault();void submit();}}>
-          <label className="grid gap-1">{labels.amount}<input className={goldenInputClassName} type="number" step="0.01" min="0.01"
+          {canRecord&&<><label className="grid gap-1">{labels.amount}<input className={goldenInputClassName} type="number" step="0.01" min="0.01"
             max={maximum} required disabled={saving} value={draft.amount} onChange={event=>setDraft({...draft,amount:event.target.value})}/></label>
           <label className="grid gap-1">{labels.date}<input className={goldenInputClassName} type="date" required disabled={saving}
-            value={draft.date} onChange={event=>setDraft({...draft,date:event.target.value})}/></label>
+            value={draft.date} onChange={event=>setDraft({...draft,date:event.target.value})}/></label></>}
           <label className="grid gap-1">{labels.reference}<input className={goldenInputClassName} required maxLength={120} disabled={saving}
             value={draft.reference} onChange={event=>setDraft({...draft,reference:event.target.value})}/></label>
-          <div className="sm:col-span-3"><P6Button type="submit" disabled={!ready||saving||error}>{labels.submit}</P6Button></div>
+          {canRecord&&<div className="sm:col-span-3"><P6Button type="submit" disabled={!ready||saving||error}>{labels.submit}</P6Button></div>}
         </form>
+        <FinanceBankEvidence scope={scope} match={{amount:parsedAmount,date:draft.date,reference:draft.reference}} canDeposit={canRecord}/>
       </>}
       {audit&&<p role="status">{labels.saved} {audit}</p>}
       {error&&<div role="alert"><p>{labels.error}</p><P6Button type="button" disabled={saving}

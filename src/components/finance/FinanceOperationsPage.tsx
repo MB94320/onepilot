@@ -2210,12 +2210,12 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         outstanding:selectedReceivable.outstanding,currency:selected.currency,collectionStatus:selectedReceivable.status,
         forecastCollectionDate:selectedReceivable.forecastCollectionDate,needsReconciliation:selectedReceiptNeedsReconciliation,
       }}/>}
-    {collectionMode&&canPrepareCollectionPayment&&expenseActorId&&selected?.kind==='period'&&selected.project_id&&
+    {collectionMode&&activeFinanceScope&&expenseActorId&&selected?.kind==='period'&&selected.project_id&&
       selectedReceivable?.invoiceReference&&selected.currency&&selectedPaymentCapacity?.state==='available'&&
       selectedPaymentCapacity.outstanding!==null&&
       <FinanceCollectionEvidence key={organizationId+':'+expenseActorId+':'+selected.id}
         scope={{tenant:organizationId,actor:expenseActorId,locale:collectionsLocale,project:selected.project_id,id:selected.id}}
-        reference={selectedReceivable.invoiceReference} maximum={selectedPaymentCapacity.outstanding}
+        reference={selectedReceivable.invoiceReference} maximum={selectedPaymentCapacity.outstanding} canRecord={canPrepareCollectionPayment}
         onRecorded={()=>{void query.refetch();}}/>}
     {canPrepareCollectionPayment&&selected?.kind==='period'&&selected.currency&&selectedPaymentCapacity?.state==='available'&&<section className="mx-5 mt-5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 dark:border-emerald-900 dark:bg-emerald-950/20">
       <h3 className="text-sm font-semibold text-emerald-950 dark:text-emerald-100">{collectionsCopy.paymentEntry.title}</h3>
