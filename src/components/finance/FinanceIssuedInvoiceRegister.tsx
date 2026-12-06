@@ -8,13 +8,14 @@ import {P6Button,P6Drawer,P6PropertyGrid} from '@/components/p6/P6Primitives';
 import {formatBillingDraftCents} from '@/lib/finance/billingDraftPdf';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {createClient} from '@/lib/supabase/client';
+import {FinanceIssuedInvoicePayment} from './FinanceIssuedInvoicePayment';
 
 type Mode='billing'|'collections';
 type Invoice={
  id:string;reference:string;bdfReference:string;kind:'invoice'|'deposit'|'credit';currency:string;
  issuedAt:string;dueOn:string|null;clientName:string;correctsReference:string|null;
  netCents:number;taxCents:number;totalCents:number;collectedCents:number;creditCents:number;
- outstandingCents:number|null;blReferences:string[];
+ outstandingCents:number|null;blReferences:string[];canDeposit?:boolean;canRecord?:boolean;
 };
 type Window={start:string|null;end:string|null};
 const pageSize=25;
@@ -138,7 +139,7 @@ export function FinanceIssuedInvoiceRegister({organizationId,actorId,mode,langua
     {text('Suivante','Next')}</P6Button>
   </nav>}
   {selected&&<P6Drawer title={selected.reference} subtitle={kinds[selected.kind]} onClose={()=>setSelectedId(null)} size="large">
-   <div className="p-5">
+   <div className="space-y-5 p-5">
     <P6PropertyGrid columns={2} items={[
      {label:text('Client','Customer'),value:selected.clientName},
      {label:text('N° BdF','Billing request no.'),value:selected.bdfReference},
@@ -151,6 +152,10 @@ export function FinanceIssuedInvoiceRegister({organizationId,actorId,mode,langua
      {label:text('Encaissé','Collected'),value:money(selected.collectedCents,selected.currency)},
      {label:text('Reste à encaisser','Outstanding'),value:money(selected.outstandingCents,selected.currency)},
     ]}/>
+    {!billing&&selected.outstandingCents!==null&&selected.outstandingCents>0&&typeof selected.canRecord==='boolean'&&
+     <FinanceIssuedInvoicePayment key={selected.id} organizationId={organizationId} invoiceId={selected.id}
+      reference={selected.reference} currency={selected.currency} outstanding={selected.outstandingCents}
+      language={language} canDeposit={selected.canDeposit===true} canRecord={selected.canRecord} onRecorded={()=>void request.refetch()}/>}
    </div>
   </P6Drawer>}
  </div>;

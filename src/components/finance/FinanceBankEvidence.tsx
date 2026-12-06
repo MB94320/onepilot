@@ -7,7 +7,8 @@ import {assertBillingBlEvidencePdf} from '@/lib/finance/billingBlEvidenceIntake'
 import {formatP6Currency,formatP6Date} from '@/lib/p6-ui/formatters';
 import {createClient} from '@/lib/supabase/client';
 
-type Scope={tenant:string;project:string;id:string;locale:'fr'|'en'};
+type Scope={tenant:string;id:string;locale:'fr'|'en'}&({kind?:'period';project:string}|{kind:'invoice'});
+export type ApprovedBankReceipt={reference:string;versionId:string;invoiceReference:string;amount:number;bookedOn:string;currency:string};
 type Match={amount:number;date:string;reference:string};
 type State='missing'|'reserved'|'uploaded'|'approved'|'rejected'|'expired';
 type Evidence={state:State;canUpload:boolean;canReview:boolean;synthetic:boolean;documentId:string;versionId:string;path?:string;
@@ -39,18 +40,23 @@ const copy={
 } as const;
 
 async function request(scope:Scope,reference:string,action:'get'|'reserve'|'approve'|'reject',args:Record<string,unknown>={}){
- const {data,error}=await client.rpc('p6one_finance_bank_evidence' as never,{
-  p_tenant:scope.tenant,p_project:scope.project,p_period:scope.id,p_action:action,p_reference:reference,...args,
+ const invoice=scope.kind==='invoice';
+ const rpc=invoice?'p6one_finance_invoice_bank_evidence':'p6one_finance_bank_evidence';
+ const {data,error}=await client.rpc(rpc as never,{
+  p_tenant:scope.tenant,...(invoice?{p_invoice:scope.id}:{p_project:scope.project,p_period:scope.id}),
+  p_action:action,p_reference:reference,...args,
  } as never);
  if(error){
   if(action==='get'&&(error.code==='PGRST202'||error.code==='42883'))return unavailable;
   throw error;
  }
- const raw=data as unknown as Evidence&{organizationId:string;projectId:string;periodId:string;bucket?:string};
+ const raw=data as unknown as Evidence&{organizationId:string;projectId:string;periodId:string;invoiceId?:string;bucket?:string};
  if(raw?.state==='missing'&&action==='get')return missing;
- if(raw?.organizationId!==scope.tenant||raw.projectId!==scope.project||raw.periodId!==scope.id||!id(raw.documentId)||
-  !id(raw.versionId)||!(raw.state in copy.fr.states)||typeof raw.canUpload!=='boolean'||typeof raw.canReview!=='boolean'||
-  !raw.facts||raw.facts.periodId!==scope.id||raw.facts.projectId!==scope.project||
+ const matching=invoice?raw?.invoiceId===scope.id&&raw.facts?.invoiceId===scope.id&&!raw.facts?.periodId
+  :raw?.projectId===scope.project&&raw.periodId===scope.id&&raw.facts?.periodId===scope.id&&raw.facts?.projectId===scope.project;
+ if(raw?.organizationId!==scope.tenant||!matching||!id(raw.documentId)||!id(raw.versionId)
+  ||!(raw.state in copy.fr.states)||typeof raw.canUpload!=='boolean'||typeof raw.canReview!=='boolean'||
+  !raw.facts||
   typeof raw.facts.invoiceReference!=='string'||typeof raw.facts.bookedOn!=='string'||typeof raw.facts.amount!=='number'||
   typeof raw.facts.currency!=='string'||!/^[A-Z]{3}$/.test(raw.facts.currency)||
   (raw.path!==undefined&&(raw.bucket!==bucket||
@@ -59,7 +65,9 @@ async function request(scope:Scope,reference:string,action:'get'|'reserve'|'appr
  return raw;
 }
 
-export function FinanceBankEvidence({scope,match,canDeposit}:{scope:Scope;match:Match;canDeposit:boolean}){
+export function FinanceBankEvidence({scope,match,canDeposit,onApproved}:{
+ scope:Scope;match:Match;canDeposit:boolean;onApproved?:(receipt:ApprovedBankReceipt|null)=>void;
+}){
  const labels=copy[scope.locale];
  const reference=match.reference.trim();
  const [observation,setObservation]=useState<{reference:string;evidence:Awaited<ReturnType<typeof request>>}|null>(null);
@@ -89,8 +97,13 @@ export function FinanceBankEvidence({scope,match,canDeposit}:{scope:Scope;match:
   try{await operation();}catch{setFailed(true);}finally{setBusy(false);}
  }
  async function reload(){
+  onApproved?.(null);
   const fresh=await request(scope,reference,'get');
   setObservation({reference,evidence:fresh});
+  if('versionId' in fresh&&fresh.state==='approved'&&fresh.auditId)onApproved?.({
+   reference,versionId:fresh.versionId,invoiceReference:String(fresh.facts.invoiceReference),
+   amount:Number(fresh.facts.amount),bookedOn:String(fresh.facts.bookedOn),currency:String(fresh.facts.currency),
+  });
   return fresh;
  }
  function command(key:string){
