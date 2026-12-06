@@ -133,7 +133,7 @@ export function FinanceExpenseWorkflowDetail({scope,reportId,onUpdated}:{scope:W
    {detail.canResumeCorrection&&!failed&&<P6Button disabled={busy||query.isFetching} onClick={()=>void transition("resume_correction")}>{copy.resume}</P6Button>}
   </div>}
  {detail?.financeComment&&<p className="mt-2 text-sm"><strong>{copy.comment}</strong> · {detail.financeComment}</p>}
- {detail&&(detail.status==="finance_approved"||detail.status==="paid")&&<FinanceExpenseReimbursement scope={scope} reportId={reportId}
+ {detail&&(detail.status==="finance_approved"||detail.status==="paid")&&<FinanceExpenseReimbursement scope={scope} reportId={reportId} reportNumber={detail.reportNumber}
   onRecorded={()=>{
     void query.refetch();
     void queryClient.invalidateQueries({queryKey:["finance-expense-workflow-list",scope.organizationId,scope.actorId]});

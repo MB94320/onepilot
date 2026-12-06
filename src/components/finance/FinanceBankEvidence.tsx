@@ -7,8 +7,9 @@ import {assertBillingBlEvidencePdf} from '@/lib/finance/billingBlEvidenceIntake'
 import {formatP6Currency,formatP6Date} from '@/lib/p6-ui/formatters';
 import {createClient} from '@/lib/supabase/client';
 
-type Scope={tenant:string;id:string;locale:'fr'|'en'}&({kind?:'period';project:string}|{kind:'invoice'});
+type Scope={tenant:string;id:string;locale:'fr'|'en'}&({kind?:'period';project:string}|{kind:'invoice'}|{kind:'expense';reportNumber:string});
 export type ApprovedBankReceipt={reference:string;versionId:string;invoiceReference:string;amount:number;bookedOn:string;currency:string};
+export type ApprovedExpenseBankEvidence={reference:string;versionId:string;amount:number};
 type Match={amount:number;date:string;reference:string};
 type State='missing'|'reserved'|'uploaded'|'approved'|'rejected'|'expired';
 type Evidence={state:State;canUpload:boolean;canReview:boolean;synthetic:boolean;documentId:string;versionId:string;path?:string;
@@ -23,41 +24,49 @@ const id=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}
 const copy={
  fr:{title:'Attestation bancaire privée',check:'Relire l’attestation',synthetic:'Pièce synthétique de recette',
   upload:'Déposer le PDF',preview:'Préparer l’ouverture du PDF',open:'Ouvrir le PDF',checked:'J’ai vérifié le PDF ouvert et ses références',
-  invoice:'Facture liée',receivedOn:'Date du versement',received:'Montant à vérifier',
+  invoice:'Facture liée',expense:'Note de frais liée',receivedOn:'Date du versement',received:'Montant à vérifier',
   approve:'Approuver l’attestation',reject:'Refuser l’attestation',pdf:'PDF (10 Mo maximum)',audit:'Audit',
   guide:'Saisissez la référence bancaire. Pour déposer une pièce, renseignez aussi la date réelle et le montant reçu.',
+  expenseGuide:'Saisissez la référence du remboursement. Pour déposer sa preuve, renseignez aussi la date réelle du versement.',
   failure:'La pièce ou la décision n’a pas été confirmée. Relisez l’attestation avant de réessayer.',
   states:{missing:'Aucune attestation pour cette référence',reserved:'Dépôt à terminer',uploaded:'En attente d’une revue indépendante',
    approved:'Attestation approuvée',rejected:'Attestation refusée',expired:'Réservation expirée',unavailable:'Source GED indisponible'}},
  en:{title:'Private bank evidence',check:'Read bank evidence',synthetic:'Synthetic test evidence',
   upload:'Upload PDF',preview:'Prepare PDF preview',open:'Open PDF',checked:'I reviewed the opened PDF and its references',
-  invoice:'Linked invoice',receivedOn:'Receipt date',received:'Amount to verify',
+  invoice:'Linked invoice',expense:'Linked expense report',receivedOn:'Transfer date',received:'Amount to verify',
   approve:'Approve evidence',reject:'Reject evidence',pdf:'PDF (up to 10 MB)',audit:'Audit',
   guide:'Enter the bank reference. To upload, also enter the actual receipt date and amount.',
+  expenseGuide:'Enter the reimbursement reference. To upload proof, also enter the date the payment was made.',
   failure:'The upload or decision could not be confirmed. Reload the evidence before retrying.',
   states:{missing:'No evidence for this reference',reserved:'Upload incomplete',uploaded:'Pending independent review',
    approved:'Evidence approved',rejected:'Evidence rejected',expired:'Reservation expired',unavailable:'Document source unavailable'}},
 } as const;
 
 async function request(scope:Scope,reference:string,action:'get'|'reserve'|'approve'|'reject',args:Record<string,unknown>={}){
- const invoice=scope.kind==='invoice';
- const rpc=invoice?'p6one_finance_invoice_bank_evidence':'p6one_finance_bank_evidence';
+ const kind=scope.kind??'period';
+ const rpc=kind==='expense'?'p6one_finance_expense_bank_evidence':
+  kind==='invoice'?'p6one_finance_invoice_bank_evidence':'p6one_finance_bank_evidence';
+ const target=scope.kind==='expense'?{p_report:scope.id}:
+  scope.kind==='invoice'?{p_invoice:scope.id}:{p_project:scope.project,p_period:scope.id};
  const {data,error}=await client.rpc(rpc as never,{
-  p_tenant:scope.tenant,...(invoice?{p_invoice:scope.id}:{p_project:scope.project,p_period:scope.id}),
+  p_tenant:scope.tenant,...target,
   p_action:action,p_reference:reference,...args,
  } as never);
  if(error){
   if(action==='get'&&(error.code==='PGRST202'||error.code==='42883'))return unavailable;
   throw error;
  }
- const raw=data as unknown as Evidence&{organizationId:string;projectId:string;periodId:string;invoiceId?:string;bucket?:string};
+ const raw=data as unknown as Evidence&{organizationId:string;projectId:string;periodId:string;invoiceId?:string;reportId?:string;bucket?:string};
  if(raw?.state==='missing'&&action==='get')return missing;
- const matching=invoice?raw?.invoiceId===scope.id&&raw.facts?.invoiceId===scope.id&&!raw.facts?.periodId
-  :raw?.projectId===scope.project&&raw.periodId===scope.id&&raw.facts?.periodId===scope.id&&raw.facts?.projectId===scope.project;
+ const matching=scope.kind==='expense'?raw?.reportId===scope.id&&raw.facts?.reportId===scope.id&&raw.facts?.direction==='out'&&
+   id(raw.facts?.employeeId)&&typeof raw.facts?.financeAuditId==='string'&&/^\d+$/.test(raw.facts.financeAuditId)
+  :scope.kind==='invoice'?raw?.invoiceId===scope.id&&raw.facts?.invoiceId===scope.id&&!raw.facts?.periodId
+   :raw?.projectId===scope.project&&raw.periodId===scope.id&&raw.facts?.periodId===scope.id&&raw.facts?.projectId===scope.project;
  if(raw?.organizationId!==scope.tenant||!matching||!id(raw.documentId)||!id(raw.versionId)
   ||!(raw.state in copy.fr.states)||typeof raw.canUpload!=='boolean'||typeof raw.canReview!=='boolean'||
   !raw.facts||
-  typeof raw.facts.invoiceReference!=='string'||typeof raw.facts.bookedOn!=='string'||typeof raw.facts.amount!=='number'||
+  (kind!=='expense'&&typeof raw.facts.invoiceReference!=='string')||
+  typeof raw.facts.bookedOn!=='string'||typeof raw.facts.amount!=='number'||
   typeof raw.facts.currency!=='string'||!/^[A-Z]{3}$/.test(raw.facts.currency)||
   (raw.path!==undefined&&(raw.bucket!==bucket||
     raw.path!==[scope.tenant,raw.documentId,raw.versionId,'bank-attestation.pdf'].join('/'))))
@@ -65,8 +74,9 @@ async function request(scope:Scope,reference:string,action:'get'|'reserve'|'appr
  return raw;
 }
 
-export function FinanceBankEvidence({scope,match,canDeposit,onApproved}:{
+export function FinanceBankEvidence({scope,match,canDeposit,onApproved,onExpenseApproved}:{
  scope:Scope;match:Match;canDeposit:boolean;onApproved?:(receipt:ApprovedBankReceipt|null)=>void;
+ onExpenseApproved?:(receipt:ApprovedExpenseBankEvidence|null)=>void;
 }){
  const labels=copy[scope.locale];
  const reference=match.reference.trim();
@@ -98,12 +108,16 @@ export function FinanceBankEvidence({scope,match,canDeposit,onApproved}:{
  }
  async function reload(){
   onApproved?.(null);
+  onExpenseApproved?.(null);
   const fresh=await request(scope,reference,'get');
   setObservation({reference,evidence:fresh});
-  if('versionId' in fresh&&fresh.state==='approved'&&fresh.auditId)onApproved?.({
-   reference,versionId:fresh.versionId,invoiceReference:String(fresh.facts.invoiceReference),
-   amount:Number(fresh.facts.amount),bookedOn:String(fresh.facts.bookedOn),currency:String(fresh.facts.currency),
-  });
+  if('versionId' in fresh&&fresh.state==='approved'&&fresh.auditId){
+   if(scope.kind==='expense')onExpenseApproved?.({reference,versionId:fresh.versionId,amount:Number(fresh.facts.amount)});
+   else onApproved?.({
+    reference,versionId:fresh.versionId,invoiceReference:String(fresh.facts.invoiceReference),
+    amount:Number(fresh.facts.amount),bookedOn:String(fresh.facts.bookedOn),currency:String(fresh.facts.currency),
+   });
+  }
   return fresh;
  }
  function command(key:string){
@@ -147,13 +161,14 @@ export function FinanceBankEvidence({scope,match,canDeposit,onApproved}:{
  }
  return <section className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
   <h4 className="font-semibold">{labels.title}</h4>
-  <p>{labels.guide}</p>
+  <p>{scope.kind==='expense'?labels.expenseGuide:labels.guide}</p>
   <P6Button type="button" disabled={!validReference||busy} variant="secondary"
    onClick={()=>void run(async()=>{setPreview(null);await reload();})}>{labels.check}</P6Button>
   {current&&<p role="status">{labels.states[current.state]}{evidence?.synthetic&&<> · {labels.synthetic}</>}
     {evidence?.auditId&&<> · {labels.audit} {evidence.auditId}</>}</p>}
   {evidence&&<dl className="grid gap-2 sm:grid-cols-3">
-   <div><dt>{labels.invoice}</dt><dd className="font-medium">{String(evidence.facts.invoiceReference)}</dd></div>
+   <div><dt>{scope.kind==='expense'?labels.expense:labels.invoice}</dt>
+    <dd className="font-medium">{scope.kind==='expense'?scope.reportNumber:String(evidence.facts.invoiceReference)}</dd></div>
    <div><dt>{labels.receivedOn}</dt><dd className="font-medium">{formatP6Date(String(evidence.facts.bookedOn),{locale:scope.locale})}</dd></div>
    <div><dt>{labels.received}</dt><dd className="font-medium">{formatP6Currency(Number(evidence.facts.amount),{
     locale:scope.locale,currency:String(evidence.facts.currency),precision:2,
