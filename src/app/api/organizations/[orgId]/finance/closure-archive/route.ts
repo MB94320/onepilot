@@ -1,6 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
+import {cookies} from 'next/headers';
 import {NextResponse} from 'next/server';
 import {sameOriginBusinessRequest} from '@/lib/business/requestSecurity';
 import {financeAuthoritySubmodules} from '@/lib/finance/authorization';
@@ -8,8 +9,9 @@ import {closureArchiveScope,parseClosureArchive} from '@/lib/finance/closureArch
 import {financeClosureTrackingReport} from '@/lib/finance/closureReport';
 import {closureReviewRequest,parseClosureReviewState} from '@/lib/finance/closureReviewWorkflow';
 import {buildOnepilotPdf} from '@/lib/projects/onepilotPdf';
-import {OrganizationAuthorizationError,requireOrganizationAccess} from '@/lib/server/authorization/requireOrganizationAccess';
+import {OrganizationAuthorizationError,requireOrganizationAccess,ROLE_SIMULATION_COOKIE} from '@/lib/server/authorization/requireOrganizationAccess';
 import {getUiContext} from '@/lib/server/auth/uiContext';
+import {pulseBoundedJson} from '@/lib/server/pulseProjectAnalysis';
 import {createClient} from '@/lib/supabase/server';
 
 const noStore={'Cache-Control':'private, no-store'};
@@ -25,9 +27,9 @@ function queryScope(request:Request){
 
 async function archive(request:Request,orgReference:string,write:boolean){
  try{
-  if(write&&!sameOriginBusinessRequest(request))return render({code:'FINANCE_REVIEW_ARCHIVE_DENIED'},403);
-  let input;
-  try{input=write?await request.json():queryScope(request);}catch{return render({code:'FINANCE_REVIEW_ARCHIVE_INVALID'},400);}
+  if(write&&(!sameOriginBusinessRequest(request)||(await cookies()).has(ROLE_SIMULATION_COOKIE)))
+   return render({code:'FINANCE_REVIEW_ARCHIVE_DENIED'},403);
+  const input=write?await pulseBoundedJson(request.body,4096).catch(()=>null):queryScope(request);
   const scope=closureArchiveScope(input);
   if(!scope)return render({code:'FINANCE_REVIEW_ARCHIVE_INVALID'},400);
   const ctx=await getUiContext(orgReference);
