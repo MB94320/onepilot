@@ -12,6 +12,7 @@ import {useAuth} from '@/lib/AuthContext';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {FinanceBillingBlAvailabilityLookup} from './FinanceBillingBlReceipt';
 import {FinanceIssuedBillingPdf} from './FinanceBillingIssueAction';
+import {FinanceBillingInvoicePanel} from './FinanceBillingInvoicePanel';
 import {createClient} from '@/lib/supabase/client';
 import type {BillingDraftKind} from '@/lib/finance/billingDraftRead';
 import {
@@ -234,6 +235,9 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
         {!supervision && selected.status==='issued' && selected.reference && <FinanceIssuedBillingPdf
           organizationId={organizationId} receipt={selected} reference={selected.reference}
           language={locale==='en'?'EN':'FR'} kind={kind} />}
+        {!supervision && kind==='bdf' && selected.status==='issued' && selected.reference && <FinanceBillingInvoicePanel
+          key={selected.reference} organizationId={organizationId} reference={selected.reference} actorId={actorId}
+          language={locale==='en'?'EN':'FR'}/>}
         {selected.lines.length>0&&<details>
           <summary className="cursor-pointer text-sm font-semibold">{text('Ventilation par ligne','Breakdown by line')}</summary>
           <ul className="mt-2 space-y-2 text-sm">

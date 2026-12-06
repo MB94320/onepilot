@@ -134,6 +134,8 @@ function renderRegister(language:'FR'|'EN',queryError?:string,activeTenant=tenan
    '@/lib/finance/billingDocumentRegister':billing,
    './FinanceBillingIssueAction':{FinanceIssuedBillingPdf:(props:{organizationId:string;receipt:{id:string;version:number};reference:string})=>
      React.createElement('span',{'data-pdf-tenant':props.organizationId,'data-pdf-id':props.receipt.id,'data-pdf-reference':props.reference})},
+   './FinanceBillingInvoicePanel':{FinanceBillingInvoicePanel:(props:{organizationId:string;reference:string;actorId:string})=>
+     React.createElement('span',{'data-invoice-tenant':props.organizationId,'data-invoice-reference':props.reference,'data-invoice-actor':props.actorId})},
    './FinanceBillingBlReceipt':{FinanceBillingBlAvailabilityLookup:(props:{organizationId:string;canRecord:boolean})=>
      React.createElement('span',{'data-evidence-tenant':props.organizationId,'data-evidence-review':props.canRecord})},
  };
@@ -170,6 +172,14 @@ test('the author register shows associated BL references in both languages and k
  assert.match(renderRegister('EN',undefined,tenantId,'allowed',opts).html,/Related delivery note BL-2026-001 · BL-2026-1000/);
  assert.match(renderRegister('FR',undefined,tenantId,'allowed',opts).html,/data-export-cols="5"/);
  assert.doesNotMatch(renderRegister('FR',undefined,tenantId,'allowed',{...opts,supervision:true}).html,/N° BL associé/);
+});
+
+test('opens the invoice panel only from the author’s issued billing request',()=>{
+ const opts={kind:'bdf' as const,openDrawer:true};
+ const visible=renderRegister('FR',undefined,tenantId,'allowed',opts).html;
+ assert.match(visible,/data-invoice-tenant="[^"]+" data-invoice-reference="BFA-2026-001" data-invoice-actor="[^"]+"/);
+ assert.doesNotMatch(renderRegister('FR',undefined,tenantId,'allowed',{...opts,supervision:true}).html,/data-invoice-reference/);
+ assert.doesNotMatch(renderRegister('FR',undefined,tenantId,'allowed',{...opts,kind:'bl'}).html,/data-invoice-reference/);
 });
 
 test('ordinary restitution is opt-in and an explicit denial cannot fall back to legacy copy',()=>{
