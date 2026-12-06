@@ -64,6 +64,8 @@ import {FinanceCollectionDso,FinanceCollectionEvidence} from '@/components/finan
 import {financeReceivableNeedsReconciliation,financeReceivableReconciliation,financeReceivableReconciliationSummary,financeReceivableRegisterAlertMatches,readFinanceReceivableAlert,type FinanceReceivableAlert} from '@/lib/finance/receivableReconciliation';
 import {getFinanceExpenseCopy} from '@/components/finance/financeExpenseCopy';
 import {FinanceExpenseWorkflowDetail,FinanceExpenseWorkflowRegister} from '@/components/finance/FinanceExpenseWorkflow';
+import {FinanceTreasuryReimbursements} from '@/components/finance/FinanceTreasuryReimbursements';
+import {treasuryReimbursementPeriod} from '@/lib/finance/treasuryReimbursements';
 import {
  expenseDraftAmountCents,expenseDraftContractUnavailable,expenseDraftReadArgs,expenseDraftReadbackConfirmed,
  expenseDraftRpcName,expenseDraftSaveArgs,readExpenseDraftSnapshot,type ExpenseDraftLine,type ExpenseDraftReport,
@@ -864,6 +866,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const showCashCoverage = inOperations && (tab === "pilotage" || tab === "summary") && (isCash || mode === "overview");
   const cashReceiptsView = isCash && section === 'cash-projection' ? 'forecast'
     : isCash && section === 'cash-schedule' ? 'schedule' : undefined;
+  const reimbursementPeriod = cashReceiptsView==="schedule"&&activeFinanceScope&&
+    !projectFilter&&!clientFilter&&(!currencyFilter||currencyFilter==="EUR")&&!statusFilter
+    ? treasuryReimbursementPeriod(asOf,yearFilter,monthFilter):null;
   const showClosure = showClosureReview || showCashCoverage || Boolean(cashReceiptsView);
   const productionReference = (inProduction && tab === "summary" || inPerformanceSummary)
     ? financeProductionReferenceMonth(asOf, monthFilter || (yearFilter && yearFilter !== asOf.slice(0, 4) ? yearFilter + "-12" : ""))
@@ -1957,6 +1962,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       canCopy={activeFinanceScope && exportAuthority.data?.canRead === true}
       canExport={activeFinanceScope && exportAuthority.data?.canRead === true && exportAuthority.data?.canExport === true}
     />}
+    {reimbursementPeriod&&expenseActorId&&<FinanceTreasuryReimbursements
+      organizationId={organizationId} actorId={expenseActorId} period={reimbursementPeriod} language={english?"EN":"FR"}/>}
     {inForecast&&activeFinanceScope&&expenseActorId&&<FinanceBudgetHistory key={organizationId+":"+expenseActorId+":"+(focusedProject?.id??"")} organizationId={organizationId} projectId={focusedProject?.id} actorId={expenseActorId} language={english?"EN":"FR"}/>}
     {forecastPeriods&&forecastPeriods.excludedPeriodCount>0&&<P6CoverageNotice title={valuationCopy.charts.coverage} tone="warning">
       {workflowCopy.forecastExcluded(forecastPeriods.excludedPeriodCount)}
