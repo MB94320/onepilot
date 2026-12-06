@@ -25,6 +25,8 @@ Lire le [programme maître](P6ONE_PROGRAM_MASTER_L0_L12.md), l’[état canoniqu
 
 Référence DEMO du 6 décembre 2026. Base de 37 598 899 octets, 41 907 fichiers temporaires et 166 951 356 107 octets temporaires cumulés depuis le 13 novembre. Les requêtes encore présentes dans pg_stat_statements attribuent 54 378 496 octets depuis sa remise à zéro du 22 novembre. La fenêtre et les entrées retenues diffèrent. Les trois RPC Administration relevées servent de référence pour une mesure ciblée, sans attribution du cumul global.
 
+Point de mesure du 6 décembre 2026. Le catalogue des délégations totalise 995 appels, 1 252 s et 33,7 Mo temporaires dans les requêtes retenues. Le correctif local évite son chargement hors des parcours concernés et partage la réponse strictement dans le même rendu. Mesurer son effet lors de la prochaine promotion groupée. Le registre de facturation a coûté 464 s pour 339 appels du RPC public. Son contrôle de restitution peut relire la même page côté SQL. Conserver cette relecture et la vérification à l’action tant que le coût de la seconde lecture et une alternative de même sécurité ne sont pas démontrés. Ce point relève du backlog de performance.
+
 ## Promotion et clôture
 
 - La documentation seule ne reconstruit pas l’image. Qualifier les migrations et rollbacks sur une base isolée via les scénarios correspondants. Qualifier le code applicatif et la configuration de livraison dans le CI image. Une promotion exige un commit qualifié, le SHA réellement servi et un rollback compatible. Utiliser les déclencheurs GitHub autorisés et regrouper les promotions.
