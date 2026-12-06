@@ -1,5 +1,5 @@
 import {NextResponse} from "next/server";
-import {getAdminContext} from "@/lib/server/admin/context";
+import {getAdminContext,getAdminDelegationOptions} from "@/lib/server/admin/context";
 import {readAdminBusinessObjectDelegationOffers,readAdminManagerTeamValidation,readAdminTenantDelegationOffers,readAdminProjectDelegationOffers,readManagedAdminAccess} from "@/lib/server/admin/accessDelegation";
 import {AdminDenied} from "@/lib/admin/adminContext";
 import {adminDelegationObjectId,isAdminBusinessObjectDelegationScope,isAdminProjectDelegationScope,isAdminTenantDelegationScope,MANAGER_TEAM_VALIDATION_SCOPE} from "@/lib/admin/adminAccessDelegation";
@@ -25,7 +25,7 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
  if(request.headers.get("sec-fetch-site")==="cross-site")return NextResponse.json({error:"FORBIDDEN"},{status:403,headers});
  try{
   const context=await getAdminContext("tenant",orgId);
-  if(!context.activeTenantId||!context.accessDelegationOptions)return NextResponse.json({error:"ADMIN_CUTOVER_REQUIRED"},{status:503,headers});
+  if(!context.activeTenantId||!await getAdminDelegationOptions(context))return NextResponse.json({error:"ADMIN_CUTOVER_REQUIRED"},{status:503,headers});
   const db=await createClient();
   const recipient=values[0].toLowerCase();
   if(teamValidation){

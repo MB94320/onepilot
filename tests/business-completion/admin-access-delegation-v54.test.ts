@@ -379,9 +379,69 @@ test("the user action and tenant route fail closed and keep existing lifecycle g
  const handler=readFileSync("src/lib/server/admin/commandHandler.ts","utf8");
  const view=readFileSync("src/components/admin/AdminProductActions.tsx","utf8");
  assert.match(contextSource,/mayReadTenantAccessCapabilities.*ROLE_SIMULATION_COOKIE/);
- assert.match(handler,/if\(!context.accessDelegationOptions\)return failure\("ADMIN_CUTOVER_REQUIRED",503\)/);
+ assert.match(handler,/if\(!options\)return failure\("ADMIN_CUTOVER_REQUIRED",503\)/);
  assert.match(handler,/context.membershipLifecycleActions.some/);
  assert.match(view,/context.scope==="tenant"[\s\S]*?Array.isArray\(context.accessDelegationOptions\)/);
+});
+
+
+test("delegation options load only when needed and coalesce inside the render",async()=>{
+ const contextSource=readFileSync("src/lib/server/admin/context.ts","utf8");
+ const compiled=ts.transpileModule(contextSource,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
+ const calls:string[]=[];
+ let simulated=false;
+ const load=()=>{
+  const exported={} as typeof import("../../src/lib/server/admin/context.ts");
+  const values:Record<string,unknown>={organizations:{id:tenant,name:"Asteria",slug:"asteria"},
+   organization_members:{organization_id:tenant,role:"admin",status:"active"},platform_subscriptions:null};
+  const db={
+   auth:{getUser:async()=>({data:{user:{id:other}},error:null})},
+   rpc:async(name:string)=>{
+    calls.push(name);
+    const data=name==="p6_admin_access_delegation_options"?{organization_id:tenant,options:[option]}
+     :name==="p6one_authorize"?true:null;
+    return {data,error:null};
+   },
+   from:(relation:string)=>{
+    const query={select:()=>query,eq:()=>query,maybeSingle:async()=>({data:values[relation],error:null})};
+    return query;
+   },
+  };
+  const reactCache=(fn:(...args:never[])=>unknown)=>{
+   const rendered=new Map<string,unknown>();
+   return (...args:never[])=>{
+    const key=JSON.stringify(args);
+    if(!rendered.has(key))rendered.set(key,fn(...args));
+    return rendered.get(key);
+   };
+  };
+  const dependencies:Record<string,unknown>={
+   "server-only":{},react:{cache:reactCache},"next/headers":{cookies:async()=>({has:()=>simulated})},
+   "./delegatedAudit":{getDelegatedAuditCapability:async()=>({canManage:false})},
+   "@/lib/admin/adminInvitationCommandReceipt":{adminSupportsInvitationExpiry:()=>false,adminTenantInvitationActions:()=>[]},
+   "@/lib/admin/adminAccessDelegation":contract,"@/lib/server/authorization/requireOrganizationAccess":{ROLE_SIMULATION_COOKIE:"simulation"},
+   "@/lib/supabase/server":{createClient:async()=>db},
+   "@/lib/admin/adminContext":{activeAdminMembership:()=>true,adminRole:()=>"tenant_admin",resolveAdminContext:()=>context,
+    adminMembershipLifecycleActions:()=>[]},
+  };
+  new Function("require","exports",compiled)((name:string)=>{
+   if(!Object.hasOwn(dependencies,name))throw Error("Unexpected dependency");
+   return dependencies[name];
+  },exported);
+  return exported;
+ };
+ const catalogueCalls=()=>calls.filter(name=>name==="p6_admin_access_delegation_options").length;
+ const first=load();
+ await first.getAdminContext("tenant","asteria");
+ assert.equal(catalogueCalls(),0);
+ simulated=true;
+ assert.equal(await first.getAdminDelegationOptions(context),null);
+ assert.equal(catalogueCalls(),0);
+ simulated=false;
+ assert.deepEqual(await Promise.all([first.getAdminDelegationOptions(context),first.getAdminDelegationOptions(context)]),[[option],[option]]);
+ assert.equal(catalogueCalls(),1);
+ assert.deepEqual(await load().getAdminDelegationOptions(context),[option]);
+ assert.equal(catalogueCalls(),2);
 });
 
 test("external recipient receives only the explicitly returned WBS read option",()=>{

@@ -1,6 +1,6 @@
 import "server-only";
 import { NextResponse } from "next/server";
-import { getAdminContext } from "./context";
+import { getAdminContext, getAdminDelegationOptions } from "./context";
 import { AdminDenied, type AdminScope } from "@/lib/admin/adminContext";
 import { parseAdminCommand } from "@/lib/admin/adminCommand";
 import { canOfferAdminInvitationAction,isAdminTenantInvitationAction } from "@/lib/admin/adminInvitationCommandReceipt";
@@ -118,9 +118,10 @@ export async function handleAdminCommand(request:Request,scope:AdminScope,refere
     return NextResponse.json({ok:true,verified:true,action:command.action,tenantId:command.tenantId,targetId:command.targetId,result:result.receipt},{headers});
    }
    if(isAdminAccessDelegationAction(command.action)){
-    if(!context.accessDelegationOptions)return failure("ADMIN_CUTOVER_REQUIRED",503);
+    const options=await getAdminDelegationOptions(context);
+    if(!options)return failure("ADMIN_CUTOVER_REQUIRED",503);
     const db=await createClient();
-    const result=await manageAdminAccess(db,command.action,command.tenantId,command.targetId,command.reason,command.payload,context.accessDelegationOptions);
+    const result=await manageAdminAccess(db,command.action,command.tenantId,command.targetId,command.reason,command.payload,options);
     if(result.rpcError){
      if(result.rpcError.code==="PGRST202")return failure("ADMIN_CUTOVER_REQUIRED",503);
      const code=Object.keys(errors).find(key=>result.rpcError.message.includes(key))??"FORBIDDEN";

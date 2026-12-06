@@ -64,7 +64,7 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
  const [governanceProfiles,setGovernanceProfiles]=useState<AdminProjectRole[]>([]);
  const [governance,setGovernance]=useState(false);
  const [extendLinked,setExtendLinked]=useState(false);
- const [governanceRead,setGovernanceRead]=useState<{key:string;offer:AdminProjectDelegationOffer|null}|null>(null);
+ const [governanceRead,setGovernanceRead]=useState<{key:string;offers:readonly AdminProjectDelegationOffer[]}|null>(null);
  const [readFailed,setReadFailed]=useState(false);
  const [readRevision,setReadRevision]=useState(0);
  const [role,setRole]=useState<AdminProjectRole|"">("");
@@ -119,7 +119,7 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
 
  const governanceAction=role==="project_director"?"APPROVE":"WRITE";
  const governanceKey=dialog?.action==="create"&&role!==""&&governanceProfiles.includes(role)
-  &&projects.some(item=>item.id===project&&item.organization_id===tenantId)?[tenantId,userId,project,role].join("/"):null;
+  &&projects.some(item=>item.id===project&&item.organization_id===tenantId)?[tenantId,userId,project].join("/"):null;
  useEffect(()=>{
   if(!governanceKey)return;
   const controller=new AbortController();
@@ -130,15 +130,15 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
     } as never).abortSignal(controller.signal);
     const offers=reply.error?null:adminProjectDelegationOffers(reply.data,tenantId,userId,project,"projects.governance");
     if(!controller.signal.aborted&&governanceKey)setGovernanceRead({
-     key:governanceKey,offer:offers?.find(option=>option.permission_key===governanceAction)??null,
+     key:governanceKey,offers:offers??[],
     });
    }catch{
-    if(!controller.signal.aborted&&governanceKey)setGovernanceRead({key:governanceKey,offer:null});
+    if(!controller.signal.aborted&&governanceKey)setGovernanceRead({key:governanceKey,offers:[]});
    }
   }
   void load();
   return ()=>controller.abort();
- },[governanceKey,tenantId,userId,project,governanceAction]);
+ },[governanceKey,tenantId,userId,project]);
 
  function reloadAssignments(){
   setDialog(null);
@@ -166,7 +166,7 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
  const extending=dialog?.action==="extend";
  const linkedAction=(creating&&governance)||(extending&&extendLinked);
  const extendableLink=extending&&dialog.row.governance_delegation?.can_extend_linked===true?dialog.row.governance_delegation:null;
- const governanceOffer=governanceKey&&governanceRead?.key===governanceKey?governanceRead.offer:null;
+ const governanceOffer=governanceKey&&governanceRead?.key===governanceKey?governanceRead.offers.find(option=>option.permission_key===governanceAction)??null:null;
  const start=timestamp(starts);
  const end=creating?adminDelegationExpiry(duration,ends,governance?governanceOffer?.max_ends_at??null:null,openedAt):timestamp(ends);
  const valid=!!dialog&&!pending&&!error&&reason.trim().length>=8&&reason.trim().length<=2000&&profiles!==null&&(!creating||(
@@ -244,7 +244,7 @@ export function AdminProjectRoles({tenantId,userId,primaryRole,language,projects
    {dialog.action==="create"?<>
     <label className="grid gap-1">{copy.profile}
      <select className={goldenInputClassName} value={role} disabled={pending} onChange={event=>{
-      setGovernance(false);setGovernanceRead(null);setRole(availableProfiles.find(profile=>profile===event.target.value)??"");
+      setGovernance(false);setRole(availableProfiles.find(profile=>profile===event.target.value)??"");
      }}>
       <option value="">{copy.profile}</option>{availableProfiles.map(profile=><option key={profile} value={profile}>{copy[profile]} · {isProjectResponsibility(profile)?copy.responsibilityOnly:copy.profileCapabilities}</option>)}
      </select>

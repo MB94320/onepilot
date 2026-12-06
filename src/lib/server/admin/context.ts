@@ -6,7 +6,7 @@ import { adminSupportsInvitationExpiry, adminTenantInvitationActions } from "@/l
 import { adminAccessDelegationOptions } from "@/lib/admin/adminAccessDelegation";
 import { ROLE_SIMULATION_COOKIE } from "@/lib/server/authorization/requireOrganizationAccess";
 import { createClient } from "@/lib/supabase/server";
-import { AdminDenied, activeAdminMembership, adminMembershipLifecycleActions, adminRole, resolveAdminContext, type AdminMembership, type AdminScope } from "@/lib/admin/adminContext";
+import { AdminDenied, activeAdminMembership, adminMembershipLifecycleActions, adminRole, resolveAdminContext, type AdminContext, type AdminMembership, type AdminScope } from "@/lib/admin/adminContext";
 
 async function readMembershipCapabilities(db:Awaited<ReturnType<typeof createClient>>,tenant:string) {
   const args={p_tenant:tenant};
@@ -88,24 +88,35 @@ export const getAdminContext = cache(async (scope: AdminScope, reference?: strin
   const entitlementPlanVersionId = entitlementRows?.length ? subscription.data?.plan_version_id ?? null : null;
   const context = resolveAdminContext({scope, actorId:user.id, founder, tenant:{id:org.id,name:org.name,reference:org.slug || org.id}, membership, verifiedFounderTenantRole, entitled, entitlements:keys,entitlementPlanVersionId});
   const mayReadTenantAccessCapabilities=context.authoritySource!=="platform_superadmin"&&!(await cookies()).has(ROLE_SIMULATION_COOKIE);
-  const [capability,audit,delegation,invitation] = await Promise.all([
+  const [capability,audit,invitation] = await Promise.all([
     readMembershipCapabilities(db,org.id),
     getDelegatedAuditCapability(org.id),
-    mayReadTenantAccessCapabilities?db.rpc("p6_admin_access_delegation_options" as never,{p_tenant:org.id} as never):null,
     mayReadTenantAccessCapabilities?db.rpc("p6_admin_invitation_capability" as never,{p_tenant:org.id} as never):null,
   ]);
-  const accessDelegationOptions=delegation&&!delegation.error?adminAccessDelegationOptions(delegation.data,org.id):null;
   const invitationActions=invitation&&!invitation.error?adminTenantInvitationActions(invitation.data,org.id,context.authoritySource):[];
   const supportsInvitationMembershipExpiry=Boolean(invitation&&!invitation.error&&
     adminSupportsInvitationExpiry(invitation.data,org.id,context.authoritySource));
   const canManageAuditDelegations=context.authoritySource!=="platform_superadmin"&&audit.canManage;
-  if (capability.error?.code === "PGRST202" && capability.error.message.includes("p6_admin_membership_capabilities")) return {...context,canManageAuditDelegations,accessDelegationOptions,invitationActions,supportsInvitationMembershipExpiry};
+  if (capability.error?.code === "PGRST202" && capability.error.message.includes("p6_admin_membership_capabilities")) return {...context,canManageAuditDelegations,invitationActions,supportsInvitationMembershipExpiry};
   const externalRoleTransition=!capability.error && (capability.data as {external_role_transition?:unknown}|null)?.external_role_transition===true;
   const executiveRoleTransition=!capability.error && (capability.data as {executive_role_transition?:unknown}|null)?.executive_role_transition===true;
   const canManageResourceLinks=mayReadTenantAccessCapabilities&&!capability.error
     && (capability.data as {authority?:unknown;resource_link_actions?:unknown}|null)?.authority===context.authoritySource
     && (capability.data as {resource_link_actions?:unknown}|null)?.resource_link_actions===true;
-  return {...context,canManageAuditDelegations,canManageResourceLinks,accessDelegationOptions,invitationActions,supportsInvitationMembershipExpiry,
+  return {...context,canManageAuditDelegations,canManageResourceLinks,invitationActions,supportsInvitationMembershipExpiry,
     canTransitionExecutiveMembership:mayReadTenantAccessCapabilities&&context.authoritySource==="tenant_owner"&&executiveRoleTransition,
     canTransitionExternalMembership:mayReadTenantAccessCapabilities&&externalRoleTransition,membershipLifecycleActions: capability.error ? [] : adminMembershipLifecycleActions(capability.data, context.authoritySource)};
 });
+
+const readAdminDelegationOptions = cache(async (tenantId:string) => {
+  const {db}=await adminIdentity();
+  const result=await db.rpc("p6_admin_access_delegation_options" as never,{p_tenant:tenantId} as never);
+  return result.error?null:adminAccessDelegationOptions(result.data,tenantId);
+});
+
+/** Load the delegation catalogue only for a verified tenant consumer. React shares it within the request. */
+export async function getAdminDelegationOptions(context:AdminContext) {
+  if (context.scope!=="tenant"||!context.activeTenantId||context.authoritySource==="platform_superadmin"||
+      (await cookies()).has(ROLE_SIMULATION_COOKIE)) return null;
+  return readAdminDelegationOptions(context.activeTenantId);
+}
