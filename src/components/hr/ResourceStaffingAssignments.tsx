@@ -1,4 +1,5 @@
 'use client';
+import type {PostgrestSingleResponse} from '@supabase/supabase-js';
 import Link from 'next/link';
 import {useSearchParams} from 'next/navigation';
 import {ResourceFormShell} from './ResourceFormShell';
@@ -235,15 +236,15 @@ function AssignmentForm({organizationId,initialEmployeeId,initialProjectId,initi
     }
    }
    if(!row)unconfirmedCreate.current={id,values:payload};
-   const command=await db.rpc('p6one_hr_staffing_assignment_write' as never,{
+   const command=(await db.rpc('p6one_hr_staffing_assignment_write' as never,{
     p_organization_id:organizationId,p_id:id,p_expected_updated_at:row?.updated_at??null,p_values:payload,
-   } as never);
+   } as never)) as PostgrestSingleResponse<StaffingAssignmentStored>;
    // Older schemas retain their own RLS-bound path. A live command refusal
    // never retries the same action through a direct table write.
    const result=missingResourceRpc(command.error,'p6one_hr_staffing_assignment_write')
     ? row?await db.from('project_staffing_assignments').update(payload).eq('organization_id',organizationId).eq('id',row.id).eq('updated_at',row.updated_at).select(assignmentWriteFields)
       :await db.from('project_staffing_assignments').insert({...payload,id}).select(assignmentWriteFields)
-    :{data:command.data?[command.data as unknown as StaffingAssignmentStored]:null,error:command.error,status:command.status};
+    :{data:command.data?[command.data]:null,error:command.error,status:command.status};
    if(result.error){
     if(result.error.message==='RH_ASSIGNMENT_WRITE_CONFLICT'){setError(copy.stale);return;}
     if(editAttempt&&(result.status===0||result.status===408||result.status>=500)){await recoverEdit(editAttempt);return;}
