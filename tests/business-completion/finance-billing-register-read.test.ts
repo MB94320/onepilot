@@ -150,7 +150,11 @@ function renderRegister(language:'FR'|'EN',queryError?:string,activeTenant=tenan
    './FinanceBillingIssueAction':{FinanceIssuedBillingPdf:(props:{organizationId:string;receipt:{id:string;version:number};reference:string})=>
      React.createElement('span',{'data-pdf-tenant':props.organizationId,'data-pdf-id':props.receipt.id,'data-pdf-reference':props.reference})},
    './FinanceBillingLifecyclePanel':{FinanceBillingLifecyclePanel:(props:{reference:string;version:number})=>
-     React.createElement('span',{'data-lifecycle-reference':props.reference,'data-lifecycle-version':props.version})},
+     React.createElement('span',{'data-lifecycle-reference':props.reference,'data-lifecycle-version':props.version}),
+     FinanceBillingVisaQueue:(props:{organizationId:string;actorId:string;kind:string;language:string})=>{
+       assert.deepEqual(props,{organizationId:tenantId,actorId,kind,language});
+       return null;
+     }},
    './FinanceBillingInvoicePanel':{FinanceBillingInvoicePanel:(props:{organizationId:string;reference:string;actorId:string})=>
      React.createElement('span',{'data-invoice-tenant':props.organizationId,'data-invoice-reference':props.reference,'data-invoice-actor':props.actorId})},
    './FinanceBillingBlReceipt':{FinanceBillingBlAvailabilityLookup:(props:{organizationId:string;canRecord:boolean})=>
