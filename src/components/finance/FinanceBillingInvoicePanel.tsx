@@ -94,7 +94,7 @@ export function FinanceBillingInvoicePanel({organizationId,reference,actorId,lan
  const [issueUnconfirmed,setIssueUnconfirmed]=useState(false);
  const params={p_tenant:organizationId,p_bdf:reference};
  const query=useQuery({
-  queryKey:['finance-issued-invoice-source',actorId,organizationId,reference],enabled:open,gcTime:0,staleTime:0,retry:false,
+  queryKey:['finance-issued-invoice-source',actorId,organizationId,reference],gcTime:0,staleTime:0,retry:false,
   queryFn:async({signal})=>{
    const result=await createClient().rpc('p6one_billing_invoice' as never,{...params,p_action:'read'} as never).abortSignal(signal);
    if(result.error)throw result.error;
@@ -142,7 +142,9 @@ export function FinanceBillingInvoicePanel({organizationId,reference,actorId,lan
   {label:copy.net,value:money(totals.netCents,currency)},{label:copy.tax,value:money(totals.taxCents,currency)},
   {label:copy.total,value:money(totals.totalCents,currency)},
  ]}/>;
- if(!open)return <P6Button type="button" onClick={()=>setOpen(true)}>{copy.show}</P6Button>;
+ const readError=(query.error as {code?:string}|null)?.code;
+ if(query.isPending||readError==='PGRST202'||readError==='42883')return null;
+ if(!open&&!query.isError)return <P6Button type="button" onClick={()=>setOpen(true)}>{copy.show}</P6Button>;
  return <P6SectionCard title={copy.title}>
   {query.isPending?<p role="status">{copy.loading}</p>:query.isError||!source?<p role="status">{copy.unavailable}</p>:<>
    {source.documents.length===0?<p className="text-sm">{copy.empty}</p>:<ul className="space-y-3">
