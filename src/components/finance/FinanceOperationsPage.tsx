@@ -77,6 +77,7 @@ import { FinanceClosureReview, type FinanceClosureSourceRow } from "@/components
 import { FinanceBillingDraftForm } from "@/components/finance/FinanceBillingDraftForm";
 import { FinanceBillingDeliveryReview } from "@/components/finance/FinanceBillingDeliveryReview";
 import { FinanceBillingDocumentRegister } from "@/components/finance/FinanceBillingDocumentRegister";
+import { FinanceIssuedInvoiceRegister, financeIssuedInvoiceWindow } from "@/components/finance/FinanceIssuedInvoiceRegister";
 import { FinancePerformanceCoverage } from "@/components/finance/FinancePerformanceCoverage";
 import {FinanceBudgetHistory} from "@/components/finance/FinanceBudgetHistory";
 import { financeProductionReferenceMonth, financeProductionWindows } from "@/lib/finance/financeProductionWindows";
@@ -1881,6 +1882,12 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     {inDelivery && activeFinanceScope && organizationId && <FinanceBillingDocumentRegister
       organizationId={organizationId} kind={section==="billing-requests"?"bdf":"bl"} projects={projects}
       projectId={projectFilter||undefined} month={monthFilter||undefined} year={yearFilter||undefined} />}
+    {(inInvoices || collectionMode && (inOperations || inAging) && tab==="pilotage")
+      && activeFinanceScope && organizationId && expenseActorId && (!requestedInvoice || requestedInvoice.reference) && <FinanceIssuedInvoiceRegister
+      key={JSON.stringify([organizationId,expenseActorId,inInvoices,projectFilter,monthFilter,yearFilter,requestedInvoice?.reference,currencyFilter])}
+      organizationId={organizationId} actorId={expenseActorId} mode={inInvoices?"billing":"collections"}
+      language={language==="EN"?"EN":"FR"} projectId={projectFilter||undefined} window={financeIssuedInvoiceWindow(monthFilter,yearFilter)}
+      referenceFilter={requestedInvoice?.reference} currencyFilter={currencyFilter||undefined}/>}
     {inDelivery && <FinanceBillingDeliveryReview orgId={orgId} project={focusedProject} month={monthFilter || undefined} periods={data?.periods} year={yearFilter || undefined} kind={section==="billing-requests"?"request":"delivery"} />}
     {inTimeCosts && !canShowTimeCosts && <P6EmptyState title={language==='EN'?'Time cost access restricted':'Accès aux coûts de temps restreint'}/>}
     {requestedInvoice && <P6CoverageNotice title={collectionMode?collectionsCopy.invoiceScope.title:collectionsCopy.periodSource.title}
