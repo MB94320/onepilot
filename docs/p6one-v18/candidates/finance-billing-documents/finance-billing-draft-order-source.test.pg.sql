@@ -15,7 +15,8 @@ ALTER TABLE public.commercial_documents ENABLE ROW LEVEL SECURITY;
 GRANT SELECT ON public.commercial_documents TO authenticated;
 CREATE TABLE public.external_organizations(organization_id uuid,id uuid,status text,roles text[]);
 CREATE TABLE p6one_delivery.order_versions(organization_id uuid,order_id uuid,id uuid,version int,status text,
- published_at timestamptz,totals jsonb,lines jsonb);
+ published_at timestamptz,totals jsonb,lines jsonb,costing_version_id uuid NOT NULL);
+CREATE TABLE p6one_delivery.costing_versions(organization_id uuid,id uuid,currency text);
 CREATE TABLE public.project_projects(organization_id uuid,id uuid,opportunity_id uuid,source_type text,
  source_id uuid,source_snapshot jsonb,currency text,archived_at timestamptz);
 CREATE TABLE public.canonical_access_grants(organization_id uuid,user_id uuid,module_key text,permission_key text,
@@ -55,24 +56,36 @@ CREATE FUNCTION pg_temp.deny(command text) RETURNS boolean LANGUAGE plpgsql AS $
 \set no_publication '40000000-0000-4000-8000-000000000003'
 \set stale_order '40000000-0000-4000-8000-000000000004'
 \set version '50000000-0000-4000-8000-000000000001'
+\set cancelled_order '40000000-0000-4000-8000-000000000005'
+\set drifted_order '40000000-0000-4000-8000-000000000006'
+\set eur_costing '90000000-0000-4000-8000-000000000001'
+\set usd_costing '90000000-0000-4000-8000-000000000002'
 \set opportunity '60000000-0000-4000-8000-000000000001'
 \set project '70000000-0000-4000-8000-000000000001'
 INSERT INTO public.external_organizations VALUES(:'org',:'client','ACTIVE',ARRAY['client']),(:'org',:'other_client','ACTIVE',ARRAY['client']);
 INSERT INTO public.commercial_documents VALUES
- (:'org',:'order',:'client',:'opportunity','order','ORDER-2026-009','Fixture FAE','ACTIVE'),
- (:'org',:'other_order',:'other_client',NULL,'order','ORDER-2026-010','Other customer','ACTIVE'),
- (:'org',:'no_publication',:'client',NULL,'order','ORDER-2026-011','Draft only','ACTIVE'),
- (:'org',:'stale_order',:'client',NULL,'order','ORDER-2026-012','Latest currency differs','ACTIVE');
+ (:'org',:'order',:'client',:'opportunity','order','ORDER-2026-009','Fixture FAE','PENDING'),
+ (:'org',:'other_order',:'other_client',NULL,'order','ORDER-2026-010','Other customer','PENDING'),
+ (:'org',:'no_publication',:'client',NULL,'order','ORDER-2026-011','Draft only','PENDING'),
+ (:'org',:'stale_order',:'client',NULL,'order','ORDER-2026-012','Latest currency differs','PENDING'),
+ (:'org',:'cancelled_order',:'client',NULL,'order','ORDER-2026-013','Cancelled source','CANCELLED'),
+ (:'org',:'drifted_order',:'client',NULL,'order','ORDER-2026-014','Project on older version','PENDING');
+INSERT INTO p6one_delivery.costing_versions VALUES (:'org',:'eur_costing','EUR'),(:'org',:'usd_costing','USD');
 INSERT INTO p6one_delivery.order_versions VALUES
  (:'org',:'order',:'version',1,'PUBLISHED',statement_timestamp(),'{"currency":"EUR"}',
-  '[{"id":"80000000-0000-4000-8000-000000000001","lot":"Lot recette FAE","designation":"P6ONE fixture","unitPrice":"120","internalCost":"58"}]'),
- (:'org',:'order','50000000-0000-4000-8000-000000000002',2,'DRAFT',NULL,'{"currency":"EUR"}','[]'),
- (:'org',:'other_order','50000000-0000-4000-8000-000000000003',1,'PUBLISHED',statement_timestamp(),'{"currency":"EUR"}','[]'),
- (:'org',:'no_publication','50000000-0000-4000-8000-000000000004',1,'DRAFT',NULL,'{"currency":"EUR"}','[]'),
- (:'org',:'stale_order','50000000-0000-4000-8000-000000000005',1,'PUBLISHED',statement_timestamp(),'{"currency":"EUR"}','[]'),
- (:'org',:'stale_order','50000000-0000-4000-8000-000000000006',2,'PUBLISHED',statement_timestamp(),'{"currency":"USD"}','[]');
-INSERT INTO public.project_projects VALUES(:'org',:'project',:'opportunity','opportunity',:'opportunity',
- jsonb_build_object('third_party_id',:'client','order_version_id',:'version','handover',jsonb_build_object('order_id',:'order')),'EUR',NULL);
+  '[{"id":"80000000-0000-4000-8000-000000000001","lot":"Lot recette FAE","designation":"P6ONE fixture","unitPrice":"120","internalCost":"58"},
+    {"id":"80000000-0000-4000-8000-000000000002","lot":"Cancelled","status":"CANCELLED"}]',:'eur_costing'),
+ (:'org',:'order','50000000-0000-4000-8000-000000000002',2,'DRAFT',NULL,'{"currency":"EUR"}','[]',:'eur_costing'),
+ (:'org',:'other_order','50000000-0000-4000-8000-000000000003',1,'PUBLISHED',statement_timestamp(),'{"currency":"EUR"}','[]',:'eur_costing'),
+ (:'org',:'no_publication','50000000-0000-4000-8000-000000000004',1,'DRAFT',NULL,'{"currency":"EUR"}','[]',:'eur_costing'),
+ (:'org',:'stale_order','50000000-0000-4000-8000-000000000005',1,'PUBLISHED',statement_timestamp(),'{"currency":"EUR"}','[]',:'eur_costing'),
+ (:'org',:'stale_order','50000000-0000-4000-8000-000000000006',2,'PUBLISHED',statement_timestamp(),'{"currency":"EUR"}','[]',:'usd_costing'),
+ (:'org',:'cancelled_order','50000000-0000-4000-8000-000000000007',1,'PUBLISHED',statement_timestamp(),'{"currency":"EUR"}','[]',:'eur_costing'),
+ (:'org',:'drifted_order','50000000-0000-4000-8000-000000000008',1,'PUBLISHED',statement_timestamp(),'{"currency":"EUR"}','[]',:'eur_costing'),
+ (:'org',:'drifted_order','50000000-0000-4000-8000-000000000009',2,'PUBLISHED',statement_timestamp(),'{"currency":"EUR"}','[]',:'eur_costing');
+INSERT INTO public.project_projects VALUES
+ (:'org',:'project',:'opportunity','opportunity',:'opportunity',jsonb_build_object('third_party_id',:'client','order_version_id',:'version'),'EUR',NULL),
+ (:'org','70000000-0000-4000-8000-000000000002',NULL,'manual',NULL,jsonb_build_object('third_party_id',:'client','order_version_id','50000000-0000-4000-8000-000000000008'),'EUR',NULL);
 \ir finance-billing-draft-order-source.sql
 SET ROLE authenticated;
 SET fixture.aal='aal2';
@@ -81,9 +94,12 @@ SELECT pg_temp.ok((x->'orders')=jsonb_build_array(jsonb_build_object('id',:'orde
  'versionId',:'version','projectId',:'project')), 'only authorized client, published version, currency, and project')
  FROM public.p6one_billing_document_order_source(:'org',:'client','EUR') x;
 SELECT pg_temp.ok(x#>>'{versions,0,lines,0,unitPrice}'='120' AND x#>'{versions,0,lines,0,internalCost}' IS NULL
+ AND jsonb_array_length(x#>'{versions,0,lines}')=1
  AND x#>>'{handover,projectId}'=:'project' AND x#>>'{versions,0,id}'=:'version','exact projected detail')
  FROM public.p6one_billing_document_order_source(:'org',:'client','EUR',:'order') x;
 SELECT pg_temp.ok(pg_temp.deny(format('SELECT public.p6one_billing_document_order_source(%L,%L,%L,%L)',:'org',:'client','EUR',:'other_order')),'different customer refused');
+SELECT pg_temp.ok(pg_temp.deny(format('SELECT public.p6one_billing_document_order_source(%L,%L,%L,%L)',:'org',:'client','EUR',:'cancelled_order')),'cancelled order absent in exact lookup');
+SELECT pg_temp.ok(pg_temp.deny(format('SELECT public.p6one_billing_document_order_source(%L,%L,%L,%L)',:'org',:'client','EUR',:'drifted_order')),'manual project on another published version is not suggested');
 SELECT set_config('fixture.refused_id',:'order',false);
 SELECT pg_temp.ok(public.p6one_billing_document_order_source(:'org',:'client','EUR')->'orders'='[]','contract veto after listing');
 SELECT pg_temp.ok(pg_temp.deny(format('SELECT public.p6one_billing_document_order_source(%L,%L,%L,%L)',:'org',:'client','EUR',:'order')),'same contract denied at detail');
@@ -103,5 +119,5 @@ SELECT pg_temp.ok(pg_temp.deny(format('SELECT public.p6one_billing_document_orde
 RESET ROLE;
 SELECT pg_temp.ok(NOT has_function_privilege('anon','public.p6one_billing_document_order_source(uuid,uuid,text,uuid)','EXECUTE'),'anonymous ACL closed');
 \ir finance-billing-draft-order-source-rollback.sql
-SELECT pg_temp.ok((SELECT count(*)=4 FROM public.commercial_documents) AND (SELECT count(*)=6 FROM p6one_delivery.order_versions),'rollback preserves sources');
+SELECT pg_temp.ok((SELECT count(*)=6 FROM public.commercial_documents) AND (SELECT count(*)=9 FROM p6one_delivery.order_versions),'rollback preserves sources');
 \echo P6ONE_TEST_PASS published contract selector, isolation, exact current lines and rollback

@@ -141,7 +141,9 @@ export async function readBillingPublishedOrder(
       || page.versions.length !== Math.min(orderVersionPageSize, Math.max(0, page.versionsTotal - offset))) throw invalid();
     total = page.versionsTotal;
     const handover = asRecord(page.handover);
-    const projectId = commerceRecordId(handover?.versionId) ? commerceRecordId(handover?.projectId) : null;
+    const handoverVersionId = commerceRecordId(handover?.versionId);
+    const projectId = handoverVersionId ? commerceRecordId(handover?.projectId) : null;
+    if (expected && handover && handoverVersionId !== expected.versionId) throw invalid();
     if (offset > 0 && projectId !== scopedProjectId || expected&&projectId!==expected.projectId) throw invalid();
     scopedProjectId = projectId;
 

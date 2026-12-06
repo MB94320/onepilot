@@ -388,7 +388,7 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
           const normalized = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase(locale);
           const needle = normalized(searchText.trim());
           const matchingOrders = orders.data?.filter(order =>
-            (!lineProjectId||!order.projectId||order.projectId===lineProjectId) && normalized(`${order.reference} ${order.title}`).includes(needle)) ?? [];
+            (!lineProjectId||order.projectId===lineProjectId) && normalized(`${order.reference} ${order.title}`).includes(needle)) ?? [];
           const matchingIds = new Set(matchingOrders.map(order => order.id));
           const visibleOrders = orders.data?.filter(order => order.id === row.orderId || matchingIds.has(order.id)) ?? [];
           return <li key={row.key} className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
