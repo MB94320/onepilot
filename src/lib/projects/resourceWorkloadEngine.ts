@@ -8,7 +8,7 @@ export type AbsenceOverview = Readonly<{employee_id:string;status:string|null;ab
 export type StaffingAssignment = Readonly<{start_date:string;end_date:string;planned_hours:number}>;
 export type TimeEntry = Readonly<{entry_date:string;hours:number}>;
 
-export type ResourcePerson = Readonly<{id:string;site_id?:string|null;site?:{country_code:string|null}|{country_code:string|null}[]|null;country_code?:string|null;arrival_date?:string|null;departure_date?:string|null}>;
+export type ResourcePerson = Readonly<{id:string;calendar_id?:string|null;site_id?:string|null;site?:{country_code:string|null}|{country_code:string|null}[]|null;country_code?:string|null;arrival_date?:string|null;departure_date?:string|null}>;
 export type ResourceContract = EmployeeContract & Readonly<{id?:string;work_schedule_id?:string|null;working_time_type?:string|null;weekly_pattern?:unknown;weekly_work_pattern?:unknown;loaded_hourly_cost?:number|null;loaded_daily_cost?:number|null;cost_currency?:string|null}>;
 export type WorkSchedule = Readonly<{id:string;monday_hours:number|null;tuesday_hours:number|null;wednesday_hours:number|null;thursday_hours:number|null;friday_hours:number|null;saturday_hours:number|null;sunday_hours:number|null}>;
 export type HolidayCalendar = Readonly<{id:string;site_id:string|null;country_code:string|null;is_default:boolean;is_active:boolean;created_at?:string}>;
@@ -40,6 +40,7 @@ const dates=resourcePeriodDates;
  * org default; default first then oldest creation. An unresolved tie stays unknown. */
 export function resourceCalendar(person:ResourcePerson,calendars:readonly HolidayCalendar[]):HolidayCalendar|null {
   const active=calendars.filter(c=>c.is_active);
+  if(person.calendar_id!==undefined) return active.find(c=>c.id===person.calendar_id)??null;
   const site=Array.isArray(person.site)?person.site.length===1?person.site[0]:null:person.site;
   const country=site?.country_code??person.country_code;
   for(const group of [active.filter(c=>!!person.site_id&&c.site_id===person.site_id),active.filter(c=>!c.site_id&&!!country&&c.country_code?.toUpperCase()===country.toUpperCase()),active.filter(c=>c.is_default)]){

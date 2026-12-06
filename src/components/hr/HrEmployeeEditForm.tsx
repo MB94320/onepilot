@@ -51,6 +51,7 @@ import {
   type FranceAddressSuggestion,
 } from "@/lib/geo/franceAddress";
 import { createClient } from "@/lib/supabase/client";
+import {useAuth} from "@/lib/AuthContext";
 
 const supabase = createClient();
 
@@ -555,6 +556,25 @@ async function loadReferenceData(
   };
 }
 
+async function loadGovernedEditor(organizationId:string,employeeId:string) {
+  const result=await supabase.rpc("p6one_hr_contract_editor_read" as never,{
+    p_organization_id:organizationId,p_employee_id:employeeId,
+  } as never);
+  if(result.error){
+    if(result.status===404&&result.error.code==="PGRST202"&&
+      /function\s+(?:public\.)?p6one_hr_contract_editor_read\s*\(/i.test(result.error.message))return null;
+    throw Error("La fiche et ses conditions contractuelles ne sont pas accessibles dans votre périmètre.");
+  }
+  const value=result.data as {organizationId:string;employeeId:string;employee:EmployeeRecord;contract:ContractRecord|null;references:ReferenceData}|null;
+  if(value?.organizationId!==organizationId||value.employeeId!==employeeId||value.employee?.organization_id!==organizationId||
+    value.employee.id!==employeeId||value.contract!==null&&(value.contract?.organization_id!==organizationId||value.contract.employee_id!==employeeId)||
+    !value.references||["sites","departments","jobs","functions","managers","contractTypes","workSchedules","chargeProfiles"]
+      .some(key=>!Array.isArray(value.references[key as keyof ReferenceData]))){
+    throw Error("La fiche ou ses références n’ont pas pu être confirmées. Rechargez la page.");
+  }
+  return {...value,references:{...value.references,chargeProfiles:cleanChargeProfiles(value.references.chargeProfiles)}};
+}
+
 async function loadEmployeeData(
   organizationId: string,
   employeeId: string,
@@ -798,7 +818,13 @@ function SummaryCard({label,value,description}: {
  return <article className="min-w-0 space-y-1"><P6Info label={label} value={value}/><p className="text-xs text-slate-500 dark:text-slate-400">{description}</p></article>;
 }
 
-export default function HrEmployeeEditForm({
+export default function HrEmployeeEditForm(props:HrEmployeeEditFormProps) {
+  const account=useAuth().rawUser?.id;
+  if(!account||!props.isOpen)return null;
+  return <ScopedHrEmployeeEditForm key={JSON.stringify([props.organizationId,props.employeeId,account])} {...props}/>;
+}
+
+function ScopedHrEmployeeEditForm({
   employeeId,
   organizationId,
   isOpen,
@@ -897,19 +923,10 @@ export default function HrEmployeeEditForm({
       setErrorMessage("");
       setSuccessMessage("");
 
-      const [
-        referenceData,
-        employeeData,
-      ] = await Promise.all([
-        loadReferenceData(
-          organizationId,
-          employeeId,
-        ),
-        loadEmployeeData(
-          organizationId,
-          employeeId,
-        ),
-      ]);
+      const governed=await loadGovernedEditor(organizationId,employeeId);
+      const [referenceData,employeeData]=governed
+        ?[governed.references,governed]
+        :await Promise.all([loadReferenceData(organizationId,employeeId),loadEmployeeData(organizationId,employeeId)]);
 
       const nextFormData = buildFormDataFromRecords(
         employeeData.employee,
@@ -1513,6 +1530,7 @@ export default function HrEmployeeEditForm({
         target_employee_id: employeeId,
         changes: {...write.changes, employee_patch: editable(employeePayload), contract_patch: write.contractPatch,
           expected_employee_updated_at: loadedEmployee.updated_at,
+          expected_contract_id: loadedContract?.id??null,
           ...(loadedContract ? {expected_contract_updated_at: loadedContract.updated_at} : {})},
       } as never);
       if (result.error) throw new Error(result.error.message);

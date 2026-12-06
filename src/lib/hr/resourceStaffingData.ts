@@ -261,7 +261,7 @@ async function readStaffingSources(
     needsResult,
     timeEntriesResult,
     skillMatchesResult,
-    peopleResult,calendarsResult,holidaysResult,taskPlansResult,
+    peopleResult,taskPlansResult,
   ] = await Promise.all([
     supabase.from("hr_settings" as never)
       .select(
@@ -334,8 +334,6 @@ async function readStaffingSources(
     },row=>JSON.stringify([row.staffing_need_id,row.employee_id]))
       .then(data=>({data,error:null})).catch(error=>({data:null,error})) : Promise.resolve({data:[],error:null}),
     supabase.from('hr_employees').select('id,site_id,country_code,arrival_date,departure_date,site:hr_sites(country_code)').eq('organization_id',organization.id),
-    supabase.from('hr_holiday_calendars').select('id,site_id,country_code,is_default,is_active,created_at').eq('organization_id',organization.id),
-    supabase.from('hr_holidays').select('calendar_id,holiday_date,is_working_day,hours_override').eq('organization_id',organization.id),
     resourcePagedCollection<ResourceTaskPlan>((from,to)=>supabase.from('project_tasks').select('id,project_id,parent_task_id,task_kind,status,archived_at,assignee_employee_id,start_date,due_date,planned_hours',{count:'exact'}).eq('organization_id',organization.id).order('id').range(from,to),row=>row.id)
       .then(data=>({data,error:false})).catch(()=>({data:[] as ResourceTaskPlan[],error:true})),
   ]);
@@ -350,20 +348,16 @@ async function readStaffingSources(
     {source:'Besoins de ressources',error:needsResult.error},
     {source:'Temps approuvés',error:timeEntriesResult.error},
     {source:'Correspondances de compétences',error:skillMatchesResult.error},
-    {source:'Références des ressources',error:peopleResult.error},
-    {source:'Calendriers',error:calendarsResult.error},
-    {source:'Jours fériés',error:holidaysResult.error},
   ]);
   if (sourceError) throw sourceError;
   // Paginated collections have already verified their exact counts.
-  for(const result of [clientsResult,projectsResult,projectOverviewResult,employeeOverviewResult,needsResult,peopleResult,calendarsResult,holidaysResult])assertResourceCollectionComplete(result.data);
+  for(const result of [clientsResult,projectsResult,projectOverviewResult,employeeOverviewResult,needsResult])assertResourceCollectionComplete(result.data);
 
   const employeeOverview=(employeeOverviewResult.data??[]) as EmployeeOverview[];
   const knownPeople=new Map<string,ResourcePerson>((peopleResult.data??[]).map(person=>[person.id,person]));
   for(const employee of employeeOverview){
     if(!knownPeople.has(employee.employee_id))knownPeople.set(employee.employee_id,{id:employee.employee_id});
   }
-  const people=[...knownPeople.values()];
   const employeeIds=[...knownPeople.keys()];
   const contractSource = readStaffingContractInputs(
     organization.id, employeeIds, period,
@@ -398,6 +392,32 @@ async function readStaffingSources(
     {source:'Absences applicables à la capacité',error:absenceResult.error},
   ]);
   if(absenceError) throw absenceError;
+  const references = contractInputs.calendarReferences;
+  let people:ResourcePerson[];
+  let calendars:ResourceSources['calendars'];
+  let holidays:ResourceSources['holidays'];
+  if(references) {
+    people=references.people;
+    const ids=new Set(references.people.flatMap(person=>person.calendar_id?[person.calendar_id]:[]));
+    calendars=[...ids].map(id=>({id,site_id:null,country_code:null,is_default:false,is_active:true}));
+    holidays=references.holidays;
+  } else {
+    const [calendarResult,holidayResult]=await Promise.all([
+      supabase.from('hr_holiday_calendars').select('id,site_id,country_code,is_default,is_active,created_at').eq('organization_id',organization.id),
+      supabase.from('hr_holidays').select('calendar_id,holiday_date,is_working_day,hours_override').eq('organization_id',organization.id),
+    ]);
+    const referenceError=resourceSourceUnavailable([
+      {source:'Références des ressources',error:peopleResult.error},
+      {source:'Calendriers',error:calendarResult.error},
+      {source:'Jours fériés',error:holidayResult.error},
+    ]);
+    if(referenceError) throw referenceError;
+    for(const result of [peopleResult,calendarResult,holidayResult])assertResourceCollectionComplete(result.data);
+    people=[...knownPeople.values()];
+    calendars=calendarResult.data??[];
+    holidays=holidayResult.data??[];
+  }
+
 
   return {
     taskPlans:taskPlansResult.error?{available:false,rows:[],reason:'Planning Projet inaccessible ou au-delà du périmètre complet chargé ; aucune somme partielle.'}:{available:true,rows:taskPlansResult.data,reason:null},
@@ -407,7 +427,7 @@ async function readStaffingSources(
       ...(historicalTimeProjection ? ['historicalTime' as const] : []),
       ...(historicalSkillProjection ? ['historicalSkills' as const] : []),
     ],
-    capacitySources:{absencesAvailable:!missingAbsences,...contractInputs,calendars:calendarsResult.data??[],holidays:holidaysResult.data??[],absences:absenceResult.data??[]},
+    capacitySources:{absencesAvailable:!missingAbsences,contracts:contractInputs.contracts,schedules:contractInputs.schedules,calendars,holidays,absences:absenceResult.data??[]},
     resourcePeople:people,
     organization,
     settings: (settingsResult.data ?? null) as HrSettings | null,
