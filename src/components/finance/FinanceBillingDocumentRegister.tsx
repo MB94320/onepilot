@@ -158,6 +158,7 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
   const amount=(row:BillingRegisterRow)=>formatCents(row.totalCents,row.currency,locale);
   const client=(row:BillingRegisterRow)=>clientNames.get(row.clientId)??missing;
   const linkedDelivery=(row:BillingRegisterRow)=>row.relatedDeliveryReferences?.join(' · ')||missing;
+  const linkedOrders=(row:BillingRegisterRow)=>row.relatedOrderReferences?.join(' · ')||missing;
   const back=()=>{setHistory(current=>current.length>1?current.slice(0,-1):current);setSelectedId(null);};
   const goToStart=()=>{setHistory([null]);setSelectedId(null);};
   const forward=(cursor:string)=>{setHistory(current=>current.includes(cursor)?current:[...current,cursor]);setSelectedId(null);};
@@ -194,7 +195,7 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
         {key:'project',label:text('N° projet','Project number'),value:row=>projectField(row,'code')},
         {key:'projectTitle',label:text('Titre du projet','Project title'),value:row=>projectField(row,'name')},
         {key:'client',label:text('Client','Customer'),value:client},
-        ...(!supervision?[notProjected('order',text('N° commande','Order number'))]:[]),
+        ...(!supervision?[{key:'order',label:text('N° commande','Order number'),value:linkedOrders}]:[]),
         {key:'total',label:kind==='bl'?text('Montant total HT','Total excluding tax'):text('Montant HT','Amount excluding tax'),
           value:amount,sortable:false},
         kind==='bl'||supervision
@@ -226,6 +227,7 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
           {label:text('Identifiant du document','Document ID'),value:selected.id},
           {label:text('Client','Customer'),value:client(selected)},
           {label:text('Projet','Project'),value:projectField(selected,'code')},
+          ...(!supervision?[{label:text('N° commande','Order number'),value:linkedOrders(selected)}]:[]),
           ...(!supervision&&kind==='bdf'?[{label:text('N° BL associé','Related delivery note'),value:linkedDelivery(selected)}]:[]),
           supervision?{label:text('Date d’émission','Issue date'),value:date(selected.issuedAt)}
             :{label:text('Date de création','Creation date'),value:date(selected.createdAt)},

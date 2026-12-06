@@ -17,7 +17,7 @@ export type BillingRegisterDocument = {
   id:string; kind:BillingDraftKind; version:number; clientId:string; projectId?:string;
   currency:string; createdAt:string; periodStart?:string; periodEnd?:string; observations?:string;
   status:RegisterStatus; reference?:string; issuedAt?:string; totalCents?:string; lines:BillingRegisterLine[];
-  relatedDeliveryReferences?:string[]; lifecycleStatus?:typeof lifecycleStatuses[number];
+  relatedDeliveryReferences?:string[]; relatedOrderReferences?:string[]; lifecycleStatus?:typeof lifecycleStatuses[number];
 };
 export type BillingRegisterPage = {rows:BillingRegisterDocument[]; nextCursor:string|null};
 
@@ -80,6 +80,15 @@ export function readBillingRegisterPage(value: unknown, kind: BillingDraftKind, 
         typeof reference==='string'&&billingBlReference(reference)===reference?reference:invalid());
       if(new Set(relatedDeliveryReferences).size!==relatedDeliveryReferences.length) invalid();
     }
+    let relatedOrderReferences:string[]|undefined;
+    if (row.relatedOrderReferences!==undefined) {
+      const references=row.relatedOrderReferences;
+      const linkedOrders=new Set(lines.flatMap(line=>line.orderId?[line.orderId]:[]));
+      if (!Array.isArray(references)||references.length>linkedOrders.size) return invalid();
+      relatedOrderReferences=references.map(reference=>
+        typeof reference==='string'&&reference.trim().length>0?reference:invalid());
+      if (new Set(relatedOrderReferences).size!==relatedOrderReferences.length) invalid();
+    }
     const totalCents=optionalCents(row.totalCents);
     const periodStart=optionalDay(row.periodStart),periodEnd=optionalDay(row.periodEnd);
     if ((periodStart===undefined)!==(periodEnd===undefined)||periodStart&&periodEnd&&periodEnd<periodStart) invalid();
@@ -88,7 +97,7 @@ export function readBillingRegisterPage(value: unknown, kind: BillingDraftKind, 
       : totalCents!==undefined) invalid();
     return {id:rowId,kind,version:row.version,clientId:id(row.clientId),projectId:optionalId(row.projectId),
       currency:row.currency,createdAt:timestamp(row.createdAt),periodStart,periodEnd,
-      observations:optionalText(row.observations),status,reference,issuedAt,totalCents,lines,relatedDeliveryReferences,...(lifecycleStatus?{lifecycleStatus}:{})};
+      observations:optionalText(row.observations),status,reference,issuedAt,totalCents,lines,relatedDeliveryReferences,relatedOrderReferences,...(lifecycleStatus?{lifecycleStatus}:{})};
   });
   const nextCursor=response.nextCursor===null?null:id(response.nextCursor);
   if (nextCursor!==null&&(rows.length!==limit||rows.at(-1)?.id!==nextCursor)) invalid();
@@ -98,8 +107,8 @@ export function readBillingRegisterPage(value: unknown, kind: BillingDraftKind, 
 /** Exact issued-summary contract. Never fall back to the author register or
  * synthesize creation dates and line details from the frozen issue summary. */
 export type BillingSupervisionDocument = Omit<BillingRegisterDocument,
-  'createdAt' | 'lines' | 'observations' | 'status' | 'reference' | 'issuedAt' | 'totalCents' | 'relatedDeliveryReferences'> & {
-  createdAt?: never; lines: []; observations?: never; relatedDeliveryReferences?: never;
+  'createdAt' | 'lines' | 'observations' | 'status' | 'reference' | 'issuedAt' | 'totalCents' | 'relatedDeliveryReferences' | 'relatedOrderReferences'> & {
+  createdAt?: never; lines: []; observations?: never; relatedDeliveryReferences?: never; relatedOrderReferences?: never;
   status: 'issued'; reference: string; issuedAt: string; totalCents: string;
 };
 
@@ -127,7 +136,7 @@ export function readBillingSupervisionPage(value: unknown, kind: BillingDraftKin
     const lifecycleStatus=lifecycleStatuses.find(status=>status===row.lifecycleStatus);
     if (!id||id===after||ids.has(id)||!clientId||projectId===null||row.kind!==kind||row.status!=='issued'
       ||(row.lifecycleStatus!==undefined&&!lifecycleStatus)
-      ||row.lines!==undefined||row.createdAt!==undefined||row.observations!==undefined||row.relatedDeliveryReferences!==undefined
+      ||row.lines!==undefined||row.createdAt!==undefined||row.observations!==undefined||row.relatedDeliveryReferences!==undefined||row.relatedOrderReferences!==undefined
       ||typeof row.version!=='number'||!Number.isSafeInteger(row.version)||row.version<1
       ||typeof row.currency!=='string'||!(/^[A-Z]{3}$/.test(row.currency))||!reference||reference!==row.reference
       ||typeof row.issuedAt!=='string'||!Number.isFinite(Date.parse(row.issuedAt))

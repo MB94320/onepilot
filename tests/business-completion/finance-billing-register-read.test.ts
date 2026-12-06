@@ -57,7 +57,9 @@ test('keeps unavailable issuance and zero distinct, and classifies legacy or res
  assert.equal(billingRegisterError('22023'),'cursor');
 });
 
-const issuedBdf={...source,kind:'bdf',reference:'BFA-2026-001',relatedDeliveryReferences:['BL-2026-001','BL-2026-1000']};
+const issuedBdf={...source,kind:'bdf',reference:'BFA-2026-001',
+ lines:[{...source.lines[0],orderId:projectId},source.lines[1]],
+ relatedDeliveryReferences:['BL-2026-001','BL-2026-1000'],relatedOrderReferences:['ORDER-2026-009']};
 
 test('related BL references are optional, exact and confined to the issued author BdF',()=>{
  const parse=(row:unknown,kind:'bl'|'bdf'='bdf')=>readBillingRegisterPage({rows:[row],nextCursor:null},kind,1,null).rows[0];
@@ -73,6 +75,17 @@ test('related BL references are optional, exact and confined to the issued autho
    relatedDeliveryReferences:['BL-2026-001']}],nextCursor:null},'bdf',1,null),/RESPONSE_INVALID/);
 });
 
+test('projects only bounded distinct order references for author lines, never in COPIL',()=>{
+ const row={...issuedBdf,lines:[{...issuedBdf.lines[0],orderId:projectId},issuedBdf.lines[1]],
+  relatedOrderReferences:['ORDER-2026-009']};
+ const read=(candidate:unknown)=>readBillingRegisterPage({rows:[candidate],nextCursor:null},'bdf',1,null).rows[0];
+ assert.deepEqual(read(row).relatedOrderReferences,['ORDER-2026-009']);
+ assert.equal(read({...row,relatedOrderReferences:undefined}).relatedOrderReferences,undefined);
+ assert.throws(()=>read({...row,lines:source.lines}),/RESPONSE_INVALID/);
+ assert.throws(()=>read({...row,relatedOrderReferences:['ORDER-2026-009','ORDER-2026-009']}),/RESPONSE_INVALID/);
+ assert.throws(()=>billing.readBillingSupervisionPage({rows:[{...issuedSummary,
+  relatedOrderReferences:row.relatedOrderReferences}],nextCursor:null},'bl',1,null),/RESPONSE_INVALID/);
+});
 const supervisionPage=billing.readBillingSupervisionPage({rows:[issuedSummary],nextCursor:id},'bl',1,null);
 test('COPIL reads issued summaries with exact cents and rejects author-level detail or bad cursor',()=>{
  const [document]=supervisionPage.rows;
@@ -123,7 +136,9 @@ function renderRegister(language:'FR'|'EN',queryError?:string,activeTenant=tenan
    '@/components/p6/P6ExportPolicy':{P6ExportPolicyProvider:({children}:{children:React.ReactNode})=>children,useP6ExportPolicy:()=>({copy:{allowed:true},allowed:false})},
    '@/components/p6/P6BusinessBadge':{P6SemanticBadge:()=>null},
    '@/components/p6/P6Primitives':{
-     P6Button:'button', P6Drawer:({children}:{children:React.ReactNode})=>children, P6PropertyGrid:()=>null,
+     P6Button:'button', P6Drawer:({children}:{children:React.ReactNode})=>children, P6PropertyGrid:({items}:{items:{label:string;value:React.ReactNode}[]})=>
+       React.createElement('div',{'data-drawer-properties':true},items.map(item=>
+         React.createElement('p',{key:item.label},item.label,' ',item.value))),
      P6EmptyState:({description}:{description:string})=>React.createElement('p',null,description),
    },
    '@/components/p6/P6TenantContext':{useP6Tenant:()=>({active:{id:activeTenant},allowedModules:['finance']})},
@@ -169,11 +184,15 @@ test('opens the read-only PDF of the exact issued document, outside the steering
  assert.doesNotMatch(renderRegister('FR',undefined,tenantId,'allowed',{supervision:true,openDrawer:true}).html,/data-pdf-reference/);
 });
 
-test('the author register shows associated BL references in both languages and keeps the five export columns',()=>{
+test('the author register and drawer show associated order and delivery references in both languages',()=>{
  const opts={kind:'bdf' as const};
  assert.match(renderRegister('FR',undefined,tenantId,'allowed',opts).html,/N° BL associé BL-2026-001 · BL-2026-1000/);
  assert.match(renderRegister('EN',undefined,tenantId,'allowed',opts).html,/Related delivery note BL-2026-001 · BL-2026-1000/);
  assert.match(renderRegister('FR',undefined,tenantId,'allowed',opts).html,/data-export-cols="5"/);
+ for(const [language,label] of [['FR','N° commande'],['EN','Order number']] as const){
+   const {html}=renderRegister(language,undefined,tenantId,'allowed',{...opts,openDrawer:true});
+   assert.equal([...html.matchAll(new RegExp(label+' ORDER-2026-009','g'))].length,2);
+ }
  assert.doesNotMatch(renderRegister('FR',undefined,tenantId,'allowed',{...opts,supervision:true}).html,/N° BL associé/);
 });
 
