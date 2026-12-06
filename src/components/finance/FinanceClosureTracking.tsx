@@ -8,6 +8,7 @@ import OnepilotPdfButton from "@/components/projects/OnepilotPdfButton";
 import {financeClosureTrackingReport} from "@/lib/finance/closureReport";
 import {authorizeP6Export} from "@/lib/p6-ui/exportAuthorization";
 import {P6Button, P6CoverageNotice} from "@/components/p6/P6Primitives";
+import {FinanceClosureChecklist} from './FinanceClosureChecklist';
 import {createClient} from "@/lib/supabase/client";
 import {formatP6Date, formatP6Month} from "@/lib/p6-ui/formatters";
 import {useAuth} from "@/lib/AuthContext";
@@ -194,6 +195,9 @@ function ClosurePeriodReview({language, selection, actorId, onPending, canExport
       <ClosureReviewEditor language={language} state={query.data}
       key={query.data.review?.revision ?? 0} pending={save.isPending || query.isFetching} onSave={changes => save.mutate(changes)} />}
     {save.isSuccess && <p role="status" className="text-[13px]">{labels.saved}</p>}
+    {selection.scope==="organization"&&query.data?.review&&!query.isError&&<FinanceClosureChecklist
+      selection={selection} actorId={actorId} revision={query.data.review.revision} language={language}
+      onChanged={()=>void query.refetch()} onPending={onPending}/> }
     {report && <P6ExportPolicyProvider value={{allowed: exportAllowed, authorize: authorizeTrackingExport}}>
       <OnepilotPdfButton config={report} disabled={query.isFetching || save.isPending}
         fileName={`p6one-closure-review-${selection.scope}-${selection.period.slice(0, selection.scope === "organization" && selection.kind === "year" ? 4 : 7)}`} />
