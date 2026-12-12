@@ -19,6 +19,7 @@ import {goldenDatasetSelectClassName,goldenSecondaryButtonClassName} from '@/com
 import {ResourceStaffingAssignments} from '@/components/hr/ResourceStaffingAssignments';
 import {ResourceStaffingNeeds} from '@/components/hr/ResourceStaffingNeeds';
 import {ResourceStaffingSimulation} from '@/components/hr/ResourceStaffingSimulation';
+import {staffingSimulationRoster} from '@/lib/hr/resourceStaffingSimulation';
 import {ResourceStaffingCandidates} from '@/components/hr/ResourceStaffingCandidates';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {nexaFounderScope} from '@/lib/hr/nexaFounderRecords';
@@ -1157,10 +1158,17 @@ export default function StaffingCapacityPage({
 
   const scenarioPeople=useMemo(()=>{
    if(!data||activeTab!=='overview')return [];
-   const sources=new Map(data.resourcePeople.map(person=>[person.id,person]));
-   return filteredEmployees.map(person=>({...sources.get(person.employee_id),id:person.employee_id,
-    is_active:person.is_active,employment_status:person.employment_status}));
-  },[activeTab,data,filteredEmployees]);
+   const candidates=staffingSimulationRoster({
+    candidates:filteredSkillMatches,roster:data.employeeOverview,people:data.resourcePeople,
+    organizationId:data.organization.id,site:filters.site,department:filters.department,
+   });
+   if(filters.capacityState==='all')return candidates;
+   if(!resourceFrom||!resourceTo)return [];
+   return candidates.filter(person=>{
+    const measured=resourceCapacity(person,resourceFrom,resourceTo,data.capacitySources);
+    return filters.capacityState==='known'?measured.capacity!==null:measured.capacity===null;
+   });
+  },[activeTab,data,filteredSkillMatches,filters.site,filters.department,filters.capacityState,resourceFrom,resourceTo]);
   const scenarioNeeds=useMemo(()=>new Map((data?.needs??[]).map(need=>[need.id,[need.code,need.title].filter(Boolean).join(' · ')])),[data]);
   const candidateResourceId=activeTab==='skills'&&!candidateNeedRequest.requested?staffingRecordId(filters.employeeId):null;
   const candidatePeriod=useMemo(()=>({from:resourceFrom,to:resourceTo}),[resourceFrom,resourceTo]);

@@ -102,7 +102,11 @@ type HrEmployeeOverview = {
   loaded_daily_cost?: number | null;
 };
 
+type HrSafeDirectoryEmployee = Pick<HrEmployeeOverview,
+  "id" | "employee_number" | "first_name" | "last_name" | "employment_status" | "is_active">;
+
 type HrOverviewData = {
+  safeDirectory: HrSafeDirectoryEmployee[];
   organization: Organization;
   settings: HrSettings | null;
   employees: HrEmployeeOverview[];
@@ -417,8 +421,18 @@ async function loadHrOverviewData(
     );
   }
 
+  let safeDirectory: HrSafeDirectoryEmployee[] = [];
+  if (employeesResult.data.length === 0) {
+    const {data: directory, count, error: directoryError} = await supabase.from("p6_hr_safe_directory" as never)
+      .select("id,employee_number,first_name,last_name,employment_status,is_active", {count:"exact"})
+      .eq("organization_id", organization.id).order("last_name").order("first_name");
+    const scopedDirectory = (directory ?? []) as HrSafeDirectoryEmployee[];
+    if (!directoryError && count === scopedDirectory.length) safeDirectory = scopedDirectory;
+  }
+
   return {
     organization,
+    safeDirectory,
     scopedHeadcount: headcountResult.error ? null : readHrVisibleHeadcount(headcountResult.data),
 
     settings:
@@ -1019,7 +1033,39 @@ export default function HrOverviewPage({
           accent="rose"
         />
       </section>
-      {scopedHeadcount ? (
+      {data.safeDirectory.length > 0 ? (
+        <section className="space-y-4">
+          <P6CoverageNotice title={english ? "Limited HR directory" : "Annuaire RH limité"}>
+            {english ? "This view shows authorised names, references and employment statuses. Detailed profiles, analytics and data-quality checks require their own permissions."
+              : "Cette vue affiche les noms, références et statuts autorisés. Les fiches détaillées, les analyses et les contrôles de qualité exigent leurs propres habilitations."}
+          </P6CoverageNotice>
+          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
+            <table className="w-full text-left text-sm">
+              <caption className="sr-only">{english ? "Authorised HR directory" : "Annuaire RH autorisé"}</caption>
+              <thead className="border-b border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900">
+                <tr>
+                  <th scope="col" className="px-4 py-3">{english ? "Reference" : "Référence"}</th>
+                  <th scope="col" className="px-4 py-3">{english ? "Employee" : "Collaborateur"}</th>
+                  <th scope="col" className="px-4 py-3">{english ? "Status" : "Statut"}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {data.safeDirectory.map((person) => (
+                  <tr key={person.id}>
+                    <td className="px-4 py-3">{person.employee_number ?? "—"}</td>
+                    <th scope="row" className="px-4 py-3 font-medium">
+                      {[person.first_name, person.last_name].filter(Boolean).join(" ") || "—"}
+                    </th>
+                    <td className="px-4 py-3">{english
+                      ? ({active:"Active",probation:"Probation",preboarding:"Preboarding",notice_period:"Notice period",departed:"Departed",inactive:"Inactive",archived:"Archived"} as Record<string,string>)[person.employment_status ?? ""] ?? "—"
+                      : getStatusLabel(person.employment_status)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : scopedHeadcount ? (
         <P6CoverageNotice title={english ? "Aggregate view" : "Vue agrégée"}>
           {english ? "Detailed filters and charts require access to the underlying HR records."
             : "Les filtres et graphiques détaillés nécessitent l’accès aux fiches RH sources."}

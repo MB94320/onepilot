@@ -1,7 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {staffingSimulationScope,simulateResourceStaffing} from '../../src/lib/hr/resourceStaffingSimulation.ts';
+import {staffingSimulationRoster,staffingSimulationScope,simulateResourceStaffing} from '../../src/lib/hr/resourceStaffingSimulation.ts';
 import {staffingCandidateScope,staffingCandidateCommitments,staffingCandidateRemaining} from '../../src/lib/hr/resourceStaffingCandidates.ts';
+import {resourceProjectWorkloadScope} from '../../src/lib/hr/resourceProjectWorkloadScope.ts';
 import type {ResourceSources} from '../../src/lib/projects/resourceWorkloadEngine.ts';
 
 const id='40000000-0000-4000-8000-000000000001';
@@ -63,4 +64,29 @@ test('Staffing rejects unavailable dated inputs and invalid tenant or resource s
  assert.deepEqual(simulateResourceStaffing({...input,sources:{...sources,absencesAvailable:false}}),{status:'unavailable'});
  const uncertainCommitments=[...assignments,{...assignments[1],start_date:'2026-10-12'}];
  assert.deepEqual(simulateResourceStaffing({...input,assignments:uncertainCommitments}),{status:'unavailable'});
+});
+test('Staffing can simulate a visible candidate who has no assignment on the selected project',()=>{
+ const assignedPerson={id:'40000000-0000-4000-8000-000000000002'};
+ const commitments=[{...assignments[0],employee_id:assignedPerson.id},assignments[1]];
+ const roster=[{organization_id:organizationId,employee_id:id,is_active:true,
+  employment_status:'active',site_name:'Paris',department_name:'Opérations'}];
+ const people=[person,assignedPerson];
+ const project=resourceProjectWorkloadScope({
+  projectIds:[need.project_id],startDate:period.from,endDate:period.to,measurementDate:period.to,
+  people,sources,assignments:commitments,timeEntries:[],taskPlans:{available:true,reason:null,rows:[]},
+ });
+ assert.deepEqual(project.people.map(row=>row.id),[assignedPerson.id]);
+
+ const inputs={candidates:[candidate],roster,people,organizationId,site:'Paris',department:'Opérations'};
+ const [visible]=staffingSimulationRoster(inputs);
+ assert.ok(visible);
+ assert.equal(visible.id,id);
+ assert.deepEqual(simulateResourceStaffing({...input,person:visible,assignments:commitments}),{
+  status:'ready',from:period.from,to:period.to,capacity:24,
+  assigned:{before:10,after:22},balance:{before:14,after:2},remaining:{before:16,after:4},
+ });
+ assert.deepEqual(staffingSimulationRoster({...inputs,department:'Autre service'}),[]);
+ assert.deepEqual(staffingSimulationRoster({...inputs,candidates:[]}),[]);
+ assert.deepEqual(staffingSimulationRoster({...inputs,candidates:[{...candidate,organization_id:'foreign'}]}),[]);
+ assert.deepEqual(staffingSimulationRoster({...inputs,roster:[{...roster[0],organization_id:'foreign'}]}),[]);
 });

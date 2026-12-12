@@ -1,5 +1,5 @@
 import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
-import type {ResourceAssignment,ResourceSources} from '../projects/resourceWorkloadEngine.ts';
+import type {ResourceAssignment,ResourcePerson,ResourceSources} from '../projects/resourceWorkloadEngine.ts';
 import {staffingCandidateWithinPeriod,type staffingCandidateScope} from './resourceStaffingCandidates.ts';
 import {resourceWorkforceForNeed,type WorkforcePerson} from './resourceWorkforce.ts';
 import {staffingRecordId} from './staffingRecordNavigation.ts';
@@ -11,6 +11,36 @@ export type StaffingSimulationCandidate={
  remaining:number|null;
 };
 
+type StaffingSimulationRosterEntry={
+ organization_id:string;
+ employee_id:string;
+ is_active:boolean;
+ employment_status:string;
+ site_name:string|null;
+ department_name:string|null;
+};
+
+/** A candidate can be visible on a need before joining its project's workload. */
+export function staffingSimulationRoster({
+ candidates,roster,people,organizationId,site,department,
+}:{
+ candidates:readonly StaffingSimulationCandidate[];
+ roster:readonly StaffingSimulationRosterEntry[];
+ people:readonly ResourcePerson[];
+ organizationId:string;
+ site:string;
+ department:string;
+}):WorkforcePerson[]{
+ const candidateIds=new Set(candidates.filter(row=>row.organization_id===organizationId&&row.qualification.scope).map(row=>row.employee_id));
+ const references=new Map(people.map(person=>[person.id,person]));
+ return roster.filter(person=>person.organization_id===organizationId&&candidateIds.has(person.employee_id)&&
+  (site==='all'||person.site_name===site)&&(department==='all'||person.department_name===department)).map(person=>({
+  ...references.get(person.employee_id),
+  id:person.employee_id,
+  is_active:person.is_active,
+  employment_status:person.employment_status,
+ }));
+}
 function measuredHundredths(value:unknown){
  const measured=p6MeasuredNumber(value);
  if(measured===null||measured<0)return null;
