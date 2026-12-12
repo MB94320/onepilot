@@ -7,6 +7,7 @@ import {isEligibleEmployee,type ResourcePerson,type ResourceContract,type Resour
 import {type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
 import {resourceSkillReadProjection,type ResourceSkillProjectionSource} from '@/lib/hr/resourceSkillProjection';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
+import {readStaffingContractInputs,staffingContractInputsRpc} from '@/lib/hr/resourceStaffingContractInputs';
 import {resource360Measurements} from '@/lib/hr/resource360Measurements';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
@@ -52,29 +53,47 @@ export function Resource360({organizationId,employeeId}:{organizationId:string;e
  const query=useQuery({queryKey:['resource-360','skill-truth-v2',organizationId,employeeId,period.from,period.to],enabled:valid,queryFn:async()=>{
   const results=await Promise.allSettled([
    db.from('hr_employees').select('id,is_active,employment_status,site_id,country_code,arrival_date,departure_date,site:hr_sites(country_code)').eq('organization_id',organizationId).eq('id',employeeId).single(),
-   db.from('hr_employee_contracts').select('employee_id,status,is_primary,start_date,end_date,working_time_type,activity_rate,work_schedule_id,weekly_pattern,weekly_work_pattern').eq('organization_id',organizationId).eq('employee_id',employeeId).lte('start_date',period.to).or('end_date.is.null,end_date.gte.'+period.from).limit(1000),
-   db.from('hr_work_schedules').select('id,monday_hours,tuesday_hours,wednesday_hours,thursday_hours,friday_hours,saturday_hours,sunday_hours').eq('organization_id',organizationId).limit(1000),
-   db.from('hr_holiday_calendars').select('id,site_id,country_code,is_default,is_active,created_at').eq('organization_id',organizationId).limit(1000),
-   db.from('hr_holidays').select('calendar_id,holiday_date,is_working_day,hours_override').eq('organization_id',organizationId).gte('holiday_date',period.from).lte('holiday_date',period.to).limit(1000),
+   readStaffingContractInputs(organizationId,[employeeId],{from:period.from,to:period.to},
+    inputs=>db.rpc(staffingContractInputsRpc as never,inputs as never),
+    async()=>{
+     const [contracts,schedules]=await Promise.allSettled([
+      db.from('hr_employee_contracts').select('employee_id,status,is_primary,start_date,end_date,working_time_type,activity_rate,work_schedule_id,weekly_pattern,weekly_work_pattern').eq('organization_id',organizationId).eq('employee_id',employeeId).lte('start_date',period.to).or('end_date.is.null,end_date.gte.'+period.from).limit(1000),
+      db.from('hr_work_schedules').select('id,monday_hours,tuesday_hours,wednesday_hours,thursday_hours,friday_hours,saturday_hours,sunday_hours').eq('organization_id',organizationId).limit(1000),
+     ]);
+     const contractRows=readable<ResourceContract>(contracts),scheduleRows=readable<WorkSchedule>(schedules);
+     if(!contractRows||!scheduleRows)throw Error('RESOURCE_CONTRACT_CAPACITY_UNAVAILABLE');
+     return {contracts:contractRows,schedules:scheduleRows};
+    }),
    db.rpc('p6one_hr_capacity_absences' as never,{p_organization_id:organizationId,p_employee_id:employeeId,p_from:period.from,p_to:period.to} as never),
    db.from('project_staffing_assignments').select('id,employee_id,project_id,assignment_status,start_date,end_date,planned_hours,allocation_percent,assignment_reason,project:project_projects(name,code)').eq('organization_id',organizationId).eq('employee_id',employeeId).lte('start_date',period.to).gte('end_date',period.from).limit(1000),
    db.from('hr_time_activity_entries').select('employee_id,canonical_project_id,activity_date,total_hours,validation_manager_status,manager_validated_at,archived_at').eq('organization_id',organizationId).eq('employee_id',employeeId).gte('activity_date',period.from).lte('activity_date',period.to).limit(1000),
    resourcePagedCollection<Skill>(async(from,to)=>{const result=await db.from('hr_employee_skills').select('id,employee_id,canonical_skill_id,initial_level,self_assessed_level,current_level,level,target_level,validation_status,validated_at,validated_by_employee_id,valid_until,archived_at,status,evidence,catalog:hr_skill_catalog(name,criticality)',{count:'exact'}).eq('organization_id',organizationId).eq('employee_id',employeeId).is('archived_at',null).order('id').range(from,to);return {data:result.data as unknown as Skill[]|null,count:result.count,error:result.error};},row=>row.id),
   ]);
-  const [person,contracts,schedules,calendars,holidays,absences,assignments,actual,skills]=results;
+  const [person,contractInputs,absences,assignments,actual,skills]=results;
   if(person.status!=='fulfilled'||person.value.error||person.value.data?.id!==employeeId)throw Error('RESOURCE_IDENTITY_UNAVAILABLE');
-  const contractRows=readable<ResourceContract>(contracts);
-  const scheduleRows=readable<WorkSchedule>(schedules);
-  const calendarRows=readable<HolidayCalendar>(calendars);
-  const holidayRows=readable<CalendarException>(holidays);
+  const inputs=contractInputs.status==='fulfilled'?contractInputs.value:null;
+  const references=inputs?.calendarReferences;
+  let calendarRows:HolidayCalendar[]|null=null,holidayRows:readonly CalendarException[]|null=null;
+  if(references){
+   const ids=new Set(references.people.flatMap(item=>item.calendar_id?[item.calendar_id]:[]));
+   calendarRows=[...ids].map(id=>({id,site_id:null,country_code:null,is_default:false,is_active:true}));
+   holidayRows=references.holidays;
+  }else if(inputs){
+   const [calendars,holidays]=await Promise.allSettled([
+    db.from('hr_holiday_calendars').select('id,site_id,country_code,is_default,is_active,created_at').eq('organization_id',organizationId).limit(1000),
+    db.from('hr_holidays').select('calendar_id,holiday_date,is_working_day,hours_override').eq('organization_id',organizationId).gte('holiday_date',period.from).lte('holiday_date',period.to).limit(1000),
+   ]);
+   calendarRows=readable<HolidayCalendar>(calendars);
+   holidayRows=readable<CalendarException>(holidays);
+  }
   const absenceRows=readable<AbsenceOverview>(absences);
   const bookings=readable<Assignment>(assignments),actualRows=readable<CanonicalTimeActivity>(actual);
-  const scheduleReady=contractRows!==null&&scheduleRows!==null&&calendarRows!==null&&holidayRows!==null;
+  const scheduleReady=inputs!==null&&calendarRows!==null&&holidayRows!==null;
   const sources={
-    contracts:scheduleReady?contractRows:[],schedules:scheduleRows??[],calendars:calendarRows??[],
+    contracts:scheduleReady?inputs.contracts:[],schedules:inputs?.schedules??[],calendars:calendarRows??[],
     holidays:holidayRows??[],absences:absenceRows??[],absencesAvailable:absenceRows!==null,
   };
-  const resource=person.value.data;
+  const resource={...person.value.data,...references?.people[0]};
   return {
    resourceId:resource.id,eligible:isEligibleEmployee(resource),bookings,skills:skills.status==='fulfilled'?skills.value:null,
    partial:!scheduleReady||absenceRows===null||bookings===null||actualRows===null||skills.status!=='fulfilled',
