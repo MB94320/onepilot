@@ -1,3 +1,5 @@
+import {resourceTutoring} from './resourceTutoring.ts';
+
 export const onboardingThemes=['Administration RH','IT & outils','Manager & projet','Qualité & compétences','Intégration & période d’essai'] as const;
 type TemplateStep={id:string;theme:string;owner:string;label:string};
 export type OnboardingStep=Record<string,unknown>&{id:string;theme:string;label:string;status:string;note:string};
@@ -181,6 +183,28 @@ export function resourceOnboardingSteps(value:unknown):OnboardingStep[]{
 export function resourceOnboardingStats(items:readonly OnboardingStep[]){
  const ok=items.filter(item=>item.status==='OK').length,nok=items.filter(item=>item.status==='NOK').length,na=items.filter(item=>item.status==='NA').length,unknown=items.length-ok-nok-na,applicable=ok+nok;
  return {ok,nok,na,unknown,total:items.length,applicable,progress:applicable>0&&unknown===0?Math.round(ok*100/applicable):null};
+}
+
+export function resourceOnboardingClosure(steps:readonly Record<string,unknown>[],plan:{
+  saved:boolean; structureChanged:boolean; employeeId:string; managerId:string;
+  managerDecision:unknown; hrDecision:unknown;
+}){
+ const items=resourceOnboardingSteps(steps).filter(step=>step.status!=='NA');
+ const unfinished=items.filter(step=>step.status!=='OK').length;
+ const unassigned=items.filter(step=>!step.owner_employee_id).length;
+ const undated=items.filter(step=>!onboardingDate(step.due_date)).length;
+ const unproven=items.filter(step=>step.status==='OK'&&step.requires_proof===true&&!String(step.proof_reference??'').trim()).length;
+ const pendingTutoring=items.filter(step=>{
+  const tutoring=resourceTutoring(step.tutoring);
+  return tutoring!==null&&tutoring.decision!=='validated'&&tutoring.decision!=='with_reservations';
+ }).length;
+ const planNeedsSaving=!plan.saved||plan.structureChanged;
+ const managerMissing=!plan.managerId||plan.managerId===plan.employeeId;
+ const managerPending=plan.managerDecision!=='validated';
+ const hrPending=plan.hrDecision!=='validated';
+ const ready=items.length>0&&!unfinished&&!unassigned&&!undated&&!unproven&&!pendingTutoring
+  &&!planNeedsSaving&&!managerMissing&&!managerPending&&!hrPending;
+ return {ready,applicable:items.length,unfinished,unassigned,undated,unproven,pendingTutoring,planNeedsSaving,managerMissing,managerPending,hrPending};
 }
 
 function onboardingDate(value:unknown){

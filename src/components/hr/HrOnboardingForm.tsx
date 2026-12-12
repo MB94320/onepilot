@@ -12,6 +12,7 @@ import {useResourceCapabilities} from './ResourceCapabilities';
 import {hrInputClassName,hrSelectClassName} from './HrReferenceUi';
 import {createClient} from '@/lib/supabase/client';
 import {resourceTutoringError} from '@/lib/hr/resourceTutoring';
+import {resourceOnboardingClosure} from '@/lib/hr/resourceOnboarding';
 import {resourceOnboardingCellIssues} from '@/lib/hr/resourceOnboardingCellIssues';
 type Person={id:string;full_name?:string|null;employee_number?:string|null};
 type Row=Record<string,unknown>;
@@ -47,12 +48,30 @@ export function HrOnboardingForm({organizationId,employees,row,initialEmployeeId
  const editingStructure=!row||structureChanged;
  const tutoringError=editingStructure?steps.map(step=>resourceTutoringError(step.tutoring)).find(Boolean):null;
  const stepIssues=editingStructure&&steps.some(step=>Object.keys(resourceOnboardingCellIssues(step,start,end,new Date().toLocaleDateString('en-CA'))).length>0);
- const valid=!!person&&!!manager&&!!start&&!!end&&end>=start&&!tutoringError&&!stepIssues&&!decisionIssue;
+ const closure=resourceOnboardingClosure(steps,{
+  saved:!!row,structureChanged,employeeId:person,managerId:manager,
+  managerDecision,hrDecision,
+ });
+ const closureBlocked=status==='completed'&&!closure.ready;
+ const closureMessage=t('Terminez les étapes et enregistrez les validations requises avant de clôturer.','Complete the steps and save the required approvals before closing.');
+ const closureItems=[
+  closure.applicable===0&&t('Renseigner au moins une étape applicable.','Add at least one applicable step.'),
+  closure.unfinished>0&&t('Étapes applicables à terminer : ','Applicable steps to complete: ')+closure.unfinished,
+  closure.unassigned>0&&t('Étapes applicables sans responsable : ','Applicable steps without an owner: ')+closure.unassigned,
+  closure.undated>0&&t('Étapes applicables sans échéance valide : ','Applicable steps without a valid due date: ')+closure.undated,
+  closure.unproven>0&&t('Preuves obligatoires manquantes : ','Missing required evidence: ')+closure.unproven,
+  closure.pendingTutoring>0&&t('Tutorats à valider : ','Tutoring reviews to complete: ')+closure.pendingTutoring,
+  closure.managerMissing&&t('Désigner un responsable distinct de la ressource.','Assign a manager distinct from the employee.'),
+  closure.planNeedsSaving&&t('Enregistrer le plan sans le clôturer. Les modifications de la matrice, du responsable ou de la période réinitialisent les décisions.','Save the plan without closing it. Changes to the checklist, manager or dates reset its approvals.'),
+  closure.managerPending&&t('Enregistrer la validation manager.','Save the manager approval.'),
+  closure.hrPending&&t('Enregistrer la validation RH.','Save the HR approval.'),
+ ].filter(Boolean);
+ const valid=!!person&&!!manager&&!!start&&!!end&&end>=start&&!tutoringError&&!stepIssues&&!decisionIssue&&!closureBlocked;
  const input=hrInputClassName+' w-full',select=hrSelectClassName+' w-full';
  const people=employees.map(p=><option key={p.id} value={p.id}>{p.full_name??p.employee_number??p.id}</option>);
  async function save(e:React.FormEvent){
   e.preventDefault();if(disabled||pending.current||!dirty)return;
-  if(decisionIssue||tutoringError){setError(decisionIssue||tutoringError||'');return;}
+  if(decisionIssue||tutoringError||closureBlocked){setError(decisionIssue||tutoringError||closureMessage);return;}
   if(!person||!manager||!start||!end||end<start||stepIssues){setError('Corrigez les cellules signalées dans la matrice. La ressource, le responsable et la période du plan restent obligatoires.');return;}
   pending.current=true;setSaving(true);setError('');let confirmed=false;
   try{
@@ -80,7 +99,7 @@ export function HrOnboardingForm({organizationId,employees,row,initialEmployeeId
    confirmed=true;setCommitted(true);await onSaved(id);onClose();
   }catch{setCommitted(true);setError(confirmed?'Le plan est enregistré, mais la relecture est indisponible. Fermez puis rechargez-le.':'La sauvegarde n’est pas confirmée. Fermez puis rechargez le plan avant toute nouvelle saisie.');}finally{pending.current=false;setSaving(false);}
  }
- return <ResourceFormShell title={row?'Plan d’intégration':'Nouveau plan d’intégration'} description="Ressource canonique · étapes opérationnelles · décisions indépendantes · audit serveur" onClose={onClose} onSubmit={save} dirty={dirty} busy={saving} valid={valid&&dirty&&!disabled} submitLabel="Enregistrer" disabledReason={committed?'Fermez puis rechargez le plan.':frozen?t('Version du plan protégée.','This version of the plan is protected.'):!cap.canWrite?'Modification non autorisée.':!dirty?'Aucune modification à enregistrer.':decisionIssue??'Renseignez la ressource, le responsable, la période et les étapes applicables.'} context={row?<ResourceAuditPanel organizationId={organizationId} employeeId={String(row.employee_id)} entityId={id}/>:undefined}>
+ return <ResourceFormShell title={row?'Plan d’intégration':'Nouveau plan d’intégration'} description="Ressource canonique · étapes opérationnelles · décisions indépendantes · audit serveur" onClose={onClose} onSubmit={save} dirty={dirty} busy={saving} valid={valid&&dirty&&!disabled} submitLabel="Enregistrer" disabledReason={committed?'Fermez puis rechargez le plan.':frozen?t('Version du plan protégée.','This version of the plan is protected.'):!cap.canWrite?'Modification non autorisée.':!dirty?'Aucune modification à enregistrer.':decisionIssue??(closureBlocked?closureMessage:null)??'Renseignez la ressource, le responsable, la période et les étapes applicables.'} context={row?<ResourceAuditPanel organizationId={organizationId} employeeId={String(row.employee_id)} entityId={id}/>:undefined}>
    {(error||tutoringError)&&<p role="alert" className="rounded-lg border border-rose-300 p-3 text-sm text-rose-700 dark:text-rose-300">{error||tutoringError}</p>}
    {row&&<div className="flex flex-wrap gap-2"><P6SemanticBadge label={'Manager : '+(decisionLabels[String(row.manager_validation_status)]??'Non renseigné')}/><P6SemanticBadge label={'RH : '+(decisionLabels[String(row.hr_validation_status)]??'Non renseigné')}/><P6SemanticBadge label={t('Essai','Probation')+' · '+(decisionLabels[String(row.probation_validation_status)]??t('Non renseigné','Not provided'))}/></div>}
    <P6WorkflowSelector presentation="segmented" label="Rubriques du plan d’intégration" value={section} onChange={setSection} items={[{key:'context',label:'Contexte'},{key:'steps',label:'Matrice des étapes'},{key:'decisions',label:'Décisions'}]}/>
@@ -89,6 +108,10 @@ export function HrOnboardingForm({organizationId,employees,row,initialEmployeeId
     <label className="text-sm">Responsable du plan<select aria-label="Responsable du plan" required value={manager} onChange={e=>setManager(e.target.value)} className={select}><option value="">Sélectionner</option>{people}</select></label>
     <label className="text-sm">Référent recrutement<select aria-label="Référent recrutement" value={recruiter} onChange={e=>setRecruiter(e.target.value)} className={select}><option value="">Non renseigné</option>{people}</select></label>
     <label className="text-sm">Statut<select aria-label="Statut du plan" value={status} onChange={e=>setStatus(e.target.value)} className={select}>{Object.entries(labels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+    {closureBlocked&&<div role="status" className="text-sm text-slate-700 sm:col-span-2 dark:text-slate-200">
+     <p className="font-medium">{closureMessage}</p>
+     <ul className="list-disc space-y-1 pl-5">{closureItems.map(item=><li key={String(item)}>{item}</li>)}</ul>
+    </div>}
     <label className="text-sm">Début<P6DateInput aria-label="Début du plan" required  value={start} onValueChange={value=>setStart(value)} className={input}/></label>
     <label className="text-sm">Fin cible<P6DateInput aria-label="Fin cible du plan" required  value={end} onValueChange={value=>setEnd(value)} className={input}/></label>
     <label className="text-sm">Risque<select aria-label="Risque du plan" value={risk} onChange={e=>setRisk(e.target.value)} className={select}><option value="normal">Courant</option><option value="watch">À surveiller</option><option value="high">Élevé</option></select></label>
