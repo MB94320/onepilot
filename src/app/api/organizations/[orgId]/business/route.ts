@@ -15,6 +15,7 @@ import {moneyCurrency} from '@/lib/business/money';
 import {p6MeasuredNumber} from '@/lib/p6-ui/formatters';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {avvCommercialDocumentProjection} from '@/lib/business/avvCommercialDocuments';
+import {avvStaffingForecast} from '@/lib/business/avvStaffingForecast';
 import {fetchOrderConsultation} from '@/lib/business/orderConsultation';
 const headers={'Cache-Control':'private, no-store'};
 const simulatingRole=(request:Request)=>request.headers.get('cookie')?.split(';').some(value=>value.trimStart().startsWith(ROLE_SIMULATION_COOKIE+'='));
@@ -158,12 +159,18 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
    if(includeDocuments&&(!opportunityId||!('opportunity' in r.data)||!r.data.opportunity||typeof r.data.opportunity!=='object'||
       !('id' in r.data.opportunity)||r.data.opportunity.id!==opportunityId))throw Error('BACKEND_UNAVAILABLE');
    const linkedProjectId=await readLinkedProject(scope,avvOpportunityId,request.signal);
-   const opportunity=await db.from('commercial_opportunities').select('third_party_id').eq('organization_id',tenant.id).eq('id',avvOpportunityId).abortSignal(request.signal).maybeSingle();
+   const opportunity=await db.from('commercial_opportunities')
+    .select(includeDocuments?'id,third_party_id,status,stage,commercial_outcome,probability_percent':'third_party_id')
+    .eq('organization_id',tenant.id).eq('id',avvOpportunityId).abortSignal(request.signal).maybeSingle();
    const partyId=opportunity.error?null:commerceRecordId((opportunity.data as unknown as {third_party_id?:unknown}|null)?.third_party_id);
    const party=partyId?await db.from('external_organizations').select('id').eq('organization_id',tenant.id).eq('id',partyId).neq('status','ARCHIVED').abortSignal(request.signal).maybeSingle():null;
    const commercialSource=includeDocuments&&partyId&&opportunityId?await readAvvCommercialDocuments(scope,opportunityId,partyId,request.signal):null;
+   const staffingForecast=includeDocuments&&opportunityId?avvStaffingForecast({
+    opportunityId,opportunity:opportunity.error?null:opportunity.data,
+    needs:'needs' in r.data?r.data.needs:null,linkedProjectId,documents:commercialSource?.documents??null,
+   }):undefined;
    return NextResponse.json({...r.data,linkedProjectId,linkedPartyId:party&&!party.error?party.data?.id??null:null,
-    ...(includeDocuments?{commercialSource}:{})},{headers});
+    ...(includeDocuments?{commercialSource,staffingForecast}:{})},{headers});
   }
   if(orderId&&r.data&&typeof r.data==='object'&&!Array.isArray(r.data)){
    // Reuse the source authorized by the order detail, then authorize the project independently.

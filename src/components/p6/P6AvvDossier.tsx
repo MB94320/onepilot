@@ -4,8 +4,9 @@ import {useState} from 'react';
 import Link from 'next/link';
 import {useQuery} from '@tanstack/react-query';
 import {goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
-import {formatP6Date,formatP6Number} from '@/lib/p6-ui/formatters';
+import {formatP6Date,formatP6Number,formatP6Percent} from '@/lib/p6-ui/formatters';
 import {validateAvvPayload,type AvvOperation} from '@/lib/business/avv';
+import type {AvvStaffingForecast} from '@/lib/business/avvStaffingForecast';
 import {P6Accordion,P6Button,P6CoverageNotice,P6Drawer,P6EmptyState} from './P6Primitives';
 import {P6DataTable} from './P6DataTable';
 import {P6DateInput} from './P6DateInput';
@@ -22,7 +23,7 @@ type Base={id:string;revision:number};
 type Requirement=Base&{code:string;title:string;description:string;acceptance_criteria:string;source_reference:string};
 type Risk=Base&{code:string;title:string;description:string;probability:number;impact:number;mitigation_plan:string;review_date:string|null};
 type Need=Base&{skill_id:string;skill_name:string;required_level:number;minimum_people:number;planned_hours:number;justification:string};
-type Detail={opportunity:{id:string;reference:string;title:string};commercialSource?:unknown;canWrite:boolean;linkedProjectId:string|null;linkedPartyId:string|null;requirements:Requirement[];risks:Risk[];needs:Need[];skills:{id:string;label:string}[]};
+type Detail={opportunity:{id:string;reference:string;title:string};commercialSource?:unknown;staffingForecast?:AvvStaffingForecast;canWrite:boolean;linkedProjectId:string|null;linkedPartyId:string|null;requirements:Requirement[];risks:Risk[];needs:Need[];skills:{id:string;label:string}[]};
 type Editor={operation:AvvOperation;id?:string;revision?:number;initial:Record<string,string>};
 const input=goldenInputClassName;
 
@@ -42,6 +43,8 @@ export function P6AvvDossier({orgId,opportunityId,command,onClose,returnsToOppor
  }});
  const data=tenantActive&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData?query.data:null;
  const documents=data&&active&&requestedId&&query.isFetchedAfterMount?avvCommercialDocumentsSource(data.commercialSource,active.id,requestedId):null;
+ const forecast=data?.staffingForecast;
+ const forecastByNeed=forecast?.status==='ready'?new Map(forecast.rows.map(row=>[row.id,row.weightedHours])):null;
  const exportAuthority=useQuery({queryKey:['commerce-avv-export',orgId],enabled:Boolean(data),retry:false,queryFn:async()=>{
   await requestCommerceExportAuthority(orgId);
   return true;
@@ -113,8 +116,13 @@ export function P6AvvDossier({orgId,opportunityId,command,onClose,returnsToOppor
     <P6DataTable label={copy.riskList} rows={data.risks} canCopy={canExport} canExport={canExport} emptyTitle={copy.noRisk} columns={[{key:'code',label:copy.reference,value:row=>row.code},{key:'title',label:copy.operation.SAVE_AVV_RISK,value:row=>row.title},{key:'score',label:copy.exposure,value:row=>{const score=riskScore(row.probability,row.impact);return score===null?null:`${score} / 16`;}},{key:'treatment',label:copy.mitigation,value:row=>row.mitigation_plan},{key:'review',label:copy.reviewDate,value:row=>formatP6Date(row.review_date,{locale})}]} actions={data.canWrite?row=><P6Button onClick={()=>open('SAVE_AVV_RISK',row)}>{copy.edit}</P6Button>:undefined}/>
    </P6Accordion>
    <P6Accordion title={copy.skillList} defaultOpen>
+    {forecast&&data.needs.length>0&&<p className="mb-2 text-sm">{forecast.status==='ready'
+     ?copy.staffingForecast.probability(formatP6Percent(forecast.probability,{locale}))
+     :copy.staffingForecast[forecast.status]}</p>}
     {data.canWrite&&<P6Button onClick={()=>open('SAVE_AVV_SKILL_NEED')}>{copy.add.SAVE_AVV_SKILL_NEED}</P6Button>}
-    <P6DataTable label={copy.skillList} rows={data.needs} canCopy={canExport} canExport={canExport} emptyTitle={copy.noSkill} columns={[{key:'skill',label:copy.skill,value:row=>row.skill_name},{key:'level',label:copy.requiredLevel,value:row=>`${row.required_level} / 4`},{key:'people',label:copy.people,value:row=>row.minimum_people},{key:'load',label:copy.hours,value:row=>row.planned_hours,render:row=>formatP6Number(row.planned_hours,{locale,precision:2})}]} actions={data.canWrite?row=><P6Button onClick={()=>open('SAVE_AVV_SKILL_NEED',row)}>{copy.edit}</P6Button>:undefined}/>
+    <P6DataTable label={copy.skillList} rows={data.needs} canCopy={canExport} canExport={canExport} emptyTitle={copy.noSkill} columns={[{key:'skill',label:copy.skill,value:row=>row.skill_name},{key:'level',label:copy.requiredLevel,value:row=>`${row.required_level} / 4`},{key:'people',label:copy.people,value:row=>row.minimum_people},{key:'load',label:copy.hours,value:row=>row.planned_hours,render:row=>formatP6Number(row.planned_hours,{locale,precision:2})},
+      ...(forecastByNeed?[{key:'weightedHours',label:copy.staffingForecast.hours,value:(row:Need)=>forecastByNeed.get(row.id)??null,
+       render:(row:Need)=>formatP6Number(forecastByNeed.get(row.id)??null,{locale,precision:2})}]:[])]} actions={data.canWrite?row=><P6Button onClick={()=>open('SAVE_AVV_SKILL_NEED',row)}>{copy.edit}</P6Button>:undefined}/>
    </P6Accordion>
   </CommerceExportPolicy>}
  </P6Drawer>;

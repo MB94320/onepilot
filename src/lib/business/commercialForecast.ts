@@ -33,13 +33,14 @@ export function commercialForecastDateMatches(targetDate: string | null, scope: 
   return Boolean(date && (!scope.month || date.startsWith(scope.month+"-")) && (!scope.from || date >= scope.from) && (!scope.to || date <= scope.to));
 }
 
+export function commercialForecastOpportunityIsOpen(row:Pick<CommercialOpportunityMetric,'status'|'stage'|'commercial_outcome'>){
+  return !["archived", "cancelled"].includes(row.status.toLowerCase()) && commercialOutcome(row) === null;
+}
 /** Use the Commerce aggregation and preserve its missing measurements in the forecast presentation. */
 export function commercialForecast<T extends CommercialOpportunityMetric>(opportunities: readonly T[], organizations: readonly CommercialOrganizationMetric[]) {
   const normalized = opportunities.map((row) => ({ ...row, target_date: forecastDay(row.target_date) || null }));
   const open = normalized.filter((row) =>
-    (row.currency ?? "EUR") === "EUR" &&
-    !["archived", "cancelled"].includes(row.status.toLowerCase()) &&
-    commercialOutcome(row) === null,
+    (row.currency ?? "EUR") === "EUR" && commercialForecastOpportunityIsOpen(row),
   );
   const rows = open.map((row) => {
     const measuredAmount = p6MeasuredNumber(row.estimated_revenue);

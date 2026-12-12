@@ -6,6 +6,9 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createRequire} from 'node:module';
 import * as avv from '../../src/lib/business/avv.ts';
+import * as taxonomies from '../../src/lib/business/taxonomies.ts';
+import * as avvCommercialDocuments from '../../src/lib/business/avvCommercialDocuments.ts';
+import {avvStaffingForecast} from '../../src/lib/business/avvStaffingForecast.ts';
 import * as copy from '../../src/lib/business/avvDossierCopy.ts';
 import {businessCommandModules} from '../../src/lib/business/command.ts';
 import * as continuity from '../../src/lib/business/commerceContinuity.ts';
@@ -49,9 +52,9 @@ const partyId='1a2ca096-0543-4e6f-98eb-5254e5d95646';
 const routeSource=readFileSync(new URL('../../src/app/api/organizations/[orgId]/business/route.ts',import.meta.url),'utf8');
 const routeModule=ts.transpileModule(routeSource,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
 
-async function runAvvRead({entitled=true,readAllowed=true,ambiguous=false,dossierAllowed=true,partyVisible=true,partyAllowed=true,readParty=false,readOpportunity=false,opportunityVisible=true,partyReference=partyId,metrics={estimated_revenue:'45000.25',currency:'USD',probability_percent:0,target_date:'2026-11-30'} as Record<string,unknown>}={}){
+async function runAvvRead({entitled=true,readAllowed=true,ambiguous=false,dossierAllowed=true,partyVisible=true,partyAllowed=true,readParty=false,readOpportunity=false,opportunityVisible=true,partyReference=partyId,includeDocuments=false,projectAbsent=false,needs=[] as unknown[],metrics={estimated_revenue:'45000.25',currency:'USD',probability_percent:0,target_date:'2026-11-30'} as Record<string,unknown>}={}){
  const calls:unknown[][]=[];
- const dossier={opportunity:{id},requirements:[],risks:[],needs:[]};
+ const dossier={opportunity:{id},requirements:[],risks:[],needs};
  const opportunityRows=Array.from({length:501},(_,index)=>({id:`opportunity-${index}`,code:`OPP-${String(index).padStart(3,'0')}`,title:`Opportunity ${index}`}));
  function from(table:string){
   calls.push(['from',table]);
@@ -62,14 +65,15 @@ async function runAvvRead({entitled=true,readAllowed=true,ambiguous=false,dossie
    neq(field:string,value:string){calls.push(['neq',field,value]);return query;},
    is(field:string,value:null){calls.push(['is',field,value]);return query;},
    order(field:string){calls.push(['order',field]);return query;},
-   range(start:number,end:number){calls.push(['range',start,end]);data=opportunityRows.slice(start,end+1);return query;},
+   in(field:string,values:string[]){calls.push(['in',field,values]);return query;},
+   range(start:number,end:number){calls.push(['range',start,end]);data=table==='commercial_documents'?[]:opportunityRows.slice(start,end+1);return query;},
    abortSignal(){return query;},
    async maybeSingle(){
     if(table==='commercial_opportunities')return {data:opportunityVisible?{id,code:'AST-OPP-041',title:'Linked opportunity',description:'Scope',third_party_id:partyId,...metrics,projection_internal:'must not ship'}:null,error:null};
     if(table==='external_organizations')return {data:partyVisible?{id:partyId}:null,error:null};
-    return ambiguous?{data:null,error:{message:'More than one project'}}:{data:{id:projectId},error:null};
+    return ambiguous?{data:null,error:{message:'More than one project'}}:{data:projectAbsent?null:{id:projectId},error:null};
    },
-   then(resolve:(value:{data:typeof opportunityRows;count:number;error:null})=>unknown){return Promise.resolve({data,count:opportunityRows.length,error:null}).then(resolve);},
+   then(resolve:(value:{data:typeof opportunityRows;count:number;error:null})=>unknown){return Promise.resolve({data,count:table==='commercial_documents'?0:opportunityRows.length,error:null}).then(resolve);},
   };
   return query;
  }
@@ -83,6 +87,8 @@ async function runAvvRead({entitled=true,readAllowed=true,ambiguous=false,dossie
   '@/lib/business/command':{businessErrors:{GRANT_DENIED:'Denied',TENANT_DENIED:'Denied',VALIDATION_ERROR:'Invalid'}},
   '@/lib/business/commerceContinuity':continuity,
   '@/lib/business/commerceMetrics':{commerceProbability},
+  '@/lib/business/avvCommercialDocuments':avvCommercialDocuments,
+  '@/lib/business/avvStaffingForecast':{avvStaffingForecast},
   '@/lib/business/money':{moneyCurrency},
   '@/lib/p6-ui/formatters':formatters,
   '@/lib/hr/resourcePagedCollection':{resourcePagedCollection},
@@ -91,7 +97,7 @@ async function runAvvRead({entitled=true,readAllowed=true,ambiguous=false,dossie
  };
  const exports={} as {GET:(request:Request,context:{params:Promise<{orgId:string}>})=>Promise<Response>};
  new Function('require','exports',routeModule)((module:string)=>modules[module]??{},exports);
- const selection=readOpportunity?`opportunityDetail=${id}`:readParty?`partyOpportunities=${encodeURIComponent(partyReference)}`:`avvOpportunity=${id}`;
+ const selection=readOpportunity?`opportunityDetail=${id}`:readParty?`partyOpportunities=${encodeURIComponent(partyReference)}`:`avvOpportunity=${id}${includeDocuments?'&avvDocuments=1':''}`;
  const response=await exports.GET(new Request(`http://localhost/api/organizations/asteria/business?module=commerce&${selection}`),{params:Promise.resolve({orgId:'asteria'})});
  return {response,body:await response.json(),calls};
 }
@@ -111,6 +117,24 @@ test('AVV returns the authorized project from canonical provenance even without 
   ['from','commercial_opportunities'],['select','third_party_id'],['eq','organization_id',tenantId],['eq','id',id],
   ['from','external_organizations'],['select','id'],['eq','organization_id',tenantId],['eq','id',partyId],['neq','status','ARCHIVED'],
  ]);
+});
+
+test('AVV carries weighted effort only within the authorized opportunity dossier',async()=>{
+ const input={
+  includeDocuments:true,projectAbsent:true,
+  needs:[{id:projectId,project_id:null,planned_hours:24}],
+  metrics:{status:'OPEN',stage:'QUALIFICATION',commercial_outcome:null,probability_percent:50},
+ };
+ const {response,body,calls}=await runAvvRead(input);
+ assert.equal(response.status,200);
+ assert.deepEqual(body.staffingForecast,{status:'ready',probability:50,rows:[{id:projectId,weightedHours:12}]});
+ assert.equal(calls.filter(call=>call[0]==='from'&&call[1]==='commercial_opportunities').length,1);
+ const denied=await runAvvRead({...input,dossierAllowed:false});
+ assert.equal(denied.response.status,403);
+ assert.equal(denied.body.staffingForecast,undefined);
+ assert.ok(!denied.calls.some(call=>call[0]==='from'));
+ const unavailable=await runAvvRead({...input,opportunityVisible:false});
+ assert.deepEqual(unavailable.body.staffingForecast,{status:'missingSource'});
 });
 
 test('AVV never returns a project without entitlement, exact unambiguous provenance and scoped Project READ',async()=>{
@@ -211,6 +235,7 @@ test('the actual AVV drawer links only to an exact authorized opportunity and pr
   '@/components/golden/GoldenPage':{},
   '@/lib/p6-ui/formatters':{},
   '@/lib/business/avv':avv,
+  '@/lib/business/taxonomies':taxonomies,
   './P6Primitives':{P6Drawer:content,P6Accordion:content,P6DataTable:()=>null,P6Button:content,P6CoverageNotice:content,
    P6EmptyState:({description}:{description:string})=>React.createElement('p',null,description)},
   './P6DataTable':{P6DataTable:()=>null},
