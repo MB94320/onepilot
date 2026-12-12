@@ -11,6 +11,7 @@ import {
 import { hrAuditQuestionEnglish } from '@/lib/hr/hrAuditReferenceEnglish';
 import { formatP6Number } from '@/lib/p6-ui/formatters';
 import { type AuditAnswer } from '@/lib/projects/auditAssessment';
+import HrAuditReportActions from './HrAuditReportActions';
 
 type Translate = (fr: string, en: string) => string;
 type Level = AuditAnswer | '';
@@ -241,6 +242,7 @@ export default function HrAuditQuestionnaire({ record, endpoint, english, onClos
       { label: t('Couverture des questions applicables', 'Coverage of applicable questions'),
         value: assessment.applicable ? `${assessed} / ${assessment.applicable}` : t('Non applicable', 'Not applicable') },
     ]} />}
+    {data && <HrAuditReportActions endpoint={endpoint} auditId={record.id} english={english} />}
     {query.isPending && <P6Loading label={t('Chargement des réponses', 'Loading responses')} />}
     {query.isError && <P6CoverageNotice title={t('Réponses indisponibles', 'Responses unavailable')} tone="warning"
       action={<P6Button onClick={() => void query.refetch()}>{t('Réessayer', 'Retry')}</P6Button>}>
