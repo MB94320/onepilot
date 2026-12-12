@@ -1,7 +1,14 @@
 \set ON_ERROR_STOP on
-CREATE ROLE anon;
-CREATE ROLE authenticated;
-CREATE ROLE service_role;
+DO $roles$
+DECLARE name text;
+BEGIN
+ FOREACH name IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname=name) THEN
+   EXECUTE format('CREATE ROLE %I',name);
+  END IF;
+ END LOOP;
+END
+$roles$;
 CREATE SCHEMA auth;
 CREATE SCHEMA extensions;
 CREATE EXTENSION pgcrypto WITH SCHEMA extensions;
@@ -208,3 +215,87 @@ SELECT employee_id FROM pg_temp.try_create(
 RESET ROLE;
 SELECT 1/(CASE WHEN count(*)=1 AND min(employee_id::text)=:'employee_id' THEN 1 ELSE 0 END) FROM public.hr_resource_commands;
 \echo ADMIN_DEMO_HR_CREATE_RESOURCE_PASS
+
+
+-- Creation-reference projection tests. The exact extended writer remains installed.
+CREATE SCHEMA p6one_session_read;
+CREATE FUNCTION p6one_session_read.require_active(boolean) RETURNS uuid LANGUAGE sql STABLE AS $$
+ SELECT auth.uid() WHERE current_setting('fixture.active_session',true)='yes'
+$$;
+CREATE OR REPLACE FUNCTION public.has_organization_role(uuid,text[]) RETURNS boolean LANGUAGE sql STABLE AS $$
+ SELECT $1='10000000-0000-4000-8000-000000000001' AND 'admin'=ANY($2) AND auth.uid() IS NOT NULL
+  AND coalesce(current_setting('fixture.creation_role',true),'yes')='yes'
+$$;
+ALTER TABLE public.hr_sites ADD COLUMN code text,ADD COLUMN name text;
+ALTER TABLE public.hr_work_schedules ADD COLUMN code text,ADD COLUMN name text,
+ ADD COLUMN weekly_hours numeric,ADD COLUMN annual_working_days integer;
+UPDATE public.hr_sites SET code='AST-A',name='AST fixture A' WHERE id='30000000-0000-4000-8000-000000000001';
+INSERT INTO public.hr_sites(id,organization_id,is_active,code,name)
+ VALUES ('30000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000001',false,'OFF','Inactive');
+INSERT INTO public.hr_work_schedules(id,organization_id,is_active,code,name,schedule_type,weekly_hours,annual_working_days,
+ monday_hours,tuesday_hours,wednesday_hours,thursday_hours,friday_hours,saturday_hours,sunday_hours)
+ VALUES
+ ('40000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',true,'35H','Fixture 35 h','weekly_hours',35,220,7,7,7,7,7,0,0),
+ ('40000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002',true,'OTHER','Other organization','weekly_hours',35,220,7,7,7,7,7,0,0),
+ ('40000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000001',false,'OFF','Inactive','weekly_hours',35,220,7,7,7,7,7,0,0);
+ALTER TABLE public.hr_sites ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hr_work_schedules ENABLE ROW LEVEL SECURITY;
+GRANT SELECT ON public.hr_sites,public.hr_work_schedules TO authenticated;
+\ir sirh-resource-creation-references.sql
+DO $exec$
+BEGIN
+ IF has_function_privilege('anon','public.p6one_hr_resource_creation_references(uuid)','EXECUTE')
+    OR has_function_privilege('service_role','public.p6one_hr_resource_creation_references(uuid)','EXECUTE')
+ THEN RAISE EXCEPTION 'RH_CREATE_REFERENCES_UNEXPECTED_GRANT'; END IF;
+END
+$exec$;
+SET ROLE authenticated;
+SET fixture.uid='20000000-0000-4000-8000-000000000001';
+SET fixture.iss='https://rstazhtzkfftspusooqc.supabase.co/auth/v1';
+SET fixture.aal='aal2';
+SET fixture.writer='yes';
+SET fixture.creation_role='yes';
+SET fixture.active_session='yes';
+DO $reads$
+DECLARE receipt jsonb;
+BEGIN
+ IF (SELECT count(*) FROM public.hr_sites)<>0 OR (SELECT count(*) FROM public.hr_work_schedules)<>0
+ THEN RAISE EXCEPTION 'RH_CREATE_REFERENCES_DIRECT_RLS_FIXTURE_INVALID'; END IF;
+ receipt:=public.p6one_hr_resource_creation_references('10000000-0000-4000-8000-000000000001');
+ IF receipt-'organizationId'-'sites'-'workSchedules'<>'{}'::jsonb
+  OR receipt->>'organizationId'<>'10000000-0000-4000-8000-000000000001'
+  OR jsonb_array_length(receipt->'sites')<>1 OR jsonb_array_length(receipt->'workSchedules')<>1
+  OR receipt->'sites'->0<>'{"id":"30000000-0000-4000-8000-000000000001","code":"AST-A","name":"AST fixture A"}'::jsonb
+  OR receipt->'workSchedules'->0->>'id'<>'40000000-0000-4000-8000-000000000001'
+  OR receipt->'workSchedules'->0->>'weekly_hours'<>'35'
+  OR receipt->'workSchedules'->0->>'monday_hours'<>'7'
+ THEN RAISE EXCEPTION 'RH_CREATE_REFERENCES_PAYLOAD_INVALID'; END IF;
+ BEGIN
+  PERFORM public.p6one_hr_resource_creation_references('10000000-0000-4000-8000-000000000002');
+  RAISE EXCEPTION 'RH_CREATE_REFERENCES_CROSS_TENANT_ALLOWED';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ FOR scenario IN 1..5 LOOP
+  PERFORM set_config('fixture.writer',CASE WHEN scenario=1 THEN 'no' ELSE 'yes' END,true);
+  PERFORM set_config('fixture.creation_role',CASE WHEN scenario=2 THEN 'no' ELSE 'yes' END,true);
+  PERFORM set_config('fixture.active_session',CASE WHEN scenario=3 THEN 'no' ELSE 'yes' END,true);
+  PERFORM set_config('fixture.aal',CASE WHEN scenario=4 THEN 'aal1' ELSE 'aal2' END,true);
+  PERFORM set_config('fixture.iss',CASE WHEN scenario=5 THEN 'https://other.invalid/auth/v1' ELSE 'https://rstazhtzkfftspusooqc.supabase.co/auth/v1' END,true);
+  BEGIN
+   PERFORM public.p6one_hr_resource_creation_references('10000000-0000-4000-8000-000000000001');
+   RAISE EXCEPTION 'RH_CREATE_REFERENCES_UNAUTHORIZED_READ';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ END LOOP;
+END
+$reads$;
+RESET ROLE;
+\ir sirh-resource-creation-references-rollback.sql
+DO $rollback$
+BEGIN
+ IF to_regprocedure('public.p6one_hr_resource_creation_references(uuid)') IS NOT NULL
+    OR (SELECT count(*) FROM public.hr_sites)<>3 OR (SELECT count(*) FROM public.hr_work_schedules)<>3
+    OR (SELECT count(*) FROM pg_proc WHERE pronamespace='public'::regnamespace
+     AND proname='create_hr_employee_with_contract')<>2
+ THEN RAISE EXCEPTION 'RH_CREATE_REFERENCES_ROLLBACK_INVALID'; END IF;
+END
+$rollback$;
+SELECT 'RH_RESOURCE_CREATION_REFERENCES_PG_PASS';

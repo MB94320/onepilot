@@ -3,6 +3,8 @@ import {ResourceWorkPatternContext} from "./ResourceWorkPatternContext";
 import {referenceOptionLabel} from "@/lib/p6-ui/referenceOptionLabel";
 import {P6DateInput} from "@/components/p6/P6DateInput";
 import {resourceRateFraction} from '@/lib/hr/resourceContracts';
+import {missingResourceRpc} from '@/lib/hr/resourceSourceCompatibility';
+import {useAuth} from '@/lib/AuthContext';
 import {resourceWeekReference} from '@/lib/hr/resourceWeekReference';
 import {ResourceFormShell} from './ResourceFormShell';
 import {GoldenFormSection,goldenInputClassName} from '@/components/golden/GoldenPage';
@@ -336,25 +338,62 @@ function buildWeeklyPatternFromWorkSchedule(schedule: WorkSchedule,currentPatter
   return {...currentPattern,fullTimeReference:resourceWeekReference(schedule)};
 }
 
-async function loadReferenceData(
-  organizationId: string,
-): Promise<ReferenceData> {
-  const [
-    sitesResult,
-    departmentsResult,
-    jobsResult,
-    functionsResult,
-    managersResult,
-    contractTypesResult,
-    workSchedulesResult,
-    chargeProfilesResult,
-  ] = await Promise.all([
+const resourceCreationReferencesRpc='p6one_hr_resource_creation_references';
+
+async function loadCreationSitesAndSchedules(organizationId:string) {
+  const projection=await supabase.rpc(resourceCreationReferencesRpc as never,{p_organization_id:organizationId} as never);
+  if (!projection.error) {
+    const source=projection.data as {organizationId?:unknown;sites?:ReferenceItem[];workSchedules?:WorkSchedule[]}|null;
+    if (source?.organizationId!==organizationId || !Array.isArray(source.sites) || !Array.isArray(source.workSchedules))
+      throw new Error('Les références de création ne correspondent pas à cette organisation.');
+    return {sites:source.sites,workSchedules:source.workSchedules};
+  }
+  if (!missingResourceRpc(projection.error,resourceCreationReferencesRpc)) throw new Error(projection.error.message);
+  const [sites,schedules]=await Promise.all([
     (supabase.from("hr_sites" as never) as any)
       .select("id, code, name")
       .eq("organization_id", organizationId)
       .eq("is_active", true)
       .order("name"),
+    (supabase.from("hr_work_schedules" as never) as any)
+      .select(
+        `
+          id,
+          code,
+          name,
+          schedule_type,
+          weekly_hours,
+          annual_working_days,
+          monday_hours,
+          tuesday_hours,
+          wednesday_hours,
+          thursday_hours,
+          friday_hours,
+          saturday_hours,
+          sunday_hours
+        `,
+      )
+      .eq("organization_id", organizationId)
+      .eq("is_active", true)
+      .order("name"),
+  ]);
+  if (sites.error || schedules.error) throw new Error((sites.error ?? schedules.error)!.message);
+  return {sites:(sites.data??[]) as ReferenceItem[],workSchedules:(schedules.data??[]) as WorkSchedule[]};
+}
 
+async function loadReferenceData(
+  organizationId: string,
+): Promise<ReferenceData> {
+  const [
+    creationReferences,
+    departmentsResult,
+    jobsResult,
+    functionsResult,
+    managersResult,
+    contractTypesResult,
+    chargeProfilesResult,
+  ] = await Promise.all([
+    loadCreationSitesAndSchedules(organizationId),
     (supabase.from("hr_departments" as never) as any)
       .select("id, code, name")
       .eq("organization_id", organizationId)
@@ -395,28 +434,6 @@ async function loadReferenceData(
       .eq("is_active", true)
       .order("display_order"),
 
-    (supabase.from("hr_work_schedules" as never) as any)
-      .select(
-        `
-          id,
-          code,
-          name,
-          schedule_type,
-          weekly_hours,
-          annual_working_days,
-          monday_hours,
-          tuesday_hours,
-          wednesday_hours,
-          thursday_hours,
-          friday_hours,
-          saturday_hours,
-          sunday_hours
-        `,
-      )
-      .eq("organization_id", organizationId)
-      .eq("is_active", true)
-      .order("name"),
-
     (supabase.from("hr_employer_charge_profiles" as never) as any)
       .select(
         `
@@ -433,13 +450,11 @@ async function loadReferenceData(
   ]);
 
   const firstError = [
-    sitesResult.error,
     departmentsResult.error,
     jobsResult.error,
     functionsResult.error,
     managersResult.error,
     contractTypesResult.error,
-    workSchedulesResult.error,
     chargeProfilesResult.error,
   ].find(Boolean);
 
@@ -448,13 +463,13 @@ async function loadReferenceData(
   }
 
   return {
-    sites: (sitesResult.data ?? []) as ReferenceItem[],
+    sites: creationReferences.sites,
     departments: (departmentsResult.data ?? []) as ReferenceItem[],
     jobs: (jobsResult.data ?? []) as ReferenceItem[],
     functions: (functionsResult.data ?? []) as ReferenceItem[],
     managers: (managersResult.data ?? []) as EmployeeReference[],
     contractTypes: (contractTypesResult.data ?? []) as ContractType[],
-    workSchedules: (workSchedulesResult.data ?? []) as WorkSchedule[],
+    workSchedules: creationReferences.workSchedules,
     chargeProfiles: cleanChargeProfiles(
       (chargeProfilesResult.data ?? []) as EmployerChargeProfile[],
     ),
@@ -576,6 +591,7 @@ export default function HrMemberForm({
     setIsAddressLoading,
   ] = useState(false);
 
+  const actorId=useAuth().rawUser?.id;
   const {
     data: references,
     isLoading: referencesLoading,
@@ -584,12 +600,13 @@ export default function HrMemberForm({
     queryKey: [
       "hr-member-form-references",
       organizationId,
+      actorId,
     ],
     queryFn: () =>
       loadReferenceData(organizationId),
     enabled:
       isOpen &&
-      Boolean(organizationId),
+      Boolean(organizationId && actorId),
   });
 
   const selectedContractType = useMemo(
