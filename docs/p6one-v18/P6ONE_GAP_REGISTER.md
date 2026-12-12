@@ -1096,7 +1096,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 
 ## V11.2 — Matrice consolidée SIRH
 
-État vérifié le 12 décembre 2026. DEMO sert `d442ff9b`. Version précédente `7f199d12`. Promotion CI 48973148596. SIRH reste HOSTED_PARTIAL. Les preuves historiques détaillées restent dans `P6ONE_RESOURCES_HR_PROOF_REGISTRY_20261024.json` et dans les lignes précédentes. Les identifiants courts des preuves hébergées renvoient au préfixe `P6ONE_FOUNDER_V11_SIRH_` de `P6ONE_PROOF_REGISTRY.csv`. Les preuves locales et hébergées couvrent les scénarios indiqués. Une qualification partielle conserve le statut PARTIAL.
+État vérifié le 12 décembre 2026. DEMO sert `29a2664d`. Version précédente `d442ff9b`. Promotion CI 48976107916. SIRH reste HOSTED_PARTIAL. Les preuves historiques détaillées restent dans `P6ONE_RESOURCES_HR_PROOF_REGISTRY_20261024.json` et dans les lignes précédentes. Les identifiants courts des preuves hébergées renvoient au préfixe `P6ONE_FOUNDER_V11_SIRH_` de `P6ONE_PROOF_REGISTRY.csv`. Les preuves locales et hébergées couvrent les scénarios indiqués. Une qualification partielle conserve le statut PARTIAL.
 
 | ID | Famille | État | Preuves compatibles | Reste à qualifier |
 |---|---|---|---|---|
@@ -1107,7 +1107,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | RH-05 | Embauche et ressource active | PARTIAL | NEXA_RECRUITMENT_ACTIVE, NEXA_ARRIVAL | Scénario sans période d’essai acquis. Qualification des variantes restantes. |
 | RH-06 | Onboarding et matrice de 28 étapes | PARTIAL | NEXA_ONBOARDING_28, RH_ONBOARDING_MATRIX_GOLDEN, ONBOARDING_MANAGER_REVIEW | Une étape renseignée et relue. Le manager indépendant a refusé la validation du brouillon avec 27 étapes restantes. Approbation du plan complet à qualifier. |
 | RH-07 | Tutorat et période d’essai | PARTIAL | RH_LIFECYCLE_REMAINING, ONBOARDING_MANAGER_REVIEW | Tutorat et décision manager avec réserves relus. Correctif de persistance de la décision d’essai servi. Aucune période d’essai datée sur le dossier de recette actuel. |
-| RH-08 | Entretiens et objectifs | PARTIAL | RH_ANNUAL_REVIEW_GOLDEN_FORM, RH_REVIEW_UNKNOWN | Qualifier objectifs, revues et actions de suivi sur DEMO. |
+| RH-08 | Entretiens et objectifs | PASS | RH_ANNUAL_REVIEW_GOLDEN_FORM, NEXA_ANNUAL_REVIEW | Entretien annuel 2026 clôturé par trois acteurs AAL2 distincts. Objectif et cible zéro relus à chaque étape, décisions et cinq audits persistés. Objectif lié à une action et refus du lien masqué démontrés en PostgreSQL isolé. |
 | RH-09 | Développement, mobilité et offboarding | PARTIAL | RH_LIFECYCLE_REMAINING | Fermer les parcours de mobilité, de départ et de suivi de développement. |
 | RH-10 | Ressource 360 | PARTIAL | RH_RESOURCE360_SKILL_TRUTH, RH_CANONICAL_WORKFLOW_BADGES_RESOURCE360_DATES | Raccord édition vers la fiche source livré. Sous le propriétaire NEXA AAL2, l’annuaire ne restitue pas EMP-000014. Recetter l’ouverture et le retour avec l’autorité légitime. |
 | RH-11 | Contrats et avenants | PASS | NEXA_CONTRACT_NOTICE, NEXA_ARRIVAL, AMENDMENT_EMP14_GED | EMP-000014 : un seul PDF privé, approuvé par le manager AAL2 indépendant. Contrat de 35 h conservé jusqu’au 31/03/2027. Avenant de 28 h enregistré et applicable au 01/04/2027, rythme journalier et audits relus. Capacité et coûts historiques suivis dans RH-16 et RH-13. |
@@ -1117,7 +1117,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | RH-15 | Staffing et affectations | PARTIAL | NEXA_STAFFING_WRITE | Édition 8 → 9 → 8 h auditée. Compléter la création et la validation par les titulaires métier. |
 | RH-16 | Capacité contractuelle, prévisionnelle et réelle | PARTIAL | STAFFING_CAPACITY_BASELINE, RH_CAPACITY_CANONICAL_HOURS | Comparer les heures avant et après effet, la couverture et le réalisé. |
 | RH-17 | Plan de charge et graphiques | PARTIAL | RH_SHARED_PROJECT_CAPACITY_CHART, RH_WORKLOAD_UNITS, NEXA_STAFFING_WRITE | Qualifier sur DEMO les sept séries, trois modes et unités h, j.h, ETP. |
-| RH-18 | Planning et choroplèthes | PARTIAL | RH_PAGED_PROJECTION_READS, RH_PROJECT_UI_RACCORDEMENT | Vérifier le lien planning/affectation et la carte sur les agrégats autorisés. |
+| RH-18 | Planning et choroplèthes | PARTIAL | RH_PAGED_PROJECTION_READS, RH_PROJECT_UI_RACCORDEMENT | La carte ouvre le planning agrégé du même pays lorsque la cohorte est publiée. Refus vérifié sur DEMO pour une cohorte masquée. Recette positive avec données publiables et planning à qualifier. |
 | RH-19 | Saisie des temps | PASS | RH_TIME_WEEK_PROJECT_CONTEXT, RH_UI_TIME_GOLDEN_WEEK, NEXA_TIME_AUTHOR_SUBMISSION | NEXA writer AAL2 a saisi, soumis et relu 0,25 h intercontrat le 11 décembre 2026 après rétablissement des politiques auteur. Création et soumission auditées. |
 | RH-20 | Validation des temps | PASS | NEXA_TIME_HISTORY, NEXA_TIME_AUTHOR_SUBMISSION, NEXA_TIME_MANAGER_APPROVAL | Approbation du pointage de 0,25 h par le manager hiérarchique AAL2 indépendant. État relu, modification après approbation refusée, trois événements d’audit relus. Cloisonnement testé sur PostgreSQL isolé. |
 | RH-21 | Gestion des absences | PARTIAL | NEXA_ABSENCE_CYCLE | Cycle Manager et annulation acquis. Compléter les parcours et autorités RH. |
