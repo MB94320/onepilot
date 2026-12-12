@@ -1,0 +1,66 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {staffingSimulationScope,simulateResourceStaffing} from '../../src/lib/hr/resourceStaffingSimulation.ts';
+import {staffingCandidateScope,staffingCandidateCommitments,staffingCandidateRemaining} from '../../src/lib/hr/resourceStaffingCandidates.ts';
+import type {ResourceSources} from '../../src/lib/projects/resourceWorkloadEngine.ts';
+
+const id='40000000-0000-4000-8000-000000000001';
+const organizationId='10000000-0000-4000-8000-000000000001';
+const person={id,is_active:true,employment_status:'active'};
+const period={from:'2026-10-19',to:'2026-10-23'};
+const need={id:'20000000-0000-4000-8000-000000000001',project_id:'30000000-0000-4000-8000-000000000001',
+ start_date:period.from,end_date:period.to,staffing_status:'partially_staffed',requested_hours:20};
+const sources:ResourceSources={
+ contracts:[{employee_id:id,start_date:'2026-01-01',status:'active',work_schedule_id:'rhythm'}],
+ schedules:[{id:'rhythm',monday_hours:8,tuesday_hours:8,wednesday_hours:8,thursday_hours:8,friday_hours:8,saturday_hours:0,sunday_hours:0}],
+ calendars:[{id:'calendar',site_id:null,country_code:null,is_default:true,is_active:true}],
+ holidays:[{calendar_id:'calendar',holiday_date:'2026-10-20',is_working_day:false,hours_override:null}],
+ absences:[{employee_id:id,status:'approved',absence_type_code:null,absence_type_name:null,absence_category:null,
+  reduces_capacity:true,is_archived:false,start_date:'2026-10-21',end_date:'2026-10-21',start_period:'full_day',end_period:'full_day'}],
+ absencesAvailable:true,
+};
+const assigned={organization_id:organizationId,employee_id:id,project_id:need.project_id,
+ assignment_status:'active',start_date:period.from,end_date:period.to};
+const assignments=[
+ {...assigned,id:'50000000-0000-4000-8000-000000000001',staffing_need_id:need.id,planned_hours:4},
+ {...assigned,id:'50000000-0000-4000-8000-000000000002',staffing_need_id:null,
+  project_id:'30000000-0000-4000-8000-000000000002',planned_hours:10},
+];
+const qualification=staffingCandidateScope({
+ organization_id:organizationId,staffing_need_id:need.id,project_id:need.project_id,start_date:period.from,end_date:period.to,
+ requested_hours:20,required_skill_count:2,matched_skill_count:2,unknown_skill_count:0,skill_match_rate:1,
+},need,organizationId);
+const candidate={organization_id:organizationId,employee_id:id,qualification,
+ remaining:staffingCandidateRemaining(qualification,staffingCandidateCommitments(organizationId,assignments))};
+const input={organizationId,person,period,hours:'12.00',sources,assignments,candidate};
+
+test('Staffing simulates additional hours against dated capacity and all real project commitments',()=>{
+ const snapshot=JSON.stringify({sources,assignments});
+ const result=simulateResourceStaffing(input);
+ assert.deepEqual(result,{
+  status:'ready',from:period.from,to:period.to,capacity:24,
+  assigned:{before:14,after:26},balance:{before:10,after:-2},remaining:{before:16,after:4},
+ });
+ assert.equal(JSON.stringify({sources,assignments}),snapshot);
+ assert.deepEqual(simulateResourceStaffing(input),result);
+});
+
+test('Staffing bounds a local hypothesis to the uncovered need without double counting existing assignments',()=>{
+ for(const hours of ['0','-1','16.01','12.001','',NaN])
+  assert.deepEqual(simulateResourceStaffing({...input,hours}),{status:'hours'});
+ const exact=simulateResourceStaffing({...input,hours:'16.00'});
+ assert.equal(exact.status,'ready');
+ if(exact.status==='ready')assert.equal(exact.remaining.after,0);
+ assert.equal(staffingSimulationScope({...candidate,remaining:null},organizationId,period),null);
+ assert.equal(staffingSimulationScope({...candidate,remaining:21},organizationId,period),null);
+});
+
+test('Staffing rejects unavailable dated inputs and invalid tenant or resource scopes',()=>{
+ assert.deepEqual(simulateResourceStaffing({...input,organizationId:'foreign'}),{status:'unavailable'});
+ assert.deepEqual(simulateResourceStaffing({...input,person:{...person,id:need.id}}),{status:'unavailable'});
+ assert.deepEqual(simulateResourceStaffing({...input,person:{...person,is_active:false}}),{status:'unavailable'});
+ assert.deepEqual(simulateResourceStaffing({...input,period:{...period,from:'2026-10-20'}}),{status:'unavailable'});
+ assert.deepEqual(simulateResourceStaffing({...input,sources:{...sources,absencesAvailable:false}}),{status:'unavailable'});
+ const uncertainCommitments=[...assignments,{...assignments[1],start_date:'2026-10-12'}];
+ assert.deepEqual(simulateResourceStaffing({...input,assignments:uncertainCommitments}),{status:'unavailable'});
+});

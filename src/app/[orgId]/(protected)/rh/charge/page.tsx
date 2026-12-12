@@ -18,6 +18,7 @@ import {goldenDatasetSelectClassName,goldenSecondaryButtonClassName} from '@/com
 
 import {ResourceStaffingAssignments} from '@/components/hr/ResourceStaffingAssignments';
 import {ResourceStaffingNeeds} from '@/components/hr/ResourceStaffingNeeds';
+import {ResourceStaffingSimulation} from '@/components/hr/ResourceStaffingSimulation';
 import {ResourceStaffingCandidates} from '@/components/hr/ResourceStaffingCandidates';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {nexaFounderScope} from '@/lib/hr/nexaFounderRecords';
@@ -730,10 +731,10 @@ function ScopePanel({
 
 
 
-function CanonicalWorkloadChartPanel({data,projectScoped=false,granularity,displayUnit,onDisplayUnitChange,periodControls,periodDetails,expanded,onExpandedChange,onPreviousPeriod,onNextPeriod,onReset}: {
+function CanonicalWorkloadChartPanel({data,projectScoped=false,granularity,displayUnit,onDisplayUnitChange,periodControls,periodDetails,expanded,onExpandedChange,onPreviousPeriod,onNextPeriod,onReset,simulationAction}: {
  data:WorkloadPoint[];projectScoped?:boolean;periodOffset:number;granularity:WorkloadGranularity;displayUnit:WorkloadDisplayUnit;onDisplayUnitChange:(unit:WorkloadDisplayUnit)=>void;
  periodControls:ReactNode;periodDetails?:ReactNode;expanded:boolean;onExpandedChange:(expanded:boolean)=>void;
- onPreviousPeriod:()=>void;onNextPeriod:()=>void;onReset:()=>void;
+ onPreviousPeriod:()=>void;onNextPeriod:()=>void;onReset:()=>void;simulationAction?:ReactNode;
 }) {
  const chartLanguage=useP6SelectorLanguage(),english=chartLanguage==='EN',locale=english?'en':'fr';
  const copy=resourceWorkloadChartCopy(english);
@@ -770,7 +771,7 @@ function CanonicalWorkloadChartPanel({data,projectScoped=false,granularity,displ
  </div>;
  return <div className="space-y-3">
   <p className="text-xs text-slate-600 dark:text-slate-300">{projectScoped?copy.scoped:copy.portfolio} {copy.partialSources}</p>
-  <ResourceChartCard expanded={expanded} onExpandedChange={onExpandedChange} primaryControls={<ResourceWorkloadViewControls scenario={chart.scenario==='forecast'?'forecast':chart.scenario==='actual'?'actual':'both'} focus={chart.focus==='deltas'?'deltas':'loads'} unit={displayUnit} onScenario={scenario=>setChart({scenario})} onFocus={focus=>setChart({focus})} onUnit={onDisplayUnitChange} periodControls={periodControls} periodDetails={periodDetails} navigation={<div role="group" aria-label={copy.navigation} className="flex items-center gap-2"><P6IconButton label={copy.previous} tooltip={copy.previous} onClick={onPreviousPeriod}><WorkloadPreviousIcon aria-hidden className="h-4 w-4"/></P6IconButton><P6Button onClick={onReset}>{copy.today}</P6Button><P6IconButton label={copy.next} tooltip={copy.next} onClick={onNextPeriod}><WorkloadNextIcon aria-hidden className="h-4 w-4"/></P6IconButton></div>}/>} compactSummary readoutActions={<P6Button variant="ghost" onClick={()=>setCoverageOpen(true)}>{copy.planActual}</P6Button>} title={workloadCopy.chartTitle} description={[partial?copy.partial:null,unitLabel,copy.conversion,copy.unitDetails[displayUnit]].filter(Boolean).join(' · ')} config={config} controls={controls} detailFields={['Ressources calculables','Ressources du périmètre',capacityTotalLabel,assignedTotalLabel,'Affecté hors comparaison (h)']} summaryValueFormat={displayValue}>
+  <ResourceChartCard expanded={expanded} onExpandedChange={onExpandedChange} primaryControls={<ResourceWorkloadViewControls scenario={chart.scenario==='forecast'?'forecast':chart.scenario==='actual'?'actual':'both'} focus={chart.focus==='deltas'?'deltas':'loads'} unit={displayUnit} onScenario={scenario=>setChart({scenario})} onFocus={focus=>setChart({focus})} onUnit={onDisplayUnitChange} periodControls={periodControls} periodDetails={periodDetails} navigation={<div role="group" aria-label={copy.navigation} className="flex items-center gap-2"><P6IconButton label={copy.previous} tooltip={copy.previous} onClick={onPreviousPeriod}><WorkloadPreviousIcon aria-hidden className="h-4 w-4"/></P6IconButton><P6Button onClick={onReset}>{copy.today}</P6Button><P6IconButton label={copy.next} tooltip={copy.next} onClick={onNextPeriod}><WorkloadNextIcon aria-hidden className="h-4 w-4"/></P6IconButton></div>}/>} compactSummary readoutActions={<>{simulationAction}<P6Button variant="ghost" onClick={()=>setCoverageOpen(true)}>{copy.planActual}</P6Button></>} title={workloadCopy.chartTitle} description={[partial?copy.partial:null,unitLabel,copy.conversion,copy.unitDetails[displayUnit]].filter(Boolean).join(' · ')} config={config} controls={controls} detailFields={['Ressources calculables','Ressources du périmètre',capacityTotalLabel,assignedTotalLabel,'Affecté hors comparaison (h)']} summaryValueFormat={displayValue}>
    <ResourceWorkloadPlot rows={rows} periodScale={granularity} focus={chart.focus==='deltas'?'deltas':'loads'} scenario={chart.scenario==='forecast'?'forecast':chart.scenario==='actual'?'actual':'both'} showApproved={chart.approved==='1'} hidden={hidden} todayIndex={todayPoint} formatValue={displayValue} onToggleSeries={toggle}/>
   </ResourceChartCard>
   {coverageOpen&&<P6Drawer title={copy.planActual} subtitle={copy.datedSources} onClose={()=>setCoverageOpen(false)} size="large" expandable><div className="space-y-3"><ResourceDataTable label={copy.measures} minWidthClassName="min-w-[580px]" rows={data.map(point=>({id:point.periodKey,period:formatP6Date(point.periodFrom,{locale})+' → '+formatP6Date(point.periodTo,{locale}),planned:`${point.planCoverage??0}/${point.population??0}`,actual:`${point.actualCoverage}/${point.population??0}`,comparable:`${point.comparablePopulation??point.population??0}/${point.population??0}`,totalCapacity:point.totalCapacity??null,totalAssigned:point.totalAssigned??null,excludedHours:point.excludedAssignedHours??null}))} columns={[{key:'period',label:copy.period,value:r=>r.period},{key:'comparable',label:copy.known,value:r=>r.comparable},{key:'totalCapacity',label:config.columnLabels[capacityTotalLabel],value:r=>r.totalCapacity},{key:'totalAssigned',label:config.columnLabels[assignedTotalLabel],value:r=>r.totalAssigned},{key:'excludedHours',label:copy.excluded,value:r=>r.excludedHours},{key:'planned',label:copy.withPlan,value:r=>r.planned},{key:'actual',label:copy.withActual,value:r=>r.actual}]}/>{conversionNotes.map(note=><p key={note} className="text-xs text-amber-800 dark:text-amber-200">{note}</p>)}{planningNotes.map(note=><p key={note} className="text-xs text-slate-600 dark:text-slate-300">{note}</p>)}</div></P6Drawer>}
@@ -1099,6 +1100,13 @@ export default function StaffingCapacityPage({
     return candidateNeedRequest.requested?staffingCandidateNeedMatches(matches,candidateNeedReady?candidateNeed:null,data.organization.id):matches;
   }, [data, filteredProjectIds, filters.employeeId,candidateNeedRequest.requested,candidateNeedReady,candidateNeed,candidateCommitments]);
 
+  const scenarioPeople=useMemo(()=>{
+   if(!data||activeTab!=='overview')return [];
+   const sources=new Map(data.resourcePeople.map(person=>[person.id,person]));
+   return filteredEmployees.map(person=>({...sources.get(person.employee_id),id:person.employee_id,
+    is_active:person.is_active,employment_status:person.employment_status}));
+  },[activeTab,data,filteredEmployees]);
+  const scenarioNeeds=useMemo(()=>new Map((data?.needs??[]).map(need=>[need.id,[need.code,need.title].filter(Boolean).join(' · ')])),[data]);
   const candidateResourceId=activeTab==='skills'&&!candidateNeedRequest.requested?staffingRecordId(filters.employeeId):null;
   const candidatePeriod=useMemo(()=>({from:resourceFrom,to:resourceTo}),[resourceFrom,resourceTo]);
   const candidateRequest=activeTab==='assignments'?readStaffingCandidateAssignment(searchParams):{requested:false,scope:null};
@@ -1470,6 +1478,11 @@ export default function StaffingCapacityPage({
             onDisplayUnitChange={setDisplayUnit}
             periodControls={<label className="flex min-w-0 items-center gap-2 text-xs">{chartCopy.period}<select aria-label={chartCopy.period} className={goldenDatasetSelectClassName+' max-w-[13rem]' } value={periodMode} onChange={event=>setWorkspace({periodMode:event.target.value,offset:'0'})}>{Object.entries(chartCopy.periodModes).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>}
             periodDetails={periodMode==='custom'||selectedPeriod?.error?<div className="flex min-w-0 flex-wrap items-center gap-3">{periodMode==='custom'&&<><label className="flex min-w-0 items-center gap-2 text-xs"><span className="shrink-0">{chartCopy.from}</span><P6DateInput aria-label={chartCopy.from} className={goldenDatasetSelectClassName+' w-[10.5rem] max-w-full'} value={selectedPeriod?.from||workspace.periodFrom} onValueChange={value=>setWorkspace({periodFrom:value,periodTo:selectedPeriod?.to||workspace.periodTo,offset:'0'})}/></label><label className="flex min-w-0 items-center gap-2 text-xs"><span className="shrink-0">{chartCopy.to}</span><P6DateInput aria-label={chartCopy.to} className={goldenDatasetSelectClassName+' w-[10.5rem] max-w-full'} value={selectedPeriod?.to||workspace.periodTo} onValueChange={value=>setWorkspace({periodTo:value,periodFrom:selectedPeriod?.from||workspace.periodFrom,offset:'0'})}/></label></>}{selectedPeriod?.error?<p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{english?chartCopy.invalidPeriod:selectedPeriod.error}</p>:null}</div>:undefined}
+            simulationAction={candidateNeedTenantReady?<ResourceStaffingSimulation
+              key={`${data.organization.id}:${resourceFrom}:${resourceTo}`} organizationId={data.organization.id}
+              candidates={filteredSkillMatches} people={scenarioPeople} period={candidatePeriod}
+              sources={data.capacitySources} assignments={data.assignments} needsByReference={scenarioNeeds}
+            />:undefined}
             onPreviousPeriod={() => navigatePeriod(-1)}
             onNextPeriod={() => navigatePeriod(1)}
             onReset={() => navigatePeriod(0)}
