@@ -1118,7 +1118,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | RH-16 | Capacité contractuelle, prévisionnelle et réelle | PARTIAL | STAFFING_CAPACITY_BASELINE, RH_CAPACITY_CANONICAL_HOURS | Comparer les heures avant et après effet, la couverture et le réalisé. |
 | RH-17 | Plan de charge et graphiques | PARTIAL | RH_SHARED_PROJECT_CAPACITY_CHART, RH_WORKLOAD_UNITS, NEXA_STAFFING_WRITE | Qualifier sur DEMO les sept séries, trois modes et unités h, j.h, ETP. |
 | RH-18 | Planning et choroplèthes | PARTIAL | RH_PAGED_PROJECTION_READS, RH_PROJECT_UI_RACCORDEMENT | Vérifier le lien planning/affectation et la carte sur les agrégats autorisés. |
-| RH-19 | Saisie des temps | PARTIAL | RH_TIME_WEEK_PROJECT_CONTEXT, RH_UI_TIME_GOLDEN_WEEK | Vérifier sur DEMO la saisie et la soumission par son auteur. |
+| RH-19 | Saisie des temps | PARTIAL | RH_TIME_WEEK_PROJECT_CONTEXT, RH_UI_TIME_GOLDEN_WEEK | L’auteur NEXA AAL2 reçoit 42501. Sur DEMO les quatre politiques Temps sont restrictives et aucune permissive n’autorise la commande invoker. Le pointage intercontrat de 0,25 h n’est pas créé. |
 | RH-20 | Validation des temps | PARTIAL | NEXA_TIME_HISTORY | Historique protégé relu. Vérifier la décision indépendante et l’immuabilité du temps approuvé. |
 | RH-21 | Gestion des absences | PARTIAL | NEXA_ABSENCE_CYCLE | Cycle Manager et annulation acquis. Compléter les parcours et autorités RH. |
 | RH-22 | Soldes et compteurs | PARTIAL | RH_LEAVE_REFERENCE_SERVER, RH_LEAVE_REFERENCE_VALUES | Vérifier les soldes datés, les exceptions et le recalcul DEMO. |
@@ -1128,7 +1128,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | RH-26 | GPEC, polyvalence et plans de développement | PARTIAL | RH_SKILL_MATRIX_DIMENSIONS, RH_LIFECYCLE_REMAINING | Qualifier l’analyse et l’exécution des plans par rôle et par équipe. |
 | RH-27 | Analyses RH redistribuées | PARTIAL | RH_ANALYSIS_PERIODS, RH_KPI_PARTIAL_PORTFOLIO_BROWSER | Raccorder les analyses à leurs espaces métier et qualifier regroupements, unités et exports. |
 | RH-28 | Intégration intermodules | PARTIAL | NEXA_ARRIVAL, NEXA_STAFFING_WRITE, NEXA_TIME_HISTORY | Rapprocher CRM, ERP, Finance, QMS, GED, Administration, Pilotage et sources IA autorisées par parcours. |
-| RH-29 | Habilitations et licences | PARTIAL | PRIVATE_PLANS, PROJECT_ACTORS_NEXA, NEXA_RH_APPROVAL | Quatre offres actives. Les cinq sociétés de recette ciblées totalisent 18 adhésions actives sans échéance avec MFA vérifié, dont 16 sur le domaine synthétique historique. Six rôles d’adhésion observés. Distinguer les responsabilités Projet prouvées des rôles encore à raccorder au catalogue. |
+| RH-29 | Habilitations et licences | PARTIAL | PRIVATE_PLANS, PROJECT_ACTORS_NEXA, NEXA_RH_APPROVAL, NEXA_DRH_AUDIT | Quatre offres actives et 18 adhésions permanentes avec MFA vérifié dans cinq sociétés de recette. Mandat DRH permanent exact NEXA démontré sur Audit RH. Autres responsabilités métier ouvertes. |
 | RH-30 | Golden UI et qualité produit | PARTIAL | RH_GOLDEN_SWEEP, RECRUITMENT_EN | Qualifier les sept espaces, variantes desktop/mobile, FR/EN, thèmes, F5, actions et exports. |
 | RH-31 | Recherche Besoin vers Ressources | PARTIAL | STAFFING_BIDIRECTIONAL, WEIGHT_AND_BACKUP | Candidat N2 qualifié et pondération modifiée puis relue après F5. Mobilité et coûts restent inconnus en l’absence de source autorisée. |
 | RH-32 | Recherche Ressource vers Missions | PARTIAL | STAFFING_BIDIRECTIONAL | Besoin compatible retrouvé sur le projet et la période exacts, lien et persistance vérifiés. Compléter le score et les critères de restitution V11.2 encore absents. |
@@ -1137,7 +1137,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | RH-35 | Backups | PARTIAL | WEIGHT_AND_BACKUP | Comparaison du besoin exact et du candidat restaurés sur DEMO. Deux suggestions éligibles et sans doublon qualifiées localement. Aucun second candidat vérifié sur ce besoin DEMO. Réservation et activation ouvertes. |
 | RH-36 | Prévisions et scénarios | PARTIAL | LOCAL_STAFFING_SIMULATION | Simulation avant/après depuis les données canoniques qualifiée localement. Recette DEMO et prévisions probabilisées CRM ouvertes. |
 | RH-37 | Planning multi-horizons | PARTIAL | RH_SHARED_PROJECT_CAPACITY_CHART, RH_WORKLOAD_UNITS | Relier année, trimestre, mois, semaine, jour et heure aux mêmes données. |
-| RH-38 | Audit RH | PARTIAL | AUDIT_REGISTRY_HOSTED_BOUNDARY, AUDIT_RESPONSES | Registre et saisie QMS déployés. Révisions, score et journal qualifiés dans PostgreSQL isolé. Recette positive sous profil RH et Qualité, GED, revue et exports à qualifier. |
+| RH-38 | Audit RH | PARTIAL | AUDIT_REGISTRY_HOSTED_BOUNDARY, AUDIT_RESPONSES, NEXA_DRH_AUDIT | AUDIT-2026-001 créé sous DRH AAL2. 40 questions, huit thèmes, deux constats et deux audits relus. Refus hors tenant. Revue indépendante, preuves GED et exports à qualifier. |
 | RH-39 | Performance processus RH et actions QMS | NOT TESTED | | Relier la flèche RH aux scores, à la couverture et aux actions QMS vérifiables. |
 | RH-40 | Mutualisation SaaS et Services | NOT TESTED | | Qualifier la réutilisation de la recherche bidirectionnelle, de la capacité et des prévisions. |
 
