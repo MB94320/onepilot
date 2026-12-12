@@ -5,7 +5,7 @@ import {loadStaffingData,type ClientRecord,type ProjectRecord,type ProjectOvervi
 import {ResourceKpiCard} from '@/components/hr/ResourceKpiCard';
 import {resourceRecordedActual,resourceCapacityBalance,resourceProjectParticipants} from '@/lib/hr/resourceWorkloadPresentation';
 import {ResourceProjectionIncomplete,resourceProjectWorkloadScope} from '@/lib/hr/resourceProjectWorkloadScope';
-import {resourceLocalizedWorkloadSeries,resourceWorkloadChartCopy,resourceReconstructedCapacity} from '@/lib/hr/resourceWorkloadChart';
+import {resourceLocalizedWorkloadSeries,resourceWorkloadChartCopy,resourceReconstructedCapacity,resourceWorkloadCapacityDisplay} from '@/lib/hr/resourceWorkloadChart';
 import P6IconButton from '@/components/p6/P6IconButton';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {useResourceCapabilities} from "@/components/hr/ResourceCapabilities";
@@ -142,7 +142,7 @@ type ScopeFilters = {
 
 
 type WorkloadPoint = {
-  comparablePopulation?:number;excludedPopulation?:number;excludedAssignedHours?:number|null;forecastComparable?:boolean;totalCapacity?:number|null;totalAssigned?:number|null;
+  comparablePopulation?:number;excludedPopulation?:number;excludedAssignedHours?:number|null;forecastComparable?:boolean;assignmentComparable?:boolean;totalCapacity?:number|null;totalAssigned?:number|null;
   periodFrom?:string;
   periodTo?:string;
   conversionNotes?: string[];
@@ -752,7 +752,7 @@ function CanonicalWorkloadChartPanel({data,projectScoped=false,granularity,displ
  const capacityTotalLabel=`Total capacité complet (${unitLabel})`;
  const assignedTotalLabel=`Total affecté complet (${unitLabel})`;
  const observations=data.map(point=>resourceReconstructedCapacity(finite(point.capacityHours),point.periodFrom??'',point.periodTo??'',today,english));
- const rows=data.map((point,index)=>({name:formatP6Date(point.periodFrom,{locale})+' → '+formatP6Date(point.periodTo,{locale}),from:point.periodFrom??'',to:point.periodTo??'',capacity:finite(point.capacityHours),observedCapacity:observations[index].value,planned:finite(point.plannedDemandHours??NaN),assigned:finite(point.plannedHours),actual:finite(point.actualRecordedHours),available:finite(point.remainingCapacityHours),overload:finite(point.overloadHours),forecastComparable:point.forecastComparable===false?0:1,'Ressources calculables':point.comparablePopulation??point.population??0,'Ressources du périmètre':point.population??0,[capacityTotalLabel]:point.totalCapacity??null,[assignedTotalLabel]:point.totalAssigned??null,'Affecté hors comparaison (h)':point.excludedAssignedHours??null}));
+ const rows=data.map((point,index)=>({name:formatP6Date(point.periodFrom,{locale})+' → '+formatP6Date(point.periodTo,{locale}),from:point.periodFrom??'',to:point.periodTo??'',capacity:finite(point.capacityHours),observedCapacity:observations[index].value,planned:finite(point.plannedDemandHours??NaN),assigned:finite(point.plannedHours),actual:finite(point.actualRecordedHours),available:finite(point.remainingCapacityHours),overload:finite(point.overloadHours),forecastComparable:point.forecastComparable===false?0:1,assignmentComparable:point.assignmentComparable===false?0:1,'Ressources calculables':point.comparablePopulation??point.population??0,'Ressources du périmètre':point.population??0,[capacityTotalLabel]:point.totalCapacity??null,[assignedTotalLabel]:point.totalAssigned??null,'Affecté hors comparaison (h)':point.excludedAssignedHours??null}));
  const todayPoint=data.findIndex(point=>point.periodFrom&&point.periodTo&&point.periodFrom<=today&&point.periodTo>=today);
  const series=resourceLocalizedWorkloadSeries(english);
  const hidden=chart.hidden.split(',').filter(key=>series.some(item=>item.key===key));
@@ -1248,9 +1248,9 @@ export default function StaffingCapacityPage({
   const displayWorkloadData=useMemo(()=>analysisPeriods.map((period,index)=>{
     const sums=comparableWorkloadData[index]?.[displayUnit],point=workloadData[index];
     if(!sums)return point;
-    // The complete assignment total can remain known without a comparable capacity.
+    // Show complete measures even when conversion leaves no common population. Comparisons still require the same measured people.
     const assignedHours=capacityAbsencesMissing?sums.totals.assigned:(sums.assigned??sums.totals.assigned);
-    return {...point,periodFrom:periodIso(period.start),periodTo:periodIso(period.end),capacityHours:sums.capacity??NaN,plannedDemandHours:sums.plannedRecorded??NaN,planCoverage:sums.planCoverage,population:sums.totalPopulation,comparablePopulation:sums.comparablePopulation,excludedPopulation:sums.excludedPopulation,excludedAssignedHours:sums.excludedAssignedHours,forecastComparable:sums.forecastComparable,totalCapacity:sums.totals.capacity,totalAssigned:sums.totals.assigned,planningNotes:sums.planningReasons,plannedHours:assignedHours??NaN,actualHours:sums.actual??NaN,actualRecordedHours:sums.actualRecorded??NaN,actualCoverage:sums.actualCoverage,remainingCapacityHours:sums.availability??NaN,overloadHours:sums.overload??NaN,conversionNotes:[...sums.reasons,...sums.conversionReasons]};
+    return {...point,periodFrom:periodIso(period.start),periodTo:periodIso(period.end),capacityHours:resourceWorkloadCapacityDisplay(sums.capacity,sums.totals.capacity,!capacityAbsencesMissing)??NaN,assignmentComparable:!capacityAbsencesMissing&&sums.capacity!==null&&sums.assigned!==null,plannedDemandHours:sums.plannedRecorded??NaN,planCoverage:sums.planCoverage,population:sums.totalPopulation,comparablePopulation:sums.comparablePopulation,excludedPopulation:sums.excludedPopulation,excludedAssignedHours:sums.excludedAssignedHours,forecastComparable:sums.forecastComparable,totalCapacity:sums.totals.capacity,totalAssigned:sums.totals.assigned,planningNotes:sums.planningReasons,plannedHours:assignedHours??NaN,actualHours:sums.actual??NaN,actualRecordedHours:sums.actualRecorded??NaN,actualCoverage:sums.actualCoverage,remainingCapacityHours:sums.availability??NaN,overloadHours:sums.overload??NaN,conversionNotes:[...sums.reasons,...sums.conversionReasons]};
   }),[displayUnit,analysisPeriods,comparableWorkloadData,capacityAbsencesMissing,workloadData]);
   const workforceRows=useMemo(()=>data&&resourceFrom&&resourceTo?filteredEmployees.map(employee=>({...employee,id:employee.employee_id,...resourceWorkforce({...data.resourcePeople.find(row=>row.id===employee.employee_id),id:employee.employee_id,is_active:employee.is_active,employment_status:employee.employment_status},resourceFrom,resourceTo,data.capacitySources,data.assignments,scopedEntries)})):[],[data,filteredEmployees,resourceFrom,resourceTo,scopedEntries]);
   const observedActual=useMemo(()=>resourceRecordedActual(scopedEntries,filteredEmployeeIdSet,resourceFrom,resourceTo),[scopedEntries,filteredEmployeeIdSet,resourceFrom,resourceTo]);

@@ -7,7 +7,7 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {P6Button} from '@/components/p6/P6Primitives';
 import {resourceSeriesMark,resourceLocalizedWorkloadSeries,resourceWorkloadChartCopy,resourceWorkloadPeriodLabel,resourceWorkloadComparisonBands,resourceScenarioSeries,resourceVisibleComparisonBands,type ResourceWorkloadScenario,type ResourceWorkloadFocus,type ResourceChartShape,type ResourceWorkloadAxisScale} from '@/lib/hr/resourceWorkloadChart';
 
-export type ResourceWorkloadPlotRow={name:string;from?:string;to?:string;capacity:number|null;observedCapacity:number|null;planned:number|null;assigned:number|null;actual:number|null;available:number|null;overload:number|null;forecastComparable?:boolean|number};
+export type ResourceWorkloadPlotRow={name:string;from?:string;to?:string;capacity:number|null;observedCapacity:number|null;planned:number|null;assigned:number|null;actual:number|null;available:number|null;overload:number|null;forecastComparable?:boolean|number;assignmentComparable?:boolean|number};
 
 /** Shared plot only: consumes already converted canonical measures. It never
  * calculates capacity, maps assignments to forecast, or selects another unit's

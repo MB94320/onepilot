@@ -147,10 +147,13 @@ export function resourceVisibleComparisonBands(focus:ResourceWorkloadFocus,scena
   actual:enabled&&scenario!=='forecast'&&!hidden.includes('observedCapacity')&&!hidden.includes('assigned'),
  };
 }
-export function resourceWorkloadComparisonBands(row:{capacity:number|null;observedCapacity:number|null;planned:number|null;assigned:number|null;available:number|null;forecastComparable?:boolean|number}){
+export function resourceWorkloadCapacityDisplay(comparable:number|null,total:number|null,absencesKnown:boolean){
+ return absencesKnown?comparable??total:null;
+}
+export function resourceWorkloadComparisonBands(row:{capacity:number|null;observedCapacity:number|null;planned:number|null;assigned:number|null;available:number|null;forecastComparable?:boolean|number;assignmentComparable?:boolean|number}){
  const forecast=resourceWorkloadDeltaBands(row.forecastComparable===false||row.forecastComparable===0?null:row.capacity,row.planned);
  // The shaded interval must match the displayed bar/curve. Global availability
  // remains a distinct canonical measure and is never overwritten by this scope gap.
- const actual=resourceWorkloadDeltaBands(row.observedCapacity,row.assigned);
+ const actual=resourceWorkloadDeltaBands(row.assignmentComparable===false||row.assignmentComparable===0?null:row.observedCapacity,row.assigned);
  return {forecastDeltaBand:forecast.underloadBand??forecast.overloadBand,forecastOverloaded:(forecast.overload??0)>0,actualDeltaBand:actual.underloadBand??actual.overloadBand,actualOverloaded:(actual.overload??0)>0,forecastUnderload:forecast.underload,forecastOverload:forecast.overload,actualUnderload:actual.underload,actualOverload:actual.overload};
 }

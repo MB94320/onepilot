@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {resourceComparableWorkload} from '../../src/lib/hr/resourceComparableWorkload.ts';
-import {resourceWorkloadComparisonBands} from '../../src/lib/hr/resourceWorkloadChart.ts';
+import {resourceWorkloadCapacityDisplay,resourceWorkloadComparisonBands} from '../../src/lib/hr/resourceWorkloadChart.ts';
 import {resourceWeekDays} from '../../src/lib/hr/resourceWeekReference.ts';
 import type {ResourceSources} from '../../src/lib/projects/resourceWorkloadEngine.ts';
 const from='2026-10-19',to='2026-10-25';
@@ -34,6 +34,18 @@ test('overload, equality and underload compare like quantities; individual overl
 test('approved absence reduces capacity while part-time uses its own dated reference and approved Time stays separate',()=>{
  const part=fixture(20,1,true);const p=project([part],{sources:{...part.sources,absences:[{employee_id:part.person.id,start_date:from,end_date:from,status:'approved',reduces_capacity:true,absence_type_code:'training',absence_type_name:'Formation',absence_category:'training',start_period:'full',end_period:'full'}]}});
  assert.equal(p.hours.capacity,16);assert.equal(p.days.capacity,4);assert.equal(p.fte.capacity,0.4);assert.equal(p.hours.assigned,10);assert.notEqual(p.hours.actualRecorded,p.hours.assigned);
+});
+test('known hours remain visible without inventing comparison bands across incomplete units',()=>{
+ const part=fixture(28,1,true);
+ part.sources={...part.sources,contracts:part.sources.contracts.map(contract=>({...contract,weekly_work_pattern:{days:(contract.weekly_work_pattern as {days:unknown}).days}}))};
+ const workload=project([part]).hours;
+ assert.equal(workload.comparablePopulation,0);
+ assert.equal(resourceWorkloadCapacityDisplay(workload.capacity,workload.totals.capacity,true),28);
+ assert.equal(resourceWorkloadCapacityDisplay(workload.capacity,workload.totals.capacity,false),null);
+ assert.equal(resourceWorkloadCapacityDisplay(null,null,true),null);
+ const bands=resourceWorkloadComparisonBands({capacity:28,observedCapacity:28,planned:null,assigned:14,available:null,forecastComparable:false,assignmentComparable:false});
+ assert.equal(bands.actualDeltaBand,null);
+ assert.equal(bands.forecastDeltaBand,null);
 });
 test('project bars are scoped while availability includes other commitments, without mutating any source',()=>{
  const f=fixture(36,1);f.assignments.push({...f.assignments[0],project_id:'other',planned_hours:40});const before=structuredClone(f);const p=project([f],{selectedAssignments:[f.assignments[0]]});assert.equal(p.hours.assigned,18);assert.equal(p.hours.totals.assigned,18);assert.equal(p.hours.availability,-22);assert.equal(p.hours.overload,22);assert.deepEqual(f,before);
