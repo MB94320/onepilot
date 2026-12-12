@@ -52,7 +52,7 @@ export function Resource360({organizationId,employeeId}:{organizationId:string;e
  const query=useQuery({queryKey:['resource-360','skill-truth-v2',organizationId,employeeId,period.from,period.to],enabled:valid,queryFn:async()=>{
   const results=await Promise.allSettled([
    db.from('hr_employees').select('id,is_active,employment_status,site_id,country_code,arrival_date,departure_date,site:hr_sites(country_code)').eq('organization_id',organizationId).eq('id',employeeId).single(),
-   db.from('hr_employee_contracts').select('*').eq('organization_id',organizationId).eq('employee_id',employeeId).limit(1000),
+   db.from('hr_employee_contracts').select('employee_id,status,is_primary,start_date,end_date,working_time_type,activity_rate,work_schedule_id,weekly_pattern,weekly_work_pattern').eq('organization_id',organizationId).eq('employee_id',employeeId).lte('start_date',period.to).or('end_date.is.null,end_date.gte.'+period.from).limit(1000),
    db.from('hr_work_schedules').select('id,monday_hours,tuesday_hours,wednesday_hours,thursday_hours,friday_hours,saturday_hours,sunday_hours').eq('organization_id',organizationId).limit(1000),
    db.from('hr_holiday_calendars').select('id,site_id,country_code,is_default,is_active,created_at').eq('organization_id',organizationId).limit(1000),
    db.from('hr_holidays').select('calendar_id,holiday_date,is_working_day,hours_override').eq('organization_id',organizationId).gte('holiday_date',period.from).lte('holiday_date',period.to).limit(1000),

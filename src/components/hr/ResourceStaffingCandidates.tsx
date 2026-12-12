@@ -7,14 +7,15 @@ import {useResourceCapabilities} from './ResourceCapabilities';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
-import {P6Button,P6SemanticBadge} from '@/components/p6/P6Primitives';
+import {P6Button,P6Drawer,P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {formatP6Date,formatP6Metric,formatP6Number} from '@/lib/p6-ui/formatters';
-import {compareStaffingCandidateMissions,staffingCandidateAssignmentHref,staffingCandidateDecision,staffingCandidateMissionFit,staffingCandidateNeedHref,staffingCandidateWithinPeriod,type staffingCandidateScope,type CandidateSkillMatch} from '@/lib/hr/resourceStaffingCandidates';
+import {compareStaffingCandidateMissions,readStaffingCandidateNeed,staffingBackupDefaults,staffingCandidateAssignmentHref,staffingCandidateDecision,staffingCandidateMissionFit,staffingCandidateNeedHref,staffingCandidateWithinPeriod,type staffingCandidateScope,type CandidateSkillMatch} from '@/lib/hr/resourceStaffingCandidates';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {staffingCandidateScore,staffingScoreCriteria,staffingScoreDefaultWeights,type StaffingProfileEvidence} from '@/lib/hr/resourceStaffingScore';
 import {staffingNeedCopy} from '@/lib/hr/staffingNeedCopy';
 import {resourceWorkforceForNeed,type WorkforcePerson} from '@/lib/hr/resourceWorkforce';
-import type {ResourceSources,ResourceAssignment,ResourceTimeEntry} from '@/lib/projects/resourceWorkloadEngine';
+import {staffingBackupCandidates,type BackupAssignment} from '@/lib/hr/resourceStaffingBackups';
+import type {ResourceSources,ResourceTimeEntry} from '@/lib/projects/resourceWorkloadEngine';
 
 type Match=CandidateSkillMatch&{staffing_need_title:string;employee_id:string;full_name:string;remaining:number|null;qualification:ReturnType<typeof staffingCandidateScope>};
 
@@ -58,6 +59,26 @@ const scoreCopy={
  },
 } as const;
 
+const backupCopy={
+ fr:{
+  compare:'Comparer des remplaçants',
+  title:'Remplaçants proposés',
+  reference:'Candidat de référence',
+  unavailable:'La référence sélectionnée est indisponible sur ce besoin.',
+  empty:'Aucun autre candidat avec les compétences et la disponibilité vérifiables pour ce besoin.',
+  clear:'Fermer la comparaison',
+  guidance:'Ces propositions ne réservent aucune heure. Vérifiez les autres contraintes avant toute affectation.',
+ },
+ en:{
+  compare:'Compare backups',
+  title:'Suggested backups',
+  reference:'Reference candidate',
+  unavailable:'The selected reference candidate is unavailable for this need.',
+  empty:'No other candidate has verified skills and availability for this need.',
+  clear:'Close comparison',
+  guidance:'Suggestions reserve no hours. Review other requirements before making an assignment.',
+ },
+} as const;
 const scoreWeightAliases={
  skills:'staffingScoreSkills',
  availability:'staffingScoreAvailability',
@@ -68,7 +89,7 @@ const scoreWeightAliases={
 /** Measure the exact need period using all authorized commitments. */
 export function ResourceStaffingCandidates({matches,people,sources,assignments,actual,orgId,organizationId,contextReady,period,resourceId,projects,profiles}:{
  matches:readonly Match[];people:readonly WorkforcePerson[];sources:ResourceSources;
- assignments:readonly ResourceAssignment[];actual:readonly ResourceTimeEntry[];orgId:string;organizationId:string;contextReady:boolean;
+ assignments:readonly BackupAssignment[];actual:readonly ResourceTimeEntry[];orgId:string;organizationId:string;contextReady:boolean;
  period:{from:string;to:string};resourceId:string|null;
  projects:readonly {id:string;organization_id:string;code:string;name:string}[];
  profiles:ReadonlyMap<string,StaffingProfileEvidence>;
@@ -80,6 +101,8 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
  const locale=language==='EN'?'en':'fr';
  const copy=candidatesCopy[locale];
  const scoring=scoreCopy[locale];
+ const backups=backupCopy[locale];
+ const [,setBackup]=useWorkspaceQuery(staffingBackupDefaults);
  const [weights,setWeights]=useWorkspaceQuery(staffingScoreDefaultWeights,scoreWeightAliases);
  const needCopy=staffingNeedCopy(language);
  const priorities:Record<string,string>=needCopy.priorities;
@@ -108,6 +131,10 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
    .sort((a,b)=>compareStaffingCandidateMissions(a.mission,b.mission)):candidates;
  },[matches,people,sources,assignments,actual,organizationId,period,resourceId,readScoped,profiles,weights]);
  const hoursAfter=(row:typeof rows[number])=>row.mission?.hoursAfter??null;
+ const backupNeed=readStaffingCandidateNeed(search).scope;
+ const backupReferences=search.getAll('staffingBackupFor');
+ const backupSelection=readScoped&&backupNeed&&backupReferences.length===1
+  ?staffingBackupCandidates({candidates:rows,assignments,organizationId,scope:backupNeed,referenceId:backupReferences[0]}):null;
  const diagnostic=(row:typeof rows[number])=>`${copy[row.decision.capacity]} · ${copy[row.decision.skill]}`;
  const hours=(value:number|null)=>formatP6Metric(value,{unit:'hours',locale,precision:2});
  const date=(value:string)=>formatP6Date(value,{locale});
@@ -150,6 +177,27 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
    </div>
   </form>
  </details>:null;
+ const backupPanel=readScoped&&backupNeed&&backupReferences.length>0?<P6Drawer title={backups.title}
+  subtitle={backupSelection?.anchor.staffing_need_title} size="standard"
+  onClose={()=>setBackup(staffingBackupDefaults)}
+  footer={<P6Button onClick={()=>setBackup(staffingBackupDefaults)}>{backups.clear}</P6Button>}>
+  {!backupSelection?<p>{backups.unavailable}</p>:<>
+   <p>{backups.reference} · {backupSelection.anchor.full_name}</p>
+   <p className="mt-1">{backupSelection.alternatives.length?backups.guidance:backups.empty}</p>
+   <ol className="mt-3 space-y-3">
+    {backupSelection.alternatives.map(({candidate,hoursAfter})=>{
+     const prepareHref=cap.canWrite?staffingCandidateAssignmentHref(orgId,candidate,new URLSearchParams(search.toString()),matches):null;
+     return <li key={candidate.employee_id} className="flex flex-wrap items-center justify-between gap-2">
+      <div>
+       <p className="font-medium">{candidate.full_name}</p>
+       <p>{copy.available} {hours(candidate.measured?.mobilisable??null)} · {copy.hoursAfter} {hours(hoursAfter)}</p>
+      </div>
+      {prepareHref&&<Link href={prepareHref} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.prepareAssignment}</Link>}
+     </li>;
+    })}
+   </ol>
+  </>}
+ </P6Drawer>:null;
  const activity=(row:typeof rows[number])=>{
   if(!row.decision.scope||!readScoped)return null;
   const scope=new URLSearchParams(search.toString());
@@ -160,10 +208,11 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
   return <div className="flex flex-wrap gap-2">
    {href&&<Link href={href} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.needLink}</Link>}
    {assignmentsHref&&<Link href={assignmentsHref} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.assignments}</Link>}
+   {backupNeed&&<P6Button onClick={()=>setBackup({staffingBackupFor:row.employee_id})}>{backups.compare}</P6Button>}
    {prepareHref&&<Link href={prepareHref} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.prepareAssignment}</Link>}
   </div>;
  };
- return <div className="space-y-3">{weightControls}<P6DataTable label={resourceId?copy.resourceTitle:copy.title} rows={rows} contextKey={resourceId?"staffing-resource-missions":"staffing-candidates"} canCopy={cap.canExport} canExport={cap.canExport}
+ return <div className="space-y-3">{backupPanel}{weightControls}<P6DataTable label={resourceId?copy.resourceTitle:copy.title} rows={rows} contextKey={resourceId?"staffing-resource-missions":"staffing-candidates"} canCopy={cap.canExport} canExport={cap.canExport}
   legend={resourceId?`${date(period.from)} → ${date(period.to)} · ${copy.resourceLegend}`:copy.legend} emptyTitle={resourceId?copy.resourceEmpty:copy.noCandidate} actions={activity} columns={[
    {key:'resource',label:copy.resource,value:r=>r.full_name,filter:{kind:'text'}},
    {key:'need',label:copy.need,value:r=>r.staffing_need_title,filter:{kind:'text'}},

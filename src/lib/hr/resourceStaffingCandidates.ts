@@ -180,6 +180,7 @@ export function staffingResourceNeedsHref(orgId:string,employeeId:string){
  return `/${encodeURIComponent(orgId)}/rh/charge?${query}`;
 }
 export const staffingCandidateNeedDefaults={staffingCandidateNeedId:''};
+export const staffingBackupDefaults={staffingBackupFor:''};
 type CandidateNeedSearch=Pick<URLSearchParams,'getAll'|'has'>;
 
 export function staffingNeedCandidatesHref(orgId:string,need:CandidateNeed,search:URLSearchParams){
@@ -196,7 +197,7 @@ export function staffingNeedCandidatesHref(orgId:string,need:CandidateNeed,searc
  query.set('charge_to',need.end_date);
  query.set('charge_offset','0');
  query.set('charge_scale','week');
- for(const key of ['staffingNeedId','charge_client','charge_status','charge_search',...Object.keys(clearStaffingCandidateAssignment)])query.delete(key);
+ for(const key of ['staffingNeedId','staffingBackupFor','charge_client','charge_status','charge_search',...Object.keys(clearStaffingCandidateAssignment)])query.delete(key);
  return `${pathname}?${query}`;
 }
 
@@ -233,7 +234,7 @@ export function staffingCandidateNeedBackHref(orgId:string,need:CandidateNeed,se
  const {scope}=readStaffingCandidateNeed(search);
  if(!orgId||!scope||scope.needId!==staffingRecordId(need.id)||scope.projectId!==staffingRecordId(need.project_id))return null;
  const query=new URLSearchParams(search);
- for(const key of ['staffingCandidateNeedId',...Object.keys(clearStaffingCandidateAssignment)])query.delete(key);
+ for(const key of ['staffingCandidateNeedId','staffingBackupFor',...Object.keys(clearStaffingCandidateAssignment)])query.delete(key);
  return staffingNeedHref(orgId,need,'needs',query);
 }
 
@@ -284,6 +285,10 @@ export function staffingCandidateAssignmentReturnHref(orgId:string,search:URLSea
  if(!orgId||!readStaffingCandidateAssignment(search).scope)return null;
  const query=new URLSearchParams(search);
  query.set('charge_view','skills');
+ const backupReferences=query.getAll('staffingBackupFor');
+ if(backupReferences.length===1&&staffingRecordId(backupReferences[0])&&readStaffingCandidateNeed(query).scope){
+  query.delete('charge_resource');
+ }
  for(const key of ['staffingNeedScope','staffingAssignmentId',...Object.keys(clearStaffingCandidateAssignment)])query.delete(key);
  return `/${encodeURIComponent(orgId)}/rh/charge?${query}`;
 }
