@@ -1093,3 +1093,51 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 
 - **Finance V10.5, premier lot servi** — a543072, run 47563782930, déploiement bildkdfncxwrul1x2bktycnn. Prévisions persistantes après F5, regroupement rentabilité Client et copie vérifiée. Le téléchargement Excel reste à vérifier. Admission ADM-04 toujours HTTP 404. Retour applicatif 0a3573d.
 - **Finance V10.5, migrations actives** — 20261205204736, 20261205204740, 20261205204744, 20261205204748, 20261205204752. Dépôt et revue BL AAL2, devise et BFR. Aucune réservation BL ni règle de devise créée par l’installation. Recette hébergée distincte à poursuivre. Le journal de clôture n’est pas appliqué. Le panneau de devise et l’accès BL par référence sont dans le lot suivant. Bilan Finance inchangé à 0 PASS, 25 PARTIAL, 2 BLOCKED, 1 NOT TESTED sur 28 exigences F.
+
+## V11 — Matrice consolidée SIRH
+
+État vérifié le 12 décembre 2026. DEMO sert `4db0247e`. Retour arrière `343f19e9`. Les preuves historiques détaillées restent dans `P6ONE_RESOURCES_HR_PROOF_REGISTRY_20261024.json` et dans les lignes précédentes. Les identifiants courts des preuves hébergées renvoient au préfixe `P6ONE_FOUNDER_V11_SIRH_` de `P6ONE_PROOF_REGISTRY.csv`. Les statuts LOCAL_SCOPED et HOSTED_SCOPED désignent les scénarios prouvés dans leur périmètre. La clôture d’une famille reste distincte.
+
+| ID | Famille | État | Preuves compatibles | Reste à qualifier |
+|---|---|---|---|---|
+| RH-01 | Cockpit RH | LOCAL_SCOPED | RH_KPI_PARTIAL_PORTFOLIO_BROWSER | Confirmer sur DEMO les quatre KPI, les renvois et les sources. |
+| RH-02 | Alertes RH | À_QUALIFIER | RH_SOURCE_FAILURE_DIAGNOSIS_CHROME_SCOPED | Vérifier seuils métier, détails et prise en compte des actions. |
+| RH-03 | Besoins de recrutement | HOSTED_SCOPED | NEXA_RECRUITMENT_DRAFT, NEXA_RECRUITMENT_ACTIVE | Recette des variantes et des restrictions suivant le rôle. |
+| RH-04 | Candidatures et entretiens | HOSTED_SCOPED | NEXA_RECRUITMENT_ACTIVE | Compléter les variantes d’entretien et revues distinctes du recrutement initial. |
+| RH-05 | Embauche et ressource active | HOSTED_SCOPED | NEXA_RECRUITMENT_ACTIVE, NEXA_ARRIVAL | Scénario sans période d’essai acquis. Qualification des variantes restantes. |
+| RH-06 | Onboarding et matrice de 28 étapes | PARTIAL | RH_ONBOARDING_MATRIX_GOLDEN, NEXA_RECRUITMENT_ACTIVE | Relire les 28 étapes, les responsables et la persistance sur DEMO. |
+| RH-07 | Tutorat et période d’essai | LOCAL_SCOPED | RH_LIFECYCLE_REMAINING | Vérifier en situation une affectation de tutorat et une décision d’essai distincte. |
+| RH-08 | Entretiens et objectifs | LOCAL_SCOPED | RH_ANNUAL_REVIEW_GOLDEN_FORM, RH_REVIEW_UNKNOWN | Qualifier objectifs, revues et actions de suivi sur DEMO. |
+| RH-09 | Développement, mobilité et offboarding | PARTIAL | RH_LIFECYCLE_REMAINING | Fermer les parcours de mobilité, de départ et de suivi de développement. |
+| RH-10 | Ressource 360 | LOCAL_SCOPED | RH_RESOURCE360_SKILL_TRUTH, RH_CANONICAL_WORKFLOW_BADGES_RESOURCE360_DATES | Vérifier cohérence des données, liens et actions sous les acteurs DEMO. |
+| RH-11 | Contrats et avenants | PARTIAL | NEXA_CONTRACT_NOTICE, NEXA_ARRIVAL, CONTRACT_AMENDMENT_LOCAL | EMP-000014 : dépôt privé, revue indépendante, application de 28 h au 01/04/2027 et relecture avant/après. Aucune version GED d’avenant constatée sur NEXA. |
+| RH-12 | Référentiels RH | LOCAL_SCOPED | RH_REFERENCE_FORM_GUARD_CONTEXT_IAB, RH_REFERENCE_LABELS_FR_V5_SCOPED | Vérifier les référentiels, leurs dépendances et la responsabilité d’administration sur DEMO. |
+| RH-13 | Coûts historiques des ressources | PARTIAL | RH_COST_CURRENCY, NEXA_TIME_HISTORY | Relire les coûts datés Finance après avenant, avec cloisonnement des données RH. |
+| RH-14 | Besoins projets en ressources | PARTIAL | RH_V9_STAFFING_NEED_FORM_SHELL_BROWSER, PROJECT_ACTORS_NEXA | Vérifier un besoin prévisionnel issu de CRM jusqu’au besoin Projet et à sa couverture. |
+| RH-15 | Staffing et affectations | HOSTED_SCOPED | NEXA_STAFFING_WRITE | Édition 8 → 9 → 8 h auditée. Compléter la création et la validation par les titulaires métier. |
+| RH-16 | Capacité contractuelle, prévisionnelle et réelle | PARTIAL | STAFFING_CAPACITY_BASELINE, RH_CAPACITY_CANONICAL_HOURS | Comparer les heures avant et après effet, la couverture et le réalisé. |
+| RH-17 | Plan de charge et graphiques | PARTIAL | RH_SHARED_PROJECT_CAPACITY_CHART, RH_WORKLOAD_UNITS, NEXA_STAFFING_WRITE | Qualifier sur DEMO les sept séries, trois modes et unités h, j.h, ETP. |
+| RH-18 | Planning et choroplèthes | PARTIAL | RH_PAGED_PROJECTION_READS, RH_PROJECT_UI_RACCORDEMENT | Vérifier le lien planning/affectation et la carte sur les agrégats autorisés. |
+| RH-19 | Saisie des temps | LOCAL_SCOPED | RH_TIME_WEEK_PROJECT_CONTEXT, RH_UI_TIME_GOLDEN_WEEK | Vérifier sur DEMO la saisie et la soumission par son auteur. |
+| RH-20 | Validation des temps | PARTIAL | NEXA_TIME_HISTORY | Historique protégé relu. Vérifier la décision indépendante et l’immuabilité du temps approuvé. |
+| RH-21 | Gestion des absences | HOSTED_SCOPED | NEXA_ABSENCE_CYCLE | Cycle Manager et annulation acquis. Compléter les parcours et autorités RH. |
+| RH-22 | Soldes et compteurs | LOCAL_SCOPED | RH_LEAVE_REFERENCE_SERVER, RH_LEAVE_REFERENCE_VALUES | Vérifier les soldes datés, les exceptions et le recalcul DEMO. |
+| RH-23 | Catalogue canonique des compétences | PARTIAL | RH_SKILL_CANONICAL_LIBRARY, NEXA_SKILL_CATALOGUE | Vérifier l’inventaire historique exact de 829 compétences, 16 chapitres et 69 sous-chapitres, avec rapprochement des ajouts. |
+| RH-24 | Matrices modifiables et validations | HOSTED_SCOPED | RH_SKILLS_INLINE_BATCH_UI, NEXA_SKILL_MANAGER, NEXA_RH_APPROVAL | Chaîne de validation à trois acteurs vérifiée. Étendre la recette des éditions et restitutions. |
+| RH-25 | Radars et couverture des compétences | PARTIAL | RH_SKILLS_RADAR, RH_PROJECT_SKILLS_VALIDATED_TRUTH | Vérifier toutes les séries avec données N0 à N4 et écarts calculables. |
+| RH-26 | GPEC, polyvalence et plans de développement | PARTIAL | RH_SKILL_MATRIX_DIMENSIONS, RH_LIFECYCLE_REMAINING | Qualifier l’analyse et l’exécution des plans par rôle et par équipe. |
+| RH-27 | Analyses RH | PARTIAL | RH_ANALYSIS_PERIODS, RH_KPI_PARTIAL_PORTFOLIO_BROWSER | Qualifier regroupements, unités, exports et cas de couverture incomplète. |
+| RH-28 | Intégration intermodules | PARTIAL | NEXA_ARRIVAL, NEXA_STAFFING_WRITE, NEXA_TIME_HISTORY | Rapprocher CRM, ERP, Finance, QMS, GED, Administration, Pilotage et sources IA autorisées par parcours. |
+| RH-29 | Habilitations et licences | PARTIAL | PRIVATE_PLANS, PROJECT_ACTORS_NEXA, NEXA_RH_APPROVAL | Quatre offres actives et responsabilités prouvées sur des périmètres précis. Compléter les rôles permanents sans droits artificiels. |
+| RH-30 | Golden UI et qualité produit | PARTIAL | RH_GOLDEN_SWEEP, RECRUITMENT_EN | Qualifier les sept espaces, variantes desktop/mobile, FR/EN, thèmes, F5, actions et exports. |
+
+### Administration, Profil et Abonnements — écarts commerciaux V11
+
+| Écart | Suite dans le chantier existant |
+|---|---|
+| Catalogue actif indisponible sur Abonnement et accès | Rétablir la publication et la lecture autorisée du catalogue courant. |
+| Offre historique START encore affichée | Distinguer une référence historique d’une offre commerciale active. |
+| Comparatif exhaustif absent du contenu consulté | Restaurer le comparatif, les cycles, sièges et contributeurs. |
+| Contrat ORION Pro historique | Conserver le contrat, sa provenance, son historique et ses droits. |
+
+Les quatre offres de recette privées et les acquis techniques sont conservés. Le chantier couvre la souscription, les inscriptions, la création de sociétés, les licences, les avantages et Stripe. Tarifs définitifs en attente d’arbitrage Founder. Les quatre constats de cette section proviennent du contrôle direct transmis par le Founder.
