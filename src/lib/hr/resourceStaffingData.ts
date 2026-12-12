@@ -3,7 +3,7 @@ import {missingResourceCapacityRpc,readResourceColumns} from './resourceSourceCo
 import {createClient} from '@/lib/supabase/client';
 import {assertResourceCollectionComplete} from './resourceCollection';
 import {readResourceCapacityAbsences} from './resourceCapacityAbsencesSource';
-import {readStaffingContractInputs,staffingContractInputsRpc} from './resourceStaffingContractInputs';
+import {readStaffingContractInputs,staffingContractInputsRpc,staffingPeopleWithVisibleSites} from './resourceStaffingContractInputs';
 import {resourceTimeEntries} from './resourceTime';
 import type {ResourceTaskPlanSource,ResourceTaskPlan} from './resourceTaskPlans';
 import {resourcePagedCollection} from './resourcePagedCollection';
@@ -333,7 +333,7 @@ async function readStaffingSources(
       return result;
     },row=>JSON.stringify([row.staffing_need_id,row.employee_id]))
       .then(data=>({data,error:null})).catch(error=>({data:null,error})) : Promise.resolve({data:[],error:null}),
-    supabase.from('hr_employees').select('id,site_id,country_code,arrival_date,departure_date,job_id,function_id,site:hr_sites(country_code)').eq('organization_id',organization.id),
+    supabase.from('hr_employees').select('id,organization_id,site_id,country_code,arrival_date,departure_date,job_id,function_id,site:hr_sites(country_code)').eq('organization_id',organization.id),
     resourcePagedCollection<ResourceTaskPlan>((from,to)=>supabase.from('project_tasks').select('id,project_id,parent_task_id,task_kind,status,archived_at,assignee_employee_id,start_date,due_date,planned_hours',{count:'exact'}).eq('organization_id',organization.id).order('id').range(from,to),row=>row.id)
       .then(data=>({data,error:false})).catch(()=>({data:[] as ResourceTaskPlan[],error:true})),
   ]);
@@ -397,7 +397,7 @@ async function readStaffingSources(
   let calendars:ResourceSources['calendars'];
   let holidays:ResourceSources['holidays'];
   if(references) {
-    people=references.people;
+    people=staffingPeopleWithVisibleSites(organization.id,references.people,peopleResult.error?null:peopleResult.data);
     const ids=new Set(references.people.flatMap(person=>person.calendar_id?[person.calendar_id]:[]));
     calendars=[...ids].map(id=>({id,site_id:null,country_code:null,is_default:false,is_active:true}));
     holidays=references.holidays;

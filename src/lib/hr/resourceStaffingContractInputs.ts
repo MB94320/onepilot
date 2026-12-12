@@ -9,6 +9,29 @@ type Response = {data: unknown; error: unknown};
 type Period = {from: string; to: string};
 type Inputs = {p_organization_id: string; p_employee_ids: string[]; p_from: string; p_to: string};
 
+type StaffingSiteRead = Pick<ResourcePerson,'id'|'site_id'|'country_code'|'site'>&{organization_id:string};
+
+/** The calendar RPC intentionally omits location. Reuse an exact location
+ * already visible through HR table RLS without changing the authorized roster
+ * or substituting a calendar. No location is derived if the read was denied. */
+export function staffingPeopleWithVisibleSites(
+ organizationId:string,
+ calendarPeople:readonly ResourcePerson[],
+ visibleEmployees:readonly StaffingSiteRead[]|null,
+):ResourcePerson[]{
+ const exact=new Map<string,StaffingSiteRead|null>();
+ for(const row of visibleEmployees??[]){
+  if(row.organization_id!==organizationId||!row.id)continue;
+  exact.set(row.id,exact.has(row.id)?null:row);
+ }
+ return calendarPeople.map(person=>{
+  const location=exact.get(person.id);
+  if(!location)return person;
+  const {site_id,country_code,site}=location;
+  return {...person,site_id,country_code,site};
+ });
+}
+
 export async function readStaffingContractInputs(
   organizationId: string,
   employeeIds: readonly string[],

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readStaffingContractInputs, staffingContractInputsRpc} from '../../src/lib/hr/resourceStaffingContractInputs.ts';
+import {readStaffingContractInputs, staffingContractInputsRpc, staffingPeopleWithVisibleSites} from '../../src/lib/hr/resourceStaffingContractInputs.ts';
 
 const period = {from: '2026-11-01', to: '2026-11-30'};
 const empty = {contracts: [], schedules: []};
@@ -83,4 +83,26 @@ test('the dated projection rejects holidays belonging to another calendar', asyn
     readStaffingContractInputs('nexa', ['employee'], period, rpc, async () => assert.fail('legacy read')),
     /exceptions calendaires sont hors périmètre/,
   );
+});
+
+test('calendar roster preserves only the site and country already visible on the exact tenant resource',()=>{
+  const roster=[
+    {id:'exact',calendar_id:'canonical',arrival_date:'2026-01-01'},
+    {id:'outside',calendar_id:'calendar-2'},
+    {id:'ambiguous',calendar_id:'calendar-3'},
+    {id:'missing',calendar_id:null},
+  ];
+  const visible=[
+    {id:'exact',organization_id:'nexa',site_id:'paris',country_code:'FR',site:{country_code:'FR'},calendar_id:'wrong',arrival_date:'2000-01-01'},
+    {id:'outside',organization_id:'orion',site_id:'outside-site'},
+    {id:'ambiguous',organization_id:'nexa',site_id:'site-one'},
+    {id:'ambiguous',organization_id:'nexa',site_id:'site-two'},
+    {id:'additional',organization_id:'nexa',site_id:'additional-site'},
+  ];
+  assert.deepEqual(staffingPeopleWithVisibleSites('nexa',roster,visible),[
+    {...roster[0],site_id:'paris',country_code:'FR',site:{country_code:'FR'}},
+    ...roster.slice(1),
+  ]);
+  assert.deepEqual(staffingPeopleWithVisibleSites('nexa',roster,null),roster);
+  assert.deepEqual(staffingPeopleWithVisibleSites('nexa',roster,[]),roster);
 });
