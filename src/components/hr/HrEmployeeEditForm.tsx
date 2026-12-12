@@ -64,14 +64,13 @@ type HrEmployeeEditFormProps = {
   employeeId: string | null;
   organizationId: string;
   isOpen: boolean;
+  initialTab?: HrEmployeeEditTarget;
   onClose: () => void;
   onUpdated: () => void | Promise<void>;
 };
 
-type FormTab =
-  | "identity"
-  | "contract"
-  | "preview";
+export type HrEmployeeEditTarget = "identity" | "contract";
+type FormTab = HrEmployeeEditTarget | "preview";
 
 type ReferenceItem = {
   id: string;
@@ -835,6 +834,7 @@ function ScopedHrEmployeeEditForm({
   employeeId,
   organizationId,
   isOpen,
+  initialTab = "identity",
   onClose,
   onUpdated,
 }: HrEmployeeEditFormProps) {
@@ -847,7 +847,7 @@ function ScopedHrEmployeeEditForm({
   const [
     activeTab,
     setActiveTab,
-  ] = useState<FormTab>("identity");
+  ] = useState<FormTab>(initialTab);
 
   const [
     formData,

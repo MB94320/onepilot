@@ -1,8 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
+ compareStaffingCandidateMissions,
  staffingCandidateDecision,
  staffingCandidateMeasuredFit,
+ staffingCandidateMissionFit,
  staffingCandidateScope,
  staffingCandidateWithinPeriod,
  staffingResourceNeedsHref,
@@ -71,4 +73,37 @@ test('Resource missions require measured capacity, outstanding hours and verifie
  assert.equal(staffingCandidateMeasuredFit(staffingCandidateDecision(unknownSkill,canStaff,16)),false);
  const mismatchedTenant=staffingCandidateScope({...match,organization_id:'other'},need,organizationId);
  assert.equal(staffingCandidateMeasuredFit(staffingCandidateDecision(mismatchedTenant,canStaff,16)),false);
+});
+test('Resource missions show the per-need hours left from verified availability only',()=>{
+ const scope=staffingCandidateScope(match,need,organizationId);
+ const available=20.12;
+ const fit=staffingCandidateDecision(scope,{mobilisable:available,eligible:true},16.11);
+ assert.equal(staffingCandidateMissionFit(fit,available)?.hoursAfter,4.01);
+ assert.equal(staffingCandidateMissionFit(fit,16.106)?.hoursAfter,0);
+ assert.equal(staffingCandidateMissionFit(fit,16.104),null);
+ assert.equal(staffingCandidateMissionFit(fit,null),null);
+ assert.equal(staffingCandidateMissionFit(fit,NaN),null);
+ assert.equal(staffingCandidateMissionFit({...fit,skill:'skillGap'},available),null);
+ assert.equal(staffingCandidateMissionFit({...fit,capacity:'capacityGap'},available),null);
+});
+
+test('Resource missions sort by priority, start, hours left and canonical need ID',()=>{
+ const mission=(priority:string,start_date:string,endSuffix:string,remaining:number)=>{
+  const option={...need,id:'30000000-0000-4000-8000-0000000000'+endSuffix,priority,start_date};
+  const source={...match,staffing_need_id:option.id,start_date};
+  const scope=staffingCandidateScope(source,option,organizationId);
+  const fit=staffingCandidateMissionFit(staffingCandidateDecision(scope,{mobilisable:20,eligible:true},remaining),20);
+  assert.ok(fit);
+  return fit;
+ };
+ const critical=mission('critical','2026-11-12','01',16);
+ const earlyHigh=mission('high','2026-11-10','02',16);
+ const lateHighMoreLeft=mission('high','2026-11-12','03',12);
+ const lateHighEarlierId=mission('high','2026-11-12','04',16);
+ const lateHighLaterId=mission('high','2026-11-12','05',16);
+ const unknown=mission('','2026-11-09','06',12);
+ assert.deepEqual(
+  [lateHighEarlierId,unknown,lateHighLaterId,earlyHigh,critical,lateHighMoreLeft].sort(compareStaffingCandidateMissions),
+  [critical,earlyHigh,lateHighMoreLeft,lateHighEarlierId,lateHighLaterId,unknown],
+ );
 });

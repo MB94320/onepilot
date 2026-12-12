@@ -22,7 +22,7 @@ import HrDirectoryFilters, {
   type HrDirectoryFiltersValue,
 } from "@/components/hr/HrDirectoryFilters";
 import HrEmployeeDrawer from "@/components/hr/HrEmployeeDrawer";
-import HrEmployeeEditForm from "@/components/hr/HrEmployeeEditForm";
+import HrEmployeeEditForm, {type HrEmployeeEditTarget} from "@/components/hr/HrEmployeeEditForm";
 import HrMemberForm from "@/components/hr/HrMemberForm";
 import {
   type ExportColumn,
@@ -450,9 +450,8 @@ export default function HrResourcesPage({
   const [seenAuditCount, setSeenAuditCount] = useState(0);
   const [selectedResource,setSelectedResource]=useWorkspaceQuery({resource:''});
 
-  const [editingEmployeeId, setEditingEmployeeId] = useState<string | null>(
-    null,
-  );
+  const [editingEmployeeId, setEditingEmployeeId] = useState<string | null>(null);
+  const [editingEmployeeTab,setEditingEmployeeTab]=useState<HrEmployeeEditTarget>('identity');
 
   const {
     data,
@@ -544,12 +543,6 @@ export default function HrResourcesPage({
     setIsMemberFormOpen(false);
   }
 
-  async function handleEmployeeArchived() {
-    setSelectedEmployee(null);
-    await refreshMembers();
-    await refreshAuditHistory();
-  }
-
   async function handleEmployeeUpdated() {
     const employee =
       data?.employees.find((item) => item.id === editingEmployeeId) ?? null;
@@ -574,6 +567,11 @@ export default function HrResourcesPage({
 
   function handleEmployeeEdit(employee: HrDirectoryEmployee) {
     setSelectedEmployee(null);
+    openEmployeeEditor(employee,'identity');
+  }
+
+  function openEmployeeEditor(employee:HrDirectoryEmployee,tab:HrEmployeeEditTarget){
+    setEditingEmployeeTab(tab);
     setEditingEmployeeId(employee.id);
   }
 
@@ -807,6 +805,7 @@ export default function HrResourcesPage({
           />
           <HrEmployeeEditForm
             employeeId={editingEmployeeId}
+            initialTab={editingEmployeeTab}
             organizationId={data.organization.id}
             isOpen={capabilities.canWrite && editingEmployeeId !== null}
             onClose={closeEditForm}
@@ -919,10 +918,9 @@ export default function HrResourcesPage({
       <HrEmployeeDrawer
         employee={selectedEmployee}
         organizationId={data.organization.id}
-        isOpen={selectedEmployee !== null}
+        isOpen={selectedEmployee !== null && !hasEditor}
         onClose={() => setSelectedEmployee(null)}
-        onEdit={capabilities.canWrite ? handleEmployeeEdit : undefined}
-        onArchived={handleEmployeeArchived}
+        onEdit={capabilities.canWrite ? openEmployeeEditor : undefined}
       />
     </P6PageShell>
   );

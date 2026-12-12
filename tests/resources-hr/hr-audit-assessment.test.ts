@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { projectHrAuditAssessment } from '../../src/lib/hr/hrAuditAssessment.ts';
-import { hrAuditQuestions, hrAuditThemes } from '../../src/lib/hr/hrAuditReference.ts';
+import { hrAuditQuestions, hrAuditTemplateId, hrAuditTemplateVersion, hrAuditThemes } from '../../src/lib/hr/hrAuditReference.ts';
 
 test('Founder V11.2 controls retain forty references and five questions per theme', () => {
   assert.deepEqual(
@@ -63,4 +64,27 @@ test('a total absence of assessment remains distinct from an evaluated zero', ()
   assert.equal(pending.metrics.scoreBand, 'not_assessed');
   assert.equal(failed.metrics.score, 0);
   assert.equal(failed.metrics.scoreBand, 'nonconform');
+});
+
+test('private SQL catalog preserves the exact versioned application reference', () => {
+  const script = readFileSync(new URL(
+    '../../docs/p6one-v18/candidates/hr-audit-template-v1.sql',
+    import.meta.url,
+  ), 'utf8');
+  const template = JSON.parse(script.split('$template_v1$')[1]);
+  assert.equal(template.id, hrAuditTemplateId);
+  assert.equal(template.version, hrAuditTemplateVersion);
+  assert.deepEqual(template.themes, hrAuditThemes.map(({ id, label }, index) => ({
+    code: id, name: label.fr, name_en: label.en, display_order: index + 1,
+  })));
+  assert.deepEqual(template.questions, hrAuditQuestions.map((question, index) => ({
+    code: question.id,
+    theme_code: question.themeId,
+    question_order: index + 1,
+    question_text: question.question,
+    conformity_criteria: question.criteria,
+    evidence_examples: question.evidenceExamples,
+    weight: 1,
+    mandatory: true,
+  })));
 });

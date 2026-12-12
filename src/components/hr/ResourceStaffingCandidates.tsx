@@ -9,7 +9,7 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {formatP6Date,formatP6Metric,formatP6Number} from '@/lib/p6-ui/formatters';
-import {staffingCandidateAssignmentHref,staffingCandidateDecision,staffingCandidateMeasuredFit,staffingCandidateNeedHref,staffingCandidateWithinPeriod,type staffingCandidateScope,type CandidateSkillMatch} from '@/lib/hr/resourceStaffingCandidates';
+import {compareStaffingCandidateMissions,staffingCandidateAssignmentHref,staffingCandidateDecision,staffingCandidateMissionFit,staffingCandidateNeedHref,staffingCandidateWithinPeriod,type staffingCandidateScope,type CandidateSkillMatch} from '@/lib/hr/resourceStaffingCandidates';
 import {staffingNeedCopy} from '@/lib/hr/staffingNeedCopy';
 import {resourceWorkforceForNeed,type WorkforcePerson} from '@/lib/hr/resourceWorkforce';
 import type {ResourceSources,ResourceAssignment,ResourceTimeEntry} from '@/lib/projects/resourceWorkloadEngine';
@@ -17,10 +17,10 @@ import type {ResourceSources,ResourceAssignment,ResourceTimeEntry} from '@/lib/p
 type Match=CandidateSkillMatch&{staffing_need_title:string;employee_id:string;full_name:string;remaining:number|null;qualification:ReturnType<typeof staffingCandidateScope>};
 
 const candidatesCopy={
- fr:{title:'Candidats Staffing',resourceTitle:'Besoins pour cette ressource',resourceEmpty:'Aucun besoin avec une couverture de capacité et de compétences vérifiable sur cette période.',resourceLegend:'La liste retient les besoins entièrement compris dans la période, avec une capacité et des compétences vérifiables. Vérifiez le rythme de travail et les autres contraintes avant toute affectation.',resource:'Ressource',need:'Besoin',from:'Début',to:'Fin',demand:'Besoin initial (h)',remaining:'Reste à couvrir (h)',capacity:'Capacité nette (h)',assigned:'Affecté (h)',available:'Mobilisable (h)',skills:'Compétences validées',diagnostic:'Compatibilité',unknown:'Non renseigné',needLink:'Ouvrir le besoin',noCandidate:'Aucun candidat accessible dans ce périmètre.',prepareAssignment:'Préparer une affectation',assignments:'Consulter les affectations du besoin',
+ fr:{title:'Candidats Staffing',resourceTitle:'Besoins pour cette ressource',resourceEmpty:'Aucun besoin avec une couverture de capacité et de compétences vérifiable sur cette période.',resourceLegend:'Ordre proposé : priorité, date de début, puis solde d’heures décroissant. Le solde déduit le reste à couvrir de la capacité mobilisable sur toute la période du besoin. Vérifiez les autres contraintes avant l’affectation.',hoursAfter:'Solde après proposition (h)',resource:'Ressource',need:'Besoin',from:'Début',to:'Fin',demand:'Besoin initial (h)',remaining:'Reste à couvrir (h)',capacity:'Capacité nette (h)',assigned:'Affecté (h)',available:'Mobilisable (h)',skills:'Compétences validées',diagnostic:'Compatibilité',unknown:'Non renseigné',needLink:'Ouvrir le besoin',noCandidate:'Aucun candidat accessible dans ce périmètre.',prepareAssignment:'Préparer une affectation',assignments:'Consulter les affectations du besoin',
   legend:'Le reste à couvrir déduit les heures des affectations planifiées, confirmées ou actives liées à ce besoin. La disponibilité tient compte des engagements tous projets confondus sur la même période. Comparez ensuite le rythme par jour. Seules les compétences validées encore valides à la fin du besoin couvrent une exigence.',
   demandUnknown:'Volume du besoin non vérifiable',remainingUnknown:'Reste à couvrir non vérifiable',needCovered:'Aucun reste à couvrir',capacityUnknown:'Disponibilité non calculable',notEligible:'Ressource non mobilisable',capacityGap:'Disponibilité inférieure au reste à couvrir',capacityCovered:'Disponibilité suffisante pour le reste à couvrir',noRequirements:'Aucune exigence de compétence renseignée',skillUnknown:'Couverture des compétences non vérifiable',skillGap:'Compétences validées insuffisantes',skillCovered:'Compétences validées suffisantes'},
- en:{title:'Staffing candidates',resourceTitle:'Staffing needs for this resource',resourceEmpty:'No need with verified capacity and skill coverage in this period.',resourceLegend:'The list shows needs entirely within the period with verifiable capacity and skill coverage. Review working patterns and other constraints before assigning a resource.',resource:'Resource',need:'Staffing need',from:'Start',to:'End',demand:'Initial demand (h)',remaining:'Remaining demand (h)',capacity:'Net capacity (h)',assigned:'Assigned (h)',available:'Available (h)',skills:'Validated skills',diagnostic:'Fit',unknown:'Not provided',needLink:'Open staffing need',noCandidate:'No candidate is accessible in this scope.',prepareAssignment:'Prepare assignment',assignments:'View assignments for this need',
+ en:{title:'Staffing candidates',resourceTitle:'Staffing needs for this resource',resourceEmpty:'No need with verified capacity and skill coverage in this period.',resourceLegend:'Suggested order: priority, start date, then most hours left. Hours left are the available hours less the uncovered demand over the whole need period. Review other constraints before assignment.',hoursAfter:'Hours left after proposed assignment',resource:'Resource',need:'Staffing need',from:'Start',to:'End',demand:'Initial demand (h)',remaining:'Remaining demand (h)',capacity:'Net capacity (h)',assigned:'Assigned (h)',available:'Available (h)',skills:'Validated skills',diagnostic:'Fit',unknown:'Not provided',needLink:'Open staffing need',noCandidate:'No candidate is accessible in this scope.',prepareAssignment:'Prepare assignment',assignments:'View assignments for this need',
   legend:'Remaining demand deducts the hours of planned, confirmed or active assignments linked to this need. Availability accounts for commitments across all projects over the same period. Review the daily workload separately. Only validated skills that remain valid through the end of the need count towards its requirements.',
   demandUnknown:'Demand hours could not be verified',remainingUnknown:'Remaining demand could not be verified',needCovered:'No remaining demand',capacityUnknown:'Availability could not be calculated',notEligible:'Resource is not eligible for staffing',capacityGap:'Available hours fall short of remaining demand',capacityCovered:'Available hours meet remaining demand',noRequirements:'No skill requirements recorded',skillUnknown:'Skill coverage could not be verified',skillGap:'Validated skills fall short of requirements',skillCovered:'Validated skills meet requirements'},
 } as const;
@@ -47,7 +47,7 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
   if(resourceId&&!readScoped)return [];
   const persons=new Map(people.map(person=>[person.id,person]));
   const cache=new Map<string,ReturnType<typeof resourceWorkforceForNeed>>();
-  return matches.filter(match=>match.organization_id===organizationId&&(!resourceId||match.employee_id===resourceId)).map(match=>{
+  const candidates=matches.filter(match=>match.organization_id===organizationId&&(!resourceId||match.employee_id===resourceId)).map(match=>{
    const need=match.qualification.scope;
    const person=need?persons.get(match.employee_id):undefined;
    const key=JSON.stringify([match.employee_id,match.start_date,match.end_date]);
@@ -57,9 +57,13 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
    }
    const measured=person?cache.get(key)??null:null;
    const decision=staffingCandidateDecision(match.qualification,measured,match.remaining);
-   return {...match,id:`${match.staffing_need_id}:${match.employee_id}`,measured,decision};
-  }).filter(row=>!resourceId||staffingCandidateMeasuredFit(row.decision));
+   const mission=resourceId?staffingCandidateMissionFit(decision,measured?.mobilisable??null):null;
+   return {...match,id:`${match.staffing_need_id}:${match.employee_id}`,measured,decision,mission};
+  });
+  return resourceId?candidates.flatMap(candidate=>candidate.mission?[{...candidate,mission:candidate.mission}]:[])
+   .sort((a,b)=>compareStaffingCandidateMissions(a.mission,b.mission)):candidates;
  },[matches,people,sources,assignments,actual,organizationId,period,resourceId,readScoped]);
+ const hoursAfter=(row:typeof rows[number])=>row.mission?.hoursAfter??null;
  const diagnostic=(row:typeof rows[number])=>`${copy[row.decision.capacity]} · ${copy[row.decision.skill]}`;
  const hours=(value:number|null)=>formatP6Metric(value,{unit:'hours',locale,precision:2});
  const date=(value:string)=>formatP6Date(value,{locale});
@@ -83,6 +87,7 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
    ...(resourceId?[
     {key:'project',label:needCopy.project,value:(r:typeof rows[number])=>projectLabels.get(r.project_id)??null},
     {key:'priority',label:needCopy.priority,value:(r:typeof rows[number])=>priorities[r.decision.scope?.priority??'']??null},
+    {key:'hoursAfter',label:copy.hoursAfter,value:hoursAfter,render:(r:typeof rows[number])=>hours(hoursAfter(r))},
    ]:[]),
    {key:'from',label:copy.from,value:r=>r.start_date,render:r=>date(r.start_date),secondary:true},
    {key:'to',label:copy.to,value:r=>r.end_date,render:r=>date(r.end_date),secondary:true},
@@ -99,6 +104,7 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
    <p className="text-sm">{r.staffing_need_title} · {date(r.start_date)} → {date(r.end_date)}</p>
    {resourceId&&<p className="text-sm">{[projectLabels.get(r.project_id),priorities[r.decision.scope?.priority??'']].filter(Boolean).join(' · ')}</p>}
    <p className="text-sm">{copy.demand} {hours(r.decision.demand)} · {copy.remaining} {hours(r.decision.remaining)} · {copy.available} {hours(r.measured?.mobilisable??null)}</p>
+   {resourceId&&<p className="text-sm">{copy.hoursAfter} {hours(hoursAfter(r))}</p>}
    <p className="text-sm">{diagnostic(r)}</p>
    {activity(r)}
   </article>}

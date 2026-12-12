@@ -137,6 +137,32 @@ export function staffingCandidateMeasuredFit(decision:ReturnType<typeof staffing
  return decision.capacity==='capacityCovered'&&['skillCovered','noRequirements'].includes(decision.skill);
 }
 
+const missionPriorities=['critical','high','normal','low'];
+
+export function staffingCandidateMissionFit(
+ decision:ReturnType<typeof staffingCandidateDecision>,mobilisable:number|null,
+){
+ const {scope,remaining}=decision;
+ if(!scope||remaining===null||mobilisable===null||!staffingCandidateMeasuredFit(decision))return null;
+ const availableHourHundredths=Math.round(mobilisable*100);
+ const needHourHundredths=Math.round(remaining*100);
+ if(!Number.isSafeInteger(availableHourHundredths)||!Number.isSafeInteger(needHourHundredths)||
+  needHourHundredths<=0||availableHourHundredths<needHourHundredths)return null;
+
+ const priority=missionPriorities.indexOf(scope.priority??'');
+ return {
+  priority:priority<0?missionPriorities.length:priority,
+  start:scope.start_date,
+  id:scope.id,
+  hoursAfter:(availableHourHundredths-needHourHundredths)/100,
+ };
+}
+
+type StaffingMissionFit=NonNullable<ReturnType<typeof staffingCandidateMissionFit>>;
+
+export function compareStaffingCandidateMissions(a:StaffingMissionFit,b:StaffingMissionFit){
+ return a.priority-b.priority||a.start.localeCompare(b.start)||b.hoursAfter-a.hoursAfter||a.id.localeCompare(b.id);
+}
 export function staffingResourceNeedsHref(orgId:string,employeeId:string){
  const resource=staffingRecordId(employeeId);
  if(!orgId||!resource)return null;

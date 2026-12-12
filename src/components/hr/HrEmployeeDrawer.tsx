@@ -2,7 +2,9 @@
 import {Resource360} from './Resource360';
 import {formatResourceMoney} from '@/lib/hr/resourceMoney';
 import Image from 'next/image';
-import {P6Drawer} from '@/components/p6/P6Primitives';
+import {P6Button,P6Drawer} from '@/components/p6/P6Primitives';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import type {HrEmployeeEditTarget} from './HrEmployeeEditForm';
 import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
 
 import {
@@ -41,11 +43,7 @@ type HrEmployeeDrawerProps = {
   isOpen: boolean;
   onClose: () => void;
 
-  onEdit?: (
-    employee: HrDirectoryEmployee,
-  ) => void;
-
-  onArchived?: () => void | Promise<void>;
+  onEdit?: (employee: HrDirectoryEmployee, target: HrEmployeeEditTarget) => void;
 };
 
 type InfoItemProps = {
@@ -306,7 +304,9 @@ export default function HrEmployeeDrawer({
   organizationId,
   isOpen,
   onClose,
+  onEdit,
 }: HrEmployeeDrawerProps) {
+  const english=useP6SelectorLanguage()==='EN';
   const [
     activeTab,
     setActiveTab,
@@ -333,11 +333,16 @@ export default function HrEmployeeDrawer({
 
   const formatCurrency=(value:unknown)=>formatResourceMoney(value,employee.cost_currency);
 
+  const editTarget=activeTab==='contract'?'contract':'identity';
+  const editLabel=editTarget==='contract'
+    ?english?'Open the contract form':'Ouvrir le formulaire du contrat'
+    :english?'Edit resource':'Modifier la fiche';
   return (
-    <P6Drawer title={employee.full_name} subtitle="Ressource 360 · identité, contrat, capacité, compétences et historique canoniques" onClose={onClose} size="xl" expandable>
+    <P6Drawer title={employee.full_name} subtitle="Ressource 360 · identité, contrat, capacité, compétences et historique canoniques" onClose={onClose} size="xl" expandable
+      actions={onEdit&&<P6Button variant="primary" onClick={()=>onEdit(employee,editTarget)}>{editLabel}</P6Button>}>
         <div className="mb-4 flex items-center gap-3 text-sm">
           {employee.photo_url?<Image src={employee.photo_url} alt={employee.full_name} width={40} height={40} unoptimized className="h-10 w-10 rounded-lg object-cover"/>:<span className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-100 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">{getInitials(employee)}</span>}
-          <span>{employee.employee_number||'Matricule non renseigné'} · lecture seule</span>
+          <span>{employee.employee_number||(english?'Employee number unavailable':'Matricule non renseigné')}{!onEdit&&(english?' · read-only':' · lecture seule')}</span>
         </div>
 
         <DrawerTabs
@@ -680,7 +685,7 @@ export default function HrEmployeeDrawer({
                       </p>
 
                       <p className="mt-1 text-xs leading-5 text-indigo-700 dark:text-indigo-300">
-                        Cette fiche affiche les informations consolidées du collaborateur. Les modifications doivent passer par le menu trois points puis “Modifier la fiche”.
+                        {english?'Changes to authorized fields are made in the resource form.':'Les modifications des champs autorisés se font dans le formulaire de la ressource.'}
                       </p>
                     </div>
                   </div>
@@ -690,17 +695,15 @@ export default function HrEmployeeDrawer({
           </div>
         </div>
 
-        <footer className="flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-4 dark:border-slate-800 dark:bg-slate-950">
-          <p className="text-xs leading-5 text-slate-500 dark:text-slate-400">
-            Fiche consultable en lecture seule. Utilise le menu trois points de la carte ou du tableau pour modifier, archiver ou réactiver.
-          </p>
+        <footer className="flex items-center justify-end gap-3 border-t border-slate-200 bg-white px-5 py-4 dark:border-slate-800 dark:bg-slate-950">
+
 
           <button
             type="button"
             onClick={onClose}
             className="inline-flex h-10 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-900"
           >
-            Fermer
+            {english?'Close':'Fermer'}
           </button>
         </footer>
     </P6Drawer>
