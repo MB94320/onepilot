@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {resourceReferenceValues,resourceReferenceFields} from '../../src/lib/hr/resourceReferences.ts';
+import {resourceReferenceValues,resourceReferenceFields,resourceFunctionDescriptionPatch} from '../../src/lib/hr/resourceReferences.ts';
 test('reference form uses declared source fields only; blank numbers stay null and zero is explicit',()=>{
  const values=resourceReferenceValues('hr_jobs',{code:'QA',name:'QA Job',default_experience_years:'0',description:'',user_id:'FORBIDDEN',organization_id:'FORBIDDEN'},true);
  assert.deepEqual(values,{code:'QA',name:'QA Job',description:null,default_experience_years:0});
@@ -25,4 +25,13 @@ test('site form sends the persisted address columns and leaves a blank timezone 
  assert.equal(site.address_line_2,'Suite QA');
  assert.equal(Object.hasOwn(site,'timezone'),false);
  assert.throws(()=>resourceReferenceValues('hr_sites',{code:'QA',name:'Site QA',timezone:''},false),/Fuseau horaire/);
+});
+
+test('scoped function edits save only the descriptive delta and refuse a mixed relationship change',()=>{
+ const initial={code:'FN-1',name:'Fonction actuelle',description:'Détails',job_id:'80000000-0000-4000-8000-000000000001',is_active:'true'};
+ assert.deepEqual(resourceFunctionDescriptionPatch(initial,{...initial,description:' Nouveau texte '}),{description:'Nouveau texte'});
+ assert.deepEqual(resourceFunctionDescriptionPatch(initial,{...initial,description:''}),{description:null});
+ assert.deepEqual(resourceFunctionDescriptionPatch(initial,initial),{});
+ assert.throws(()=>resourceFunctionDescriptionPatch(initial,{...initial,name:'Autre nom',job_id:'80000000-0000-4000-8000-000000000002'}),/Seuls le nom et la description/);
+ assert.throws(()=>resourceFunctionDescriptionPatch(initial,{...initial,description:'Texte',is_active:'false'}),/Seuls le nom et la description/);
 });

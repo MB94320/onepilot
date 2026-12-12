@@ -50,3 +50,13 @@ export function resourceReferenceValues(table:string,draft:Readonly<Record<strin
  if(creating&&fields.some(field=>field.required&&!Object.hasOwn(values,field.key)))throw Error('Complétez les champs obligatoires du référentiel.');
  return values;
 }
+
+export function resourceFunctionDescriptionPatch(initial:Readonly<Record<string,string>>,draft:Readonly<Record<string,string>>){
+ const changed=Object.fromEntries(Object.entries(draft).filter(([field,value])=>initial[field]!==value));
+ if(Object.keys(changed).some(field=>field!=='name'&&field!=='description'))
+  throw Error('Seuls le nom et la description peuvent être modifiés dans ce référentiel.');
+ const values=resourceReferenceValues('hr_functions',changed,false);
+ if(Object.values(values).some(value=>typeof value==='string'&&value.length>4000))
+  throw Error('Le nom et la description sont limités à 4 000 caractères.');
+ return values;
+}
