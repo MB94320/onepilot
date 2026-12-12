@@ -122,13 +122,14 @@ test('Staffing direct creation mounts the same guarded form as its own register'
   const declaration=source.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text===name);
   assert.ok(declaration);
   const js=ts.transpileModule(declaration.getText(source),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
-  const render=(canWrite:boolean,openCreateOnMount:boolean,canonicalRequirementsAvailable=true,language='FR',period?:{from:string;to:string;error:string|null})=>{
+  const render=(canWrite:boolean,openCreateOnMount:boolean,canonicalRequirementsAvailable=true,language='FR',period?:{from:string;to:string;error:string|null},canRead=true)=>{
    const exports:Record<string,unknown>={};
    const dependencies={
     useState:React.useState,useRef:React.useRef,useEffect:React.useEffect,
-    useResourceCapabilities:()=>({canWrite}),
+    useResourceCapabilities:()=>({canRead,canWrite}),
     useP6Tenant:()=>({active:{id:'qa'},allowedModules:['resources']}),
-    useQuery:()=>({data:{needs:[],rows:[],canonicalRequirementsAvailable}}),
+    useQuery:()=>({data:{needs:[],rows:[],people:[],projects:[],roles:[],canonicalRequirementsAvailable}}),
+    useQueryClient:()=>({invalidateQueries:async()=>{}}),
     useP6SelectorLanguage:()=>language,
     useSearchParams:()=>new URLSearchParams(),
     useWorkspaceQuery:(initial:Record<string,string>)=>[initial,()=>{}],
@@ -141,7 +142,7 @@ test('Staffing direct creation mounts the same guarded form as its own register'
     [form]:dialog,
    };
    new Function('require','exports',...Object.keys(dependencies),js)(createRequire(import.meta.url),exports,...Object.values(dependencies));
-   return renderToStaticMarkup(React.createElement(exports[name] as React.ComponentType<Record<string,unknown>>,{organizationId:'qa',openCreateOnMount,period,onClearPeriod:()=>{}}));
+   return renderToStaticMarkup(React.createElement(exports[name] as React.ComponentType<Record<string,unknown>>,{orgId:'qa',organizationId:'qa',openCreateOnMount,period,onClearPeriod:()=>{}}));
   };
   assert.match(render(true,true),/role="dialog"/);
   assert.doesNotMatch(render(true,false),/role="dialog"/);
@@ -152,6 +153,7 @@ test('Staffing direct creation mounts the same guarded form as its own register'
    assert.match(render(true,true,false),/role="status"[^>]*>[^<]*Les exigences canoniques sont indisponibles/);
    assert.match(render(true,true,false,'EN'),/role="status"[^>]*>[^<]*Canonical requirements are unavailable/);
   }else{
+   assert.doesNotMatch(render(true,true,true,'EN',undefined,false),/role="dialog"/);
    const invalid={from:'',to:'',error:'invalid'};
    const denied=render(true,true,true,'EN',invalid);
    assert.match(denied,/Invalid assignment period/);
