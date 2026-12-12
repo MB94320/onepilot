@@ -1096,7 +1096,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 
 ## V11.2 — Matrice consolidée SIRH
 
-État vérifié le 12 décembre 2026. DEMO sert `39fe908b`. Version précédente `0cad20cb`. Promotion CI 48969043321. SIRH reste HOSTED_PARTIAL. Les preuves historiques détaillées restent dans `P6ONE_RESOURCES_HR_PROOF_REGISTRY_20261024.json` et dans les lignes précédentes. Les identifiants courts des preuves hébergées renvoient au préfixe `P6ONE_FOUNDER_V11_SIRH_` de `P6ONE_PROOF_REGISTRY.csv`. Les preuves locales et hébergées couvrent les scénarios indiqués. Une qualification partielle conserve le statut PARTIAL.
+État vérifié le 12 décembre 2026. DEMO sert `7f199d12`. Version précédente `39fe908b`. Promotion CI 48971162409. SIRH reste HOSTED_PARTIAL. Les preuves historiques détaillées restent dans `P6ONE_RESOURCES_HR_PROOF_REGISTRY_20261024.json` et dans les lignes précédentes. Les identifiants courts des preuves hébergées renvoient au préfixe `P6ONE_FOUNDER_V11_SIRH_` de `P6ONE_PROOF_REGISTRY.csv`. Les preuves locales et hébergées couvrent les scénarios indiqués. Une qualification partielle conserve le statut PARTIAL.
 
 | ID | Famille | État | Preuves compatibles | Reste à qualifier |
 |---|---|---|---|---|
@@ -1118,8 +1118,8 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | RH-16 | Capacité contractuelle, prévisionnelle et réelle | PARTIAL | STAFFING_CAPACITY_BASELINE, RH_CAPACITY_CANONICAL_HOURS | Comparer les heures avant et après effet, la couverture et le réalisé. |
 | RH-17 | Plan de charge et graphiques | PARTIAL | RH_SHARED_PROJECT_CAPACITY_CHART, RH_WORKLOAD_UNITS, NEXA_STAFFING_WRITE | Qualifier sur DEMO les sept séries, trois modes et unités h, j.h, ETP. |
 | RH-18 | Planning et choroplèthes | PARTIAL | RH_PAGED_PROJECTION_READS, RH_PROJECT_UI_RACCORDEMENT | Vérifier le lien planning/affectation et la carte sur les agrégats autorisés. |
-| RH-19 | Saisie des temps | PARTIAL | RH_TIME_WEEK_PROJECT_CONTEXT, RH_UI_TIME_GOLDEN_WEEK | L’auteur NEXA AAL2 reçoit 42501. Sur DEMO les quatre politiques Temps sont restrictives et aucune permissive n’autorise la commande invoker. Le pointage intercontrat de 0,25 h n’est pas créé. |
-| RH-20 | Validation des temps | PARTIAL | NEXA_TIME_HISTORY | Historique protégé relu. Vérifier la décision indépendante et l’immuabilité du temps approuvé. |
+| RH-19 | Saisie des temps | PASS | RH_TIME_WEEK_PROJECT_CONTEXT, RH_UI_TIME_GOLDEN_WEEK, NEXA_TIME_AUTHOR_SUBMISSION | NEXA writer AAL2 a saisi, soumis et relu 0,25 h intercontrat le 11 décembre 2026 après rétablissement des politiques auteur. Création et soumission auditées. |
+| RH-20 | Validation des temps | PARTIAL | NEXA_TIME_HISTORY, NEXA_TIME_AUTHOR_SUBMISSION | Le pointage soumis est visible à son auteur. Le manager indépendant, pourtant lié dans la fiche RH, ne le relit pas. Autorité de lecture du manager et nouvelle décision restent ouvertes. |
 | RH-21 | Gestion des absences | PARTIAL | NEXA_ABSENCE_CYCLE | Cycle Manager et annulation acquis. Compléter les parcours et autorités RH. |
 | RH-22 | Soldes et compteurs | PARTIAL | RH_LEAVE_REFERENCE_SERVER, RH_LEAVE_REFERENCE_VALUES | Vérifier les soldes datés, les exceptions et le recalcul DEMO. |
 | RH-23 | Catalogue canonique des compétences | PASS | PORTFOLIO_HISTORICAL_LIBRARY | 829 actives, 16 chapitres, 69 sous-chapitres, identifiants RH et Projets partagés. N0 à N4 relus par API AAL2 en NEXA, ORION et ASTERIA. |
@@ -1135,7 +1135,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | RH-33 | Moteur de compatibilité | PARTIAL | STAFFING_BIDIRECTIONAL, WEIGHT_AND_BACKUP | Score configurable, compétence et disponibilité démontrées. Mobilité et contraintes économiques restent à qualifier sur les sources autorisées. |
 | RH-34 | Affectation intelligente | PARTIAL | NEXA_STAFFING_WRITE | Qualifier la proposition, sa simulation et l’enregistrement avec contrôle des conflits. |
 | RH-35 | Backups | PARTIAL | WEIGHT_AND_BACKUP | Comparaison du besoin exact et du candidat restaurés sur DEMO. Deux suggestions éligibles et sans doublon qualifiées localement. Aucun second candidat vérifié sur ce besoin DEMO. Réservation et activation ouvertes. |
-| RH-36 | Prévisions et scénarios | PARTIAL | LOCAL_STAFFING_SIMULATION | Simulation avant/après depuis les données canoniques qualifiée localement. Recette DEMO et prévisions probabilisées CRM ouvertes. |
+| RH-36 | Prévisions et scénarios | PARTIAL | LOCAL_STAFFING_SIMULATION | Simulation avant/après depuis les données canoniques qualifiée localement. Tiroir disponible sur DEMO, mais besoin de recette absent des sélections. Prévisions probabilisées CRM ouvertes. |
 | RH-37 | Planning multi-horizons | PARTIAL | RH_SHARED_PROJECT_CAPACITY_CHART, RH_WORKLOAD_UNITS | Relier année, trimestre, mois, semaine, jour et heure aux mêmes données. |
 | RH-38 | Audit RH | PARTIAL | AUDIT_REGISTRY_HOSTED_BOUNDARY, AUDIT_RESPONSES, NEXA_DRH_AUDIT | AUDIT-2026-001 créé sous DRH AAL2. 40 questions, huit thèmes, deux constats et deux audits relus. Refus hors tenant. Revue indépendante, preuves GED et exports à qualifier. |
 | RH-39 | Performance processus RH et actions QMS | NOT TESTED | | Relier la flèche RH aux scores, à la couverture et aux actions QMS vérifiables. |
