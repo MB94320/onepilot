@@ -50,6 +50,7 @@ export function ResourceSkillMatrix({organizationId,catalog,assessments,people,n
   queryKey:['rh-skill-matrix-write',organizationId,actorId,ids],
   enabled:canEditTargets,staleTime:0,gcTime:0,
   queryFn:async({signal})=>{
+   if(!organizationId||!actorId||!ids.length)return [];
    const {data,error}=await createClient().rpc('p6one_hr_skill_matrix_write_access',{
     p_organization_id:organizationId,p_employee_ids:ids,
    }).abortSignal(signal);
