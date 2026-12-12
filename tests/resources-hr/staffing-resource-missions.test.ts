@@ -10,6 +10,8 @@ import {
  staffingResourceNeedsHref,
 } from '../../src/lib/hr/resourceStaffingCandidates.ts';
 
+import {compareStaffingScoreEvidence,staffingCandidateScore,staffingScoreDefaultWeights} from '../../src/lib/hr/resourceStaffingScore.ts';
+
 const employeeId='40000000-0000-4000-8000-000000000001';
 const organizationId='10000000-0000-4000-8000-000000000001';
 const need={
@@ -106,4 +108,33 @@ test('Resource missions sort by priority, start, hours left and canonical need I
   [lateHighEarlierId,unknown,lateHighLaterId,earlyHigh,critical,lateHighMoreLeft].sort(compareStaffingCandidateMissions),
   [critical,earlyHigh,lateHighMoreLeft,lateHighEarlierId,lateHighLaterId,unknown],
  );
+});
+
+test('resource missions use the canonical score only after eligibility, priority and start date',()=>{
+ const requiredFunction='60000000-0000-4000-8000-000000000001';
+ const otherFunction='60000000-0000-4000-8000-000000000002';
+ const qualified={...need,priority:'high',requested_job_id:null,requested_function_id:requiredFunction};
+ const reply=staffingCandidateScope(match,qualified,organizationId);
+ const available={mobilisable:32,eligible:true};
+ const base=staffingCandidateDecision(reply,available,16);
+ const fit=staffingCandidateMissionFit(base,available.mobilisable);
+ assert.ok(fit);
+ const exact=staffingCandidateScore(base,{job_id:null,function_id:requiredFunction},staffingScoreDefaultWeights);
+ const other=staffingCandidateScore(base,{job_id:null,function_id:otherFunction},staffingScoreDefaultWeights);
+ const unknown=staffingCandidateScore(base,null,staffingScoreDefaultWeights);
+ assert.equal(compareStaffingScoreEvidence(other,unknown)<0,true);
+ const byScore=compareStaffingScoreEvidence(exact,other);
+ assert.equal(byScore<0,true);
+ assert.equal(compareStaffingCandidateMissions(fit,{...fit,hoursAfter:26},byScore)<0,true);
+ assert.equal(compareStaffingCandidateMissions(fit,{...fit,priority:0,hoursAfter:1},byScore)>0,true);
+ assert.equal(compareStaffingCandidateMissions(fit,{...fit,start:'2026-11-08',hoursAfter:1},byScore)>0,true);
+ assert.equal(compareStaffingCandidateMissions(fit,{...fit,hoursAfter:26},0)>0,true);
+ const ignoreRole={...staffingScoreDefaultWeights,role:'0'};
+ assert.equal(compareStaffingScoreEvidence(
+  staffingCandidateScore(base,{job_id:null,function_id:requiredFunction},ignoreRole),
+  staffingCandidateScore(base,{job_id:null,function_id:otherFunction},ignoreRole),
+ ),0);
+ assert.equal(staffingCandidateMissionFit(staffingCandidateDecision(reply,{mobilisable:8,eligible:true},16),8),null);
+ assert.equal(compareStaffingScoreEvidence({provenPoints:0,coverage:15},null)<0,true);
+ assert.deepEqual(exact.breakdown.filter(row=>['mobility','economics'].includes(row.key)).map(row=>row.state),['unverified','unverified']);
 });

@@ -170,8 +170,8 @@ export function staffingCandidateMissionFit(
 
 type StaffingMissionFit=NonNullable<ReturnType<typeof staffingCandidateMissionFit>>;
 
-export function compareStaffingCandidateMissions(a:StaffingMissionFit,b:StaffingMissionFit){
- return a.priority-b.priority||a.start.localeCompare(b.start)||b.hoursAfter-a.hoursAfter||a.id.localeCompare(b.id);
+export function compareStaffingCandidateMissions(a:StaffingMissionFit,b:StaffingMissionFit,scoreOrder=0){
+ return a.priority-b.priority||a.start.localeCompare(b.start)||scoreOrder||b.hoursAfter-a.hoursAfter||a.id.localeCompare(b.id);
 }
 export function staffingResourceNeedsHref(orgId:string,employeeId:string){
  const resource=staffingRecordId(employeeId);

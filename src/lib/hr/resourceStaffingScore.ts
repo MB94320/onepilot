@@ -61,3 +61,12 @@ export function staffingCandidateScore(
   complete:available&&configured&&breakdown.every(row=>!row.normalizedWeight||row.points!==null),
  };
 }
+
+type StaffingScoreRank=Pick<ReturnType<typeof staffingCandidateScore>,'provenPoints'|'coverage'>;
+
+/** Order the already eligible suggestions by what can be verified.
+ * A missing score is distinct from a measured score of zero. */
+export function compareStaffingScoreEvidence(a:StaffingScoreRank|null,b:StaffingScoreRank|null){
+ const pointsA=a?.provenPoints??-1,pointsB=b?.provenPoints??-1;
+ return pointsB-pointsA||(b?.coverage??0)-(a?.coverage??0);
+}
