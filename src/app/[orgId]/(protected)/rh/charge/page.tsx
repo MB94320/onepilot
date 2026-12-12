@@ -1053,13 +1053,15 @@ export default function StaffingCapacityPage({
       return {projectScope:null,projectionIncomplete:false};
     }
     try {
-      const projectScope=resourceProjectWorkloadScope({projectIds:[...filteredProjectIds],startDate:resourceFrom,endDate:resourceTo,measurementDate:analysisToday,people:data.resourcePeople,sources:data.capacitySources,assignments:data.assignments,timeEntries:data.timeEntries,taskPlans:data.taskPlans});
+      const employeeId=filters.employeeId==='all'?undefined:filters.employeeId;
+      if(employeeId&&!data.employeeOverview.some(employee=>employee.employee_id===employeeId))throw new ResourceProjectionIncomplete();
+      const projectScope=resourceProjectWorkloadScope({projectIds:[...filteredProjectIds],employeeId,startDate:resourceFrom,endDate:resourceTo,measurementDate:analysisToday,people:data.resourcePeople,sources:data.capacitySources,assignments:data.assignments,timeEntries:data.timeEntries,taskPlans:data.taskPlans});
       return {projectScope,projectionIncomplete:false};
     } catch(error) {
       if(!(error instanceof ResourceProjectionIncomplete))throw error;
       return {projectScope:null,projectionIncomplete:true};
     }
-  },[data,resourceFrom,resourceTo,filters.projectId,filters.clientId,filters.projectStatus,filteredProjectIds,analysisToday]);
+  },[data,resourceFrom,resourceTo,filters.projectId,filters.clientId,filters.projectStatus,filters.employeeId,filteredProjectIds,analysisToday]);
   const scopedEntries=useMemo(()=>projectScope?.entries??data?.timeEntries??[],[projectScope,data]);
   const scopedTaskPlans=projectScope?.taskPlans??data?.taskPlans;
   const filteredEmployeeIds=useMemo(()=>{const ids=new Set(projectScope?projectScope.people.map(person=>person.id):data?.employeeOverview.map(person=>person.employee_id)??[]);if(assignedCapacityEmployeeId)ids.add(assignedCapacityEmployeeId);return filters.employeeId==='all'?ids:new Set(ids.has(filters.employeeId)?[filters.employeeId]:[]);},[data,projectScope,filters.employeeId,assignedCapacityEmployeeId]);
