@@ -217,7 +217,7 @@ test('the actual AVV drawer links only to an exact authorized opportunity and pr
  const ports:Record<string,unknown>={};
  const require=createRequire(import.meta.url);
  const orgId='asteria-industries';
- const dossier={opportunity:{id,title:'Presales evidence',reference:'OPP-041'},canWrite:false,requirements:[],risks:[],needs:[],skills:[]};
+ const dossier={opportunity:{id,title:'Presales evidence',reference:'OPP-041'},canWrite:false,needPeriodV1:false,requirements:[],risks:[],needs:[],skills:[]};
  const content=({children,actions}:{children?:React.ReactNode;actions?:React.ReactNode})=>React.createElement('section',null,actions,children);
  type QueryOptions={queryKey:unknown[];enabled:boolean;queryFn:(options:{signal:AbortSignal})=>Promise<unknown>};
  let request:QueryOptions|undefined;
@@ -238,7 +238,7 @@ test('the actual AVV drawer links only to an exact authorized opportunity and pr
   '@/lib/business/taxonomies':taxonomies,
   './P6Primitives':{P6Drawer:content,P6Accordion:content,P6DataTable:()=>null,P6Button:content,P6CoverageNotice:content,
    P6EmptyState:({description}:{description:string})=>React.createElement('p',null,description)},
-  './P6DataTable':{P6DataTable:()=>null},
+  './P6DataTable':{P6DataTable:({columns}:{columns:{key:string;label:string}[]})=>React.createElement('span',null,...columns.map(({key,label})=>React.createElement('span',{key},label)))},
   './P6DateInput':{},
   './P6BusinessForm':{},
   './P6TenantContext':{useP6Tenant:()=>({active,allowedModules:['commerce'],loading:false,switching,error:false})},
@@ -263,6 +263,10 @@ test('the actual AVV drawer links only to an exact authorized opportunity and pr
  ));
  assert.match(render(),new RegExp(`href="/${orgId}/commerce/workflow\\?opportunityId=${id}">Open source opportunity`));
  assert.equal(request?.enabled,true);
+ assert.doesNotMatch(render(),/Planned demand start/);
+ query={...query,data:{...dossier,needPeriodV1:true}};
+ assert.match(render(),/Planned demand start/);
+ assert.match(render(),/Planned demand end/);
  assert.match(render(true),/Back to opportunity/);
  assert.doesNotMatch(render(true),/Open source opportunity/);
  response=Response.json({...dossier,opportunity:{...dossier.opportunity,id:partyId}});
@@ -280,4 +284,22 @@ test('the actual AVV drawer links only to an exact authorized opportunity and pr
  switching=false;active={id:partyId,slug:'other-organization'};
  assert.doesNotMatch(render(),/Open source opportunity/);
  assert.equal(request.enabled,false);
+});
+
+test('AVV work periods accept an exact date pair, a single day, or an explicit clear',()=>{
+ const base={skillId:id,requiredLevel:3,minimumPeople:1,plannedHours:40};
+ const run=(period:Record<string,unknown>)=>validateAvvPayload('SAVE_AVV_SKILL_NEED',{...base,...period});
+ assert.doesNotThrow(()=>run({}));
+ assert.doesNotThrow(()=>run({plannedStartDate:'',plannedEndDate:''}));
+ assert.doesNotThrow(()=>run({plannedStartDate:'2028-02-29',plannedEndDate:'2028-02-29'}));
+ for(const period of [
+  {plannedStartDate:'2026-03-01'},
+  {plannedEndDate:'2026-03-01'},
+  {plannedStartDate:'',plannedEndDate:'2026-03-01'},
+  {plannedStartDate:'2026-02-29',plannedEndDate:'2026-03-01'},
+  {plannedStartDate:'2026-03-01',plannedEndDate:'2026-02-28'},
+  {plannedStartDate:'0000-03-01',plannedEndDate:'2026-03-01'},
+  {plannedStartDate:'2026-03-01T00:00:00Z',plannedEndDate:'2026-03-01'},
+  {plannedStartDate:null,plannedEndDate:null},
+ ])assert.throws(()=>run(period),{message:'VALIDATION_ERROR'});
 });

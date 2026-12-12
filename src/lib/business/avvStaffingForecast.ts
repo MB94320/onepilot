@@ -13,7 +13,7 @@ function record(value:unknown):value is Record<string,unknown>{
  return value!==null&&typeof value==='object'&&!Array.isArray(value);
 }
 
-/** An AVV need is an undated skill-level volume. A target sales date does
+/** An AVV need is a skill-level volume with an optional work period. A target sales date does
  * not date the work, and two skills can describe the same delivery hours. */
 export function avvStaffingForecast({
  opportunityId,opportunity,needs,linkedProjectId,documents,

@@ -22,8 +22,8 @@ import {commercialDocumentStatus} from './p6CommercialDocumentsCopy';
 type Base={id:string;revision:number};
 type Requirement=Base&{code:string;title:string;description:string;acceptance_criteria:string;source_reference:string};
 type Risk=Base&{code:string;title:string;description:string;probability:number;impact:number;mitigation_plan:string;review_date:string|null};
-type Need=Base&{skill_id:string;skill_name:string;required_level:number;minimum_people:number;planned_hours:number;justification:string};
-type Detail={opportunity:{id:string;reference:string;title:string};commercialSource?:unknown;staffingForecast?:AvvStaffingForecast;canWrite:boolean;linkedProjectId:string|null;linkedPartyId:string|null;requirements:Requirement[];risks:Risk[];needs:Need[];skills:{id:string;label:string}[]};
+type Need=Base&{skill_id:string;skill_name:string;required_level:number;minimum_people:number;planned_hours:number;justification:string;planned_start_date?:string|null;planned_end_date?:string|null};
+type Detail={opportunity:{id:string;reference:string;title:string};commercialSource?:unknown;staffingForecast?:AvvStaffingForecast;canWrite:boolean;needPeriodV1?:boolean;linkedProjectId:string|null;linkedPartyId:string|null;requirements:Requirement[];risks:Risk[];needs:Need[];skills:{id:string;label:string}[]};
 type Editor={operation:AvvOperation;id?:string;revision?:number;initial:Record<string,string>};
 const input=goldenInputClassName;
 
@@ -55,11 +55,22 @@ export function P6AvvDossier({orgId,opportunityId,command,onClose,returnsToOppor
   if(row&&'acceptance_criteria' in row)Object.assign(initial,{title:row.title,description:row.description,acceptanceCriteria:row.acceptance_criteria,sourceReference:row.source_reference});
   if(row&&'mitigation_plan' in row)Object.assign(initial,{title:row.title,description:row.description,probability:String(row.probability),impact:String(row.impact),mitigationPlan:row.mitigation_plan,reviewDate:row.review_date??''});
   if(row&&'skill_name' in row)Object.assign(initial,{skillId:row.skill_id,requiredLevel:String(row.required_level),minimumPeople:String(row.minimum_people),plannedHours:String(row.planned_hours),justification:row.justification??''});
+  if(operation==='SAVE_AVV_SKILL_NEED'&&data?.needPeriodV1){
+   const need=row&&'skill_name' in row?row:null;
+   initial.plannedStartDate=need?.planned_start_date??'';
+   initial.plannedEndDate=need?.planned_end_date??'';
+  }
   setEditor({operation,id:row?.id,revision:row?.revision,initial});setFields(initial);setReason('');
  }
  function payload(){
   const value:Record<string,unknown>={...fields,...(editor?.id?{id:editor.id,revision:editor.revision}:{})};
   for(const key of ['probability','impact','requiredLevel','minimumPeople','plannedHours'])if(key in value)value[key]=Number(value[key]);
+  if(!data?.needPeriodV1||(
+   editor?.initial.plannedStartDate===fields.plannedStartDate&&editor?.initial.plannedEndDate===fields.plannedEndDate
+  )){
+   delete value.plannedStartDate;
+   delete value.plannedEndDate;
+  }
   return value;
  }
  const dirty=Boolean(editor)&&(JSON.stringify(fields)!==JSON.stringify(editor?.initial)||Boolean(reason.trim()));
@@ -81,6 +92,18 @@ export function P6AvvDossier({orgId,opportunityId,command,onClose,returnsToOppor
     <label className="block text-sm">{copy.requiredLevel} *<select className={`${input} mt-1`} value={fields.requiredLevel} onChange={event=>setFields(current=>({...current,requiredLevel:event.target.value}))}>{[0,1,2,3,4].map(value=><option key={value} value={value}>{value} / 4</option>)}</select></label>
     <label className="block text-sm">{copy.people} *<input type="number" min={1} max={1000} step={1} className={`${input} mt-1`} value={fields.minimumPeople} onChange={event=>setFields(current=>({...current,minimumPeople:event.target.value}))}/></label>
     <label className="block text-sm">{copy.hours} *<input type="number" min={0.01} step="0.01" className={`${input} mt-1`} value={fields.plannedHours} onChange={event=>setFields(current=>({...current,plannedHours:event.target.value}))}/></label>
+    {data?.needPeriodV1&&<fieldset className="space-y-2">
+     <legend className="text-sm font-medium">{copy.needPeriod.title}</legend>
+     <p className="text-xs text-slate-600 dark:text-slate-300">{copy.needPeriod.help}</p>
+     <div className="grid gap-3 sm:grid-cols-2">
+      <label className="block text-sm">{copy.needPeriod.start}<P6DateInput aria-label={copy.needPeriod.start}
+       max={fields.plannedEndDate||undefined} value={fields.plannedStartDate??''}
+       onValueChange={value=>setFields(current=>({...current,plannedStartDate:value}))}/></label>
+      <label className="block text-sm">{copy.needPeriod.end}<P6DateInput aria-label={copy.needPeriod.end}
+       min={fields.plannedStartDate||undefined} value={fields.plannedEndDate??''}
+       onValueChange={value=>setFields(current=>({...current,plannedEndDate:value}))}/></label>
+     </div>
+    </fieldset>}
     {text('justification',copy.justification)}
    </>}
    <label className="block text-sm">{copy.reason} *<input required maxLength={2000} className={`${input} mt-1`} value={reason} onChange={event=>setReason(event.target.value)}/></label>
@@ -121,6 +144,8 @@ export function P6AvvDossier({orgId,opportunityId,command,onClose,returnsToOppor
      :copy.staffingForecast[forecast.status]}</p>}
     {data.canWrite&&<P6Button onClick={()=>open('SAVE_AVV_SKILL_NEED')}>{copy.add.SAVE_AVV_SKILL_NEED}</P6Button>}
     <P6DataTable label={copy.skillList} rows={data.needs} canCopy={canExport} canExport={canExport} emptyTitle={copy.noSkill} columns={[{key:'skill',label:copy.skill,value:row=>row.skill_name},{key:'level',label:copy.requiredLevel,value:row=>`${row.required_level} / 4`},{key:'people',label:copy.people,value:row=>row.minimum_people},{key:'load',label:copy.hours,value:row=>row.planned_hours,render:row=>formatP6Number(row.planned_hours,{locale,precision:2})},
+      ...(data.needPeriodV1?[{key:'plannedStart',label:copy.needPeriod.start,value:(row:Need)=>row.planned_start_date??null,render:(row:Need)=>formatP6Date(row.planned_start_date,{locale})},
+       {key:'plannedEnd',label:copy.needPeriod.end,value:(row:Need)=>row.planned_end_date??null,render:(row:Need)=>formatP6Date(row.planned_end_date,{locale})}]:[]),
       ...(forecastByNeed?[{key:'weightedHours',label:copy.staffingForecast.hours,value:(row:Need)=>forecastByNeed.get(row.id)??null,
        render:(row:Need)=>formatP6Number(forecastByNeed.get(row.id)??null,{locale,precision:2})}]:[])]} actions={data.canWrite?row=><P6Button onClick={()=>open('SAVE_AVV_SKILL_NEED',row)}>{copy.edit}</P6Button>:undefined}/>
    </P6Accordion>
