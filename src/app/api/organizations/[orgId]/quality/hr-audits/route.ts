@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { sameOriginBusinessRequest } from '@/lib/business/requestSecurity';
+import { isHrAuditWeighting, type HrAuditWeighting } from '@/lib/hr/hrAuditWeighting';
 import { hrAuditUuid, resolveHrAuditTenant } from '@/lib/server/hrAuditTenant';
 import { createClient } from '@/lib/supabase/server';
 
@@ -13,7 +15,7 @@ const messages = {
 } as const;
 
 type Context = { params: Promise<{ orgId: string }> };
-type DraftInput = { id: string; title: string; date: string; scope?: string };
+type DraftInput = { id: string; title: string; date: string; scope?: string; weights?: HrAuditWeighting };
 
 function failure(message: keyof typeof messages, status: number) {
   return NextResponse.json({ message: messages[message] }, { status, headers });
@@ -28,11 +30,12 @@ function databaseFailure(code: string | undefined) {
 
 function isDraftInput(value: unknown): value is DraftInput {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const { id, title, date, scope } = value as Partial<DraftInput>;
+  const { id, title, date, scope, weights } = value as Partial<DraftInput>;
   return typeof id === 'string' && hrAuditUuid.test(id)
     && typeof title === 'string' && title.trim().length > 0 && title.length <= 240
     && typeof date === 'string' && isoDate.test(date)
-    && (scope === undefined || typeof scope === 'string' && scope.length <= 12000);
+    && (scope === undefined || typeof scope === 'string' && scope.length <= 12000)
+    && (weights === undefined || isHrAuditWeighting(weights));
 }
 
 export async function GET(request: Request, context: Context) {
@@ -73,17 +76,20 @@ export async function POST(request: Request, context: Context) {
     return failure('invalid', 400);
   }
   if (!isDraftInput(payload)) return failure('invalid', 400);
+  const customWeights = payload.weights && Object.keys(payload.weights).length > 0 ? payload.weights : undefined;
+  if (customWeights && !sameOriginBusinessRequest(request)) return failure('denied', 403);
 
   try {
     const db = await createClient();
     const tenant = await resolveHrAuditTenant(db, (await context.params).orgId);
     if (!tenant) return failure('denied', 403);
-    const result = await db.rpc('p6one_hr_audit_create' as never, {
+    const result = await db.rpc((customWeights ? 'p6one_hr_audit_create_with_weights' : 'p6one_hr_audit_create') as never, {
       p_tenant: tenant,
       p_audit: payload.id,
       p_title: payload.title,
       p_date: payload.date,
       p_scope: payload.scope ?? null,
+      ...(customWeights ? { p_weights: customWeights } : {}),
     } as never);
     if (result.error) return databaseFailure(result.error.code);
     if (!result.data) return failure('unavailable', 503);

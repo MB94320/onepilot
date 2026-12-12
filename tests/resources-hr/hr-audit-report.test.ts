@@ -7,6 +7,7 @@ import ts from 'typescript';
 import { projectHrAuditReport, type HrAuditReportInput } from '../../src/lib/hr/hrAuditReport.ts';
 import { renderHrAuditReport } from '../../src/lib/hr/hrAuditReportArtifacts.ts';
 import { hrAuditQuestions, hrAuditThemes } from '../../src/lib/hr/hrAuditReference.ts';
+import { isHrAuditWeighting } from '../../src/lib/hr/hrAuditWeighting.ts';
 import { createOrganizationAccessGuard, OrganizationAuthorizationError, type PlatformAccessGrant }
   from '../../src/lib/server/authorization/requireOrganizationAccessCore.ts';
 
@@ -157,4 +158,28 @@ test('export checks explicit QMS scope and exact audit on every download', async
   simulation = false;
   grants = [grant, { ...grant, effect: 'deny' }];
   assert.equal((await request('GET')).status, 403);
+});
+
+test('weighted reports identify their sealed configuration separately from the V1 questionnaire', () => {
+  const [header, answers] = fixture();
+  header.template.questions[0].weight = 3;
+  header.template.weighting = { id, revision: 1, referenceVersion: 1, overrides: { 'RH-A01': 3 } };
+  answers.assessment.provisionalScore = 75;
+  let summary = new Map(projectHrAuditReport(header, answers, id, 'en').summary);
+  assert.equal(summary.get('Frozen reference'), 'V1');
+  assert.equal(summary.get('Frozen weighting configuration'), 'AUD-2026-001 · W1');
+  assert.equal(summary.get('Conformity of assessed questions (%)'), 75);
+  summary = new Map(projectHrAuditReport(...fixture(), id, 'en').summary);
+  assert.equal(summary.has('Frozen weighting configuration'), false);
+  assert.throws(() => projectHrAuditReport({ ...header,
+    template: { ...header.template, weighting: { ...header.template.weighting!, id: elsewhere } },
+  }, answers, id, 'fr'), /SCOPE_MISMATCH/);
+});
+
+test('weighting input permits canonical codes and integers from one to three', () => {
+  assert.ok(isHrAuditWeighting({}));
+  assert.ok(isHrAuditWeighting({ 'RH-A01': 1, 'RH-A02': 2, 'RH-A40': 3 }));
+  for (const invalid of [null, [], { 'RH-A01': '2' }, { 'RH-A01': 1.5 }, { 'RH-A41': 1 }, { 'RH-A02': 4 }]) {
+    assert.equal(isHrAuditWeighting(invalid), false);
+  }
 });

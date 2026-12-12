@@ -17,11 +17,15 @@ import PageHelp from '@/components/ui/PageHelp';
 import HrAuditQuestionnaire, { type HrAuditQuestionnaireRecord } from './HrAuditQuestionnaire';
 import { formatP6Date } from '@/lib/p6-ui/formatters';
 import { p6RequestedPage } from '@/lib/p6-ui/dataPagination';
+import type { HrAuditWeighting } from '@/lib/hr/hrAuditWeighting';
+import HrAuditWeightingFields from './HrAuditWeightingFields';
 
 type Translate = (fr: string, en: string) => string;
 
 type AuditRow = { id: string; number: string; title: string; date: string; stage: string };
-type AuditDetail = AuditRow & HrAuditQuestionnaireRecord;
+type AuditDetail = AuditRow & HrAuditQuestionnaireRecord & {
+  template: HrAuditQuestionnaireRecord['template'] & { weighting?: { id: string; revision: number } };
+};
 type AuditRegistry = { rows: AuditRow[]; total: number; planned: number; inProgress: number;
   validated: number; page: number; pageSize: number; canCreate: boolean };
 
@@ -75,6 +79,7 @@ function CreateAudit({ endpoint, t, onClose, onCreated }: {
   const [title, setTitle] = useState('');
   const [date, setDate] = useState('');
   const [scope, setScope] = useState('');
+  const [weights, setWeights] = useState<HrAuditWeighting>({});
   const attempted = useRef<{ payload: string; id: string } | null>(null);
   const titleHelp = t('Obligatoire, 240 caractères au plus. Par exemple, « Audit RH annuel ».',
     'Required, up to 240 characters. For example, “Annual HR audit”.');
@@ -83,7 +88,8 @@ function CreateAudit({ endpoint, t, onClose, onCreated }: {
     'Optional. Identify the activities, teams or periods being audited. Avoid names and personal data.');
 
   async function save() {
-    const draft = { title: title.trim(), date, scope: scope.trim() };
+    const draft = { title: title.trim(), date, scope: scope.trim(),
+      ...(Object.keys(weights).length ? { weights } : {}) };
     const payload = JSON.stringify(draft);
     if (attempted.current?.payload !== payload) attempted.current = { payload, id: crypto.randomUUID() };
     try {
@@ -98,7 +104,7 @@ function CreateAudit({ endpoint, t, onClose, onCreated }: {
   }
 
   return <P6Drawer title={t('Planifier un audit RH', 'Schedule an HR audit')} onClose={onClose}>
-    <P6BusinessForm dirty={Boolean(title || date || scope)} valid={Boolean(title.trim() && date)}
+    <P6BusinessForm dirty={Boolean(title || date || scope || Object.keys(weights).length)} valid={Boolean(title.trim() && date)}
       onSave={save} onCancel={onClose} submitLabel={t('Créer le brouillon', 'Create draft')}>
       <GoldenFormField label={t('Intitulé', 'Title')} required>
         <input aria-describedby="rh-audit-title-help" className={goldenInputClassName} required maxLength={240}
@@ -114,6 +120,7 @@ function CreateAudit({ endpoint, t, onClose, onCreated }: {
           maxLength={12000} value={scope} onChange={event => setScope(event.target.value)} />
         <span id="rh-audit-scope-help" className="block text-xs text-slate-500 dark:text-slate-400">{scopeHelp}</span>
       </GoldenFormField>
+      <HrAuditWeightingFields value={weights} onChange={setWeights} t={t} />
     </P6BusinessForm>
   </P6Drawer>;
 }
@@ -204,7 +211,9 @@ export default function HrAuditWorkspace({ params }: { params: Promise<{ orgId: 
       emptyDescription={t('Les audits autorisés apparaissent ici.', 'Authorized audits appear here.')} />
     {creating && <CreateAudit endpoint={endpoint} t={t} onClose={() => setCreating(false)} onCreated={onCreated} />}
     {context.audit && <P6Drawer onClose={() => setContext({ audit: '' })} size="large" expandable
-      title={record?.title ?? title} subtitle={record?.number}
+      title={record?.title ?? title} subtitle={record?.template.weighting?.id === record?.id && record?.template.weighting
+        ? record.number + ' · ' + t('Pondération personnalisée', 'Custom weighting') + ' ' + record.template.weighting.revision
+        : record?.number}
       status={record && <AuditStage stage={record.stage} t={t} />}>
       {record ? <HrAuditQuestionnaire key={record.id} record={record} endpoint={endpoint} orgId={orgId} english={english}
         onClose={() => setContext({ audit: '' })} onSaved={() => {

@@ -2,6 +2,7 @@ import { auditAssessment, isAuditAnswer, type AuditAnswer } from '../projects/au
 import { type OnepilotPdfConfig } from '../projects/onepilotPdf.ts';
 import { formatP6Date, formatP6Percent, type P6Locale } from '../p6-ui/formatters.ts';
 import { hrAuditQuestionEnglish } from './hrAuditReferenceEnglish.ts';
+import { isHrAuditWeighting } from './hrAuditWeighting.ts';
 
 export type HrAuditReportLanguage = 'fr' | 'en';
 type Translate = (fr: string, en: string) => string;
@@ -14,6 +15,7 @@ type Header = {
   template: {
     id: string;
     version: number;
+    weighting?: { id: string; revision: number; referenceVersion: number; overrides: unknown };
     themes: { id: string; name: string; name_en: string }[];
     questions: {
       id: string; theme_id: string; code: string; question_text: string;
@@ -64,7 +66,9 @@ export function projectHrAuditReport(audit: Header, state: Responses, auditId: s
     && ['no', 'partial'].includes(byQuestion.get(question.id)?.answer ?? '')).length;
   const excluded = responses.filter(response => response.answer === 'na').length;
   if (audit.id !== auditId || state.auditId !== auditId || template.id !== 'P6ONE_HR_AUDIT'
-    || template.version !== 1 || themeIds.size !== 8 || template.themes.length !== 8
+    || template.version !== 1 || template.weighting && (template.weighting.id !== auditId
+      || template.weighting.revision !== 1 || template.weighting.referenceVersion !== template.version
+      || !isHrAuditWeighting(template.weighting.overrides)) || themeIds.size !== 8 || template.themes.length !== 8
     || questionIds.size !== 40 || template.questions.length !== 40
     || template.questions.some(question => !themeIds.has(question.theme_id))
     || responses.length !== byQuestion.size || responses.some(response => !questionIds.has(response.questionId)
@@ -126,6 +130,8 @@ export function projectHrAuditReport(audit: Header, state: Responses, auditId: s
     [t('Date prévue', 'Planned date'), scheduled],
     [t('Périmètre', 'Scope'), audit.scope],
     [t('Référentiel figé', 'Frozen reference'), `V${template.version}`],
+    ...(template.weighting ? [[t('Configuration de pondération figée', 'Frozen weighting configuration'),
+      audit.number + ' · W' + template.weighting.revision] as [string, ReportCell]] : []),
     [t('Conformité des questions évaluées (%)', 'Conformity of assessed questions (%)'), assessment.provisionalScore],
     [t('Couverture des questions applicables (%)', 'Coverage of applicable questions (%)'), coverage],
     [t('Questions applicables évaluées', 'Applicable questions assessed'), evaluated],
