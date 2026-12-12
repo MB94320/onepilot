@@ -48,6 +48,12 @@ function validTravel(value:number|null):value is number {
  return value!==null&&Number.isSafeInteger(value)&&value>=0&&value<=1440;
 }
 
+/** Convert exact itinerary minutes conservatively to the existing two-decimal
+ * assignment precision. The caller must first qualify the itinerary. */
+export function staffingWorkTravelHundredths(minutes:number) {
+ return Math.ceil(minutes*100/60);
+}
+
 function workDates(need:Need,work:StaffingScheduledWork) {
  if (!['activity','service','intervention'].includes(work.kind)||!staffingRecordId(work.siteId)||
      typeof work.timeZone!=='string'||!work.timeZone.trim()||!validWindow(work.window)||!Number.isSafeInteger(work.durationMinutes)||

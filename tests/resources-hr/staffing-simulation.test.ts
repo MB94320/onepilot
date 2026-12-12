@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {staffingSimulationRoster,staffingSimulationScope,simulateResourceStaffing} from '../../src/lib/hr/resourceStaffingSimulation.ts';
 import {staffingCandidateScope,staffingCandidateCommitments,staffingCandidateRemaining} from '../../src/lib/hr/resourceStaffingCandidates.ts';
 import {resourceProjectWorkloadScope} from '../../src/lib/hr/resourceProjectWorkloadScope.ts';
+import type {StaffingScheduledWork,StaffingWorkWindowEvidence} from '../../src/lib/hr/staffingWorkDemand.ts';
 import type {ResourceSources} from '../../src/lib/projects/resourceWorkloadEngine.ts';
 
 const id='40000000-0000-4000-8000-000000000001';
@@ -89,4 +90,54 @@ test('Staffing can simulate a visible candidate who has no assignment on the sel
  assert.deepEqual(staffingSimulationRoster({...inputs,candidates:[]}),[]);
  assert.deepEqual(staffingSimulationRoster({...inputs,candidates:[{...candidate,organization_id:'foreign'}]}),[]);
  assert.deepEqual(staffingSimulationRoster({...inputs,roster:[{...roster[0],organization_id:'foreign'}]}),[]);
+});
+
+const interventionSite='60000000-0000-4000-8000-000000000001';
+const interventionWork:StaffingScheduledWork={
+ kind:'intervention',siteId:interventionSite,timeZone:'Europe/Paris',recurrence:'once',
+ window:{fromMinute:540,toMinute:630},durationMinutes:90,
+};
+const interventionNeed={...need,start_date:'2026-10-19',end_date:'2026-10-19',staffing_status:'open',
+ requested_hours:1.5,work:interventionWork};
+const interventionEvidence:StaffingWorkWindowEvidence={
+ organizationId,needId:interventionNeed.id,employeeId:id,date:'2026-10-19',siteId:interventionSite,timeZone:'Europe/Paris',
+ available:{fromMinute:520,toMinute:650},inboundTravelMinutes:20,outboundTravelMinutes:20,mobility:'allowed',
+};
+function interventionCandidate(workWindowEvidence:readonly StaffingWorkWindowEvidence[]|undefined) {
+ return {...candidate,qualification:staffingCandidateScope({
+  organization_id:organizationId,staffing_need_id:interventionNeed.id,project_id:interventionNeed.project_id,
+  start_date:interventionNeed.start_date,end_date:interventionNeed.end_date,requested_hours:1.5,
+  required_skill_count:0,matched_skill_count:0,unknown_skill_count:0,skill_match_rate:0,
+ },interventionNeed,organizationId),remaining:1.5,workWindowEvidence};
+}
+
+test('the existing simulation loads an exact timed intervention and retains activity hours separate from travel',()=>{
+ const exact={...input,assignments:[],hours:'1.50',candidate:interventionCandidate([interventionEvidence])};
+ assert.deepEqual(simulateResourceStaffing(exact),{
+  status:'ready',from:interventionNeed.start_date,to:interventionNeed.end_date,capacity:8,
+  assigned:{before:0,after:2.17},balance:{before:8,after:5.83},remaining:{before:1.5,after:0},
+  work:{occurrences:1,travelMinutes:40},
+ });
+ assert.deepEqual(simulateResourceStaffing({...exact,candidate:interventionCandidate([{
+  ...interventionEvidence,inboundTravelMinutes:0,outboundTravelMinutes:0,
+ }])}),{
+  status:'ready',from:interventionNeed.start_date,to:interventionNeed.end_date,capacity:8,
+  assigned:{before:0,after:1.5},balance:{before:8,after:6.5},remaining:{before:1.5,after:0},
+  work:{occurrences:1,travelMinutes:0},
+ });
+});
+
+test('same site cannot imply a zero-minute itinerary and partially covered timed work cannot infer remaining occurrences',()=>{
+ const exact={...input,person:{...person,site_id:interventionSite},assignments:[],hours:'1.50'};
+ for(const evidence of [undefined,[],[{...interventionEvidence,inboundTravelMinutes:null}],
+  [{...interventionEvidence,employeeId:need.id}],[{...interventionEvidence,siteId:need.id}],
+  [{...interventionEvidence,organizationId:need.id}],[{...interventionEvidence,date:'2026-10-20'}]]){
+  assert.deepEqual(simulateResourceStaffing({...exact,candidate:interventionCandidate(evidence)}),{status:'work',reason:'unverified'});
+ }
+ assert.deepEqual(simulateResourceStaffing({...exact,candidate:interventionCandidate([{
+  ...interventionEvidence,mobility:'denied',
+ }])}),{status:'work',reason:'blocked'});
+ const valid=interventionCandidate([interventionEvidence]);
+ assert.deepEqual(simulateResourceStaffing({...exact,candidate:valid,hours:'1'}),{status:'work-partial'});
+ assert.deepEqual(simulateResourceStaffing({...exact,candidate:{...valid,remaining:1},hours:'1'}),{status:'work-partial'});
 });

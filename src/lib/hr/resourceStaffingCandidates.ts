@@ -3,7 +3,7 @@ import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
 import {resourceAnalysisPeriod} from './resourceAnalysisPeriod.ts';
 import {staffingAssignmentPeriodIssue} from './resourceStaffing.ts';
 import {staffingNeedHref,staffingRecordId,visibleStaffingNeed} from './staffingRecordNavigation.ts';
-import type {StaffingScheduledWork,StaffingWorkFit,StaffingWorkWindowEvidence} from './staffingWorkDemand.ts';
+import {staffingWorkTravelHundredths,type StaffingScheduledWork,type StaffingWorkFit,type StaffingWorkWindowEvidence} from './staffingWorkDemand.ts';
 
 export type CandidateNeed = {
  id:string;
@@ -139,7 +139,7 @@ export function staffingCandidateDecision(
 }
 
 function staffingProposedHours(remaining:number,work:StaffingWorkFit|undefined){
- return Math.round(remaining*100)+Math.ceil((work?.travelMinutes??0)*100/60);
+ return Math.round(remaining*100)+staffingWorkTravelHundredths(work?.travelMinutes??0);
 }
 
 /** The dated sources must cover both the need and the full duration of

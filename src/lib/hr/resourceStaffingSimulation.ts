@@ -2,6 +2,7 @@ import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
 import type {ResourceAssignment,ResourcePerson,ResourceSources} from '../projects/resourceWorkloadEngine.ts';
 import {staffingCandidateWithinPeriod,type staffingCandidateScope} from './resourceStaffingCandidates.ts';
 import {resourceWorkforceForNeed,type WorkforcePerson} from './resourceWorkforce.ts';
+import {staffingWorkDemandFit,staffingWorkTravelHundredths,type StaffingWorkWindowEvidence} from './staffingWorkDemand.ts';
 import {staffingRecordId} from './staffingRecordNavigation.ts';
 
 export type StaffingSimulationCandidate={
@@ -9,6 +10,7 @@ export type StaffingSimulationCandidate={
  employee_id:string;
  qualification:Pick<ReturnType<typeof staffingCandidateScope>,'scope'|'demand'>;
  remaining:number|null;
+ workWindowEvidence?:readonly StaffingWorkWindowEvidence[];
 };
 
 type StaffingSimulationRosterEntry={
@@ -78,11 +80,20 @@ export function simulateResourceStaffing({
  if(volume===null||volume<=0||volume>remaining)return {status:'hours'} as const;
  if(!staffingCandidateWithinPeriod(need,period,person.id,assignments))return {status:'unavailable'} as const;
 
+ let work:{occurrences:number;travelMinutes:number}|undefined;
+ if(need.work){
+  // Period commitments cannot prove which timed occurrences are outstanding.
+  if(remaining!==measuredHundredths(candidate.qualification.demand)||volume!==remaining)return {status:'work-partial'} as const;
+  const fit=staffingWorkDemandFit(need,organizationId,person.id,candidate.workWindowEvidence);
+  if(fit.state!=='verified'||fit.travelMinutes===null||fit.occurrences===null)return {status:'work',reason:fit.state} as const;
+  work={occurrences:fit.occurrences,travelMinutes:fit.travelMinutes};
+ }
+ const travel=work?staffingWorkTravelHundredths(work.travelMinutes):0;
  const before=resourceWorkforceForNeed(person,need.start_date,need.end_date,sources,assignments,[]);
  if(!before?.eligible||before.capacity===null||before.assigned===null||before.availability===null)return {status:'unavailable'} as const;
  const assumption:ResourceAssignment={
   employee_id:person.id,project_id:need.project_id,assignment_status:'planned',
-  start_date:need.start_date,end_date:need.end_date,planned_hours:volume/100,
+  start_date:need.start_date,end_date:need.end_date,planned_hours:(volume+travel)/100,
  };
  const after=resourceWorkforceForNeed(person,need.start_date,need.end_date,sources,[...assignments,assumption],[]);
  if(!after||after.assigned===null||after.availability===null)return {status:'unavailable'} as const;
@@ -92,5 +103,6 @@ export function simulateResourceStaffing({
   assigned:{before:before.assigned,after:after.assigned},
   balance:{before:before.availability,after:after.availability},
   remaining:{before:remaining/100,after:(remaining-volume)/100},
+  ...(work?{work}:{}),
  } as const;
 }
