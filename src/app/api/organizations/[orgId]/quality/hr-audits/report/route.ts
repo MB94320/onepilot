@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
-import { projectHrAuditReport, type HrAuditReportInput } from '@/lib/hr/hrAuditReport';
+import { projectHrAuditReport, type HrAuditReportInput, type HrAuditReportActions } from '@/lib/hr/hrAuditReport';
 import { renderHrAuditReport } from '@/lib/hr/hrAuditReportArtifacts';
 import { OrganizationAuthorizationError, requireOrganizationAccess, ROLE_SIMULATION_COOKIE } from '@/lib/server/authorization/requireOrganizationAccess';
 import { hrAuditUuid } from '@/lib/server/hrAuditTenant';
@@ -75,14 +75,19 @@ export async function GET(request: Request, context: Context) {
     if (!access) return failure(403);
     const db = await createClient();
     const input = { p_tenant: access.organizationId, p_audit: target.auditId } as never;
-    const [audit, answers] = await Promise.all([
+    const [audit, answers, actions] = await Promise.all([
       db.rpc('p6one_hr_audit_read' as never, input),
       db.rpc('p6one_hr_audit_responses_read' as never, input),
+      target.format === 'xlsx' ? db.rpc('p6one_hr_audit_actions_read' as never, input) : Promise.resolve(undefined),
     ]);
     if (audit.error || answers.error) throw audit.error ?? answers.error;
     if (!audit.data || !answers.data) return failure(404);
     const [header, responseState] = [audit.data, answers.data] as unknown as HrAuditReportInput;
-    const report = projectHrAuditReport(header, responseState, target.auditId, target.language);
+    // CAPA READ is enforced by its own scoped RPC, independently of audit EXPORT.
+    if (actions?.error && !['42501', 'PGRST202'].includes(actions.error.code)) throw actions.error;
+    const actionState = actions === undefined ? undefined
+      : actions.error || !actions.data ? null : actions.data as unknown as HrAuditReportActions;
+    const report = projectHrAuditReport(header, responseState, target.auditId, target.language, actionState);
     request.signal.throwIfAborted();
     const bytes = await renderHrAuditReport(report, target.format, target.language);
     return new Response(new Uint8Array(bytes), { headers: {
