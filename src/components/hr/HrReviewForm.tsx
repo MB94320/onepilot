@@ -1,5 +1,7 @@
 "use client";
 import {P6DateInput} from '@/components/p6/P6DateInput';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {resourceReviewCanAdvance,resourceReviewReceiptMatches} from '@/lib/hr/resourceReviewReceipt';
 import {useRef,useState} from 'react';
 import {P6Accordion,P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
@@ -17,7 +19,6 @@ type Review=Record<string,unknown>;
 const db=createClient();
 const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
 const labels:Record<string,string>={in_progress:'Préparation',sent_to_manager:'Transmis au manager',manager_approved:'Validé manager',hr_provisional:'Validé RH',completed:'Terminé'};
-const nextStatus:Record<string,string>={in_progress:'sent_to_manager',sent_to_manager:'manager_approved',manager_approved:'hr_provisional',hr_provisional:'completed'};
 function errorMessage(code:string){
  if(/GOALS_REFERENCE|CANONICAL_ACTION_UNAVAILABLE/.test(code))return 'Un lien vers une ressource, un projet, une compétence ou une Action n’est pas accessible. Rechargez les références autorisées ; aucun lien de substitution n’est créé.';
  if(/GOALS_TARGET_UNIT/.test(code))return 'La cible nécessite une valeur finie et une unité explicite.';
@@ -30,6 +31,8 @@ function errorMessage(code:string){
 }
 export default function HrReviewForm({organizationId,employees,review,onClose,onSaved}:{organizationId:string;employees:Employee[];cycles?:readonly unknown[];review?:Review|null;onClose:()=>void;onSaved:()=>void|Promise<void>}){
  const cap=useResourceCapabilities(),details=object(review?.review_details),previous=object(details.previous_year),current=object(details.current_year);
+ const english=useP6SelectorLanguage()==='EN';
+ const t=(fr:string,en:string)=>english?en:fr;
  const [id]=useState(String(review?.id??crypto.randomUUID()));
  const [employee,setEmployee]=useState(String(review?.employee_id??''));
  const [manager,setManager]=useState(String(review?.manager_employee_id??''));
@@ -63,10 +66,15 @@ export default function HrReviewForm({organizationId,employees,review,onClose,on
  const snapshot=JSON.stringify({employee,manager,year,date,status,objectives,completed,rating,previousObjectives,achievement,highlights,currentObjectives,priority,training,development,selfComment,managerComment,returnReason,assistedReason,annual,goals});
  const [initial]=useState(snapshot),dirty=!committed&&snapshot!==initial;
  const assessmentRequired=status==='manager_approved';
+ const advance=review?resourceReviewCanAdvance(storedStatus,cap):null;
+ const canReturn=!!review&&cap.canValidate&&['sent_to_manager','manager_approved','hr_provisional'].includes(storedStatus);
+ const inReturn=canReturn&&status==='in_progress';
+ const transitionValid=status===storedStatus||status===advance||inReturn&&!!returnReason.trim();
  const valid=Boolean(employee&&/^\d{4}$/.test(year)&&Number(year)>=2000&&Number(year)<=2200&&objectives!==''&&(!assessmentRequired||completed!=='')&&Number.isInteger(Number(objectives))&&Number.isInteger(Number(completed))&&Number(completed)>=0&&Number(objectives)>=Number(completed)&&(rating===''||Number.isFinite(Number(rating))&&Number(rating)>=0&&Number(rating)<=5)&&(achievement===''||Number.isFinite(Number(achievement))&&Number(achievement)>=0&&Number(achievement)<=100));
  async function save(e:React.FormEvent){
   e.preventDefault();if(disabled||pending.current||!dirty)return;
   if(goalsError){setError(goalsError);return;}
+  if(!transitionValid){setError(t('Vérifiez votre autorité et le motif du retour en préparation.','Check your authority and the reason for returning to preparation.'));return;}
   if(!valid){setError('Renseignez la ressource, l’année et des nombres d’objectifs cohérents. La validation manager nécessite le nombre atteint explicite ; en préparation il peut rester non renseigné. Note : 0 à 5 ; atteinte précédente : 0 à 100 %, ou non renseignée.');return;}
   pending.current=true;setSaving(true);setError('');let confirmed=false;
   try{
@@ -74,15 +82,29 @@ export default function HrReviewForm({organizationId,employees,review,onClose,on
     ...(preparationLocked?{manager_employee_id:review?.manager_employee_id??null,interview_date:review?.interview_date??null,employee_comment:review?.employee_comment??null}:{}),
     ...(preparationLocked&&['manager_approved','hr_provisional'].includes(storedStatus)?{manager_comment:review?.manager_comment??null,global_rating:review?.global_rating??null}:{}),
     review_details:resourceReviewGoalsDetails(preparationLocked?resourceAnnualReviewDetails(details,annual,true):{...resourceAnnualReviewDetails(details,annual),previous_year:{...previous,objectives:previousObjectives,achievement:achievement===''?null:Number(achievement),highlights},current_year:{...current,objectives:currentObjectives,priority},training:training.split('\n').map(s=>s.trim()).filter(Boolean),development_plan:development,assisted_preparation_reason:assistedReason,...(status==='in_progress'&&storedStatus!=='in_progress'?{return_reason:returnReason}:{})},goals,preparationLocked)};
-   const result=await db.rpc('p6one_hr_save_review' as never,{p_organization_id:organizationId,p_id:id,p_expected_updated_at:review?.updated_at??null,p_values:values} as never);
+   const expectedVersion=typeof review?.updated_at==='string'?review.updated_at:null;
+   const result=await db.rpc('p6one_hr_save_review' as never,{p_organization_id:organizationId,p_id:id,p_expected_updated_at:expectedVersion,p_values:values} as never);
    if(result.error&&!/^[A-Z0-9]{5}$/.test(result.error.code)){setCommitted(true);setError('La réponse de sauvegarde est incertaine. Fermez puis rechargez la fiche avant toute nouvelle saisie.');return;}
    if(result.error){setError(errorMessage(result.error.message));return;}
+   if(result.data!==id){
+    setCommitted(true);
+    setError(t('La sauvegarde n’a pas pu être confirmée. Rechargez la fiche avant de réessayer.','The save could not be confirmed. Reload the review before trying again.'));
+    return;
+   }
+   const readback=await db.from('hr_review_items')
+    .select('id,organization_id,employee_id,review_year,updated_at,status,review_details,objective_count,completed_objective_count,global_rating,employee_validated_at,sent_to_manager_at,manager_validated_at,hr_validated_at,completed_at')
+    .eq('organization_id',organizationId).eq('id',id).maybeSingle();
+   if(readback.error||!resourceReviewReceiptMatches({organizationId,id,expectedVersion,previousStatus:storedStatus},values,result.data,readback.data)){
+    setCommitted(true);
+    setError(t('Les objectifs ou l’étape enregistrée n’ont pas pu être confirmés. Rechargez la fiche avant de réessayer.','The saved objectives or stage could not be confirmed. Reload the review before trying again.'));
+    return;
+   }
    confirmed=true;setCommitted(true);await onSaved();onClose();
   }catch{setCommitted(true);setError(confirmed?'L’entretien est enregistré, mais la relecture est indisponible. Fermez puis rechargez la fiche.':'La sauvegarde n’est pas confirmée ; fermez puis rechargez la fiche avant toute nouvelle saisie.');}finally{pending.current=false;setSaving(false);}
  }
  const textField=(label:string,value:string,setter:(value:string)=>void)=><label className="block text-sm">{label}<textarea aria-label={label} maxLength={4000} className={input+' min-h-24'} value={value} onChange={e=>setter(e.target.value)}/></label>;
  const annualField=(key:ResourceAnnualReviewKey,label:string)=>textField(label,annual[key],value=>setAnnual(current=>({...current,[key]:value})));
- return <ResourceFormShell title={review?'Entretien de la ressource':'Nouvel entretien'} description="Préparation du collaborateur, contribution du manager et validation indépendante · aucune validation automatique de compétence" onClose={onClose} onSubmit={save} dirty={dirty} busy={saving} valid={valid&&!disabled&&dirty&&!goalsError&&resourceAnnualReviewFields.every(field=>annual[field.key].length<=4000)} submitLabel="Enregistrer" disabledReason={committed?'Fermez puis rechargez la fiche.':frozen?'Entretien terminé : version protégée.':!cap.canWrite?'Modification non autorisée.':!dirty?'Aucune modification à enregistrer.':goalsError||'Renseignez la ressource, l’année et les nombres d’objectifs dans Contexte/Objectifs.'} context={review?<ResourceAuditPanel organizationId={organizationId} employeeId={employee} entityId={id}/>:undefined}>
+ return <ResourceFormShell title={review?'Entretien de la ressource':'Nouvel entretien'} description="Préparation du collaborateur, contribution du manager et validation indépendante · aucune validation automatique de compétence" onClose={onClose} onSubmit={save} dirty={dirty} busy={saving} valid={valid&&transitionValid&&!disabled&&dirty&&!goalsError&&resourceAnnualReviewFields.every(field=>annual[field.key].length<=4000)} submitLabel="Enregistrer" disabledReason={committed?'Fermez puis rechargez la fiche.':frozen?'Entretien terminé : version protégée.':!cap.canWrite?'Modification non autorisée.':!dirty?'Aucune modification à enregistrer.':goalsError||'Renseignez la ressource, l’année et les nombres d’objectifs dans Contexte/Objectifs.'} context={review?<ResourceAuditPanel organizationId={organizationId} employeeId={employee} entityId={id}/>:undefined}>
    {goalsError&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{goalsError}</p>}
    {error&&<p role="alert" className="rounded-lg border border-rose-300 p-3 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
    <div className="flex flex-wrap gap-2">{[['Préparation transmise',review?.sent_to_manager_at],['Validation personne',review?.employee_validated_at],['Validation manager',review?.manager_validated_at],['Validation RH',review?.hr_validated_at],['Clôture',review?.completed_at]].map(([label,value])=><P6SemanticBadge key={String(label)} label={label+' : '+(value?'enregistrée':'non enregistrée')} tone={value?'success':'neutral'}/>)}</div>
@@ -92,7 +114,7 @@ export default function HrReviewForm({organizationId,employees,review,onClose,on
     <label className="text-sm">Année<input aria-label="Année de l’entretien" required disabled={!!review} type="number" min="2000" max="2200" value={year} onChange={e=>setYear(e.target.value)} className={input}/></label>
     <label className="text-sm">Responsable de l’entretien<select aria-label="Responsable de l’entretien" disabled={preparationLocked} className={select} value={manager} onChange={e=>setManager(e.target.value)}><option value="">Non renseigné</option>{employees.filter(p=>p.id!==employee).map(p=><option key={p.id} value={p.id}>{p.full_name??p.employee_number??p.id}</option>)}</select></label>
     <label className="text-sm">Date de l’entretien<P6DateInput aria-label="Date de l’entretien"  value={date} onValueChange={value=>setDate(value)} className={input} disabled={preparationLocked}/></label>
-    <label className="text-sm">Étape à sauvegarder<select aria-label="Étape de l’entretien" className={select} value={status} onChange={e=>setStatus(e.target.value)}><option value={storedStatus}>{labels[storedStatus]??storedStatus}</option>{review&&nextStatus[storedStatus]&&<option value={nextStatus[storedStatus]}>{labels[nextStatus[storedStatus]]}</option>}{review&&cap.canValidate&&['sent_to_manager','manager_approved','hr_provisional'].includes(storedStatus)&&<option value="in_progress">Retour motivé en préparation</option>}</select></label>
+    <label className="text-sm">Étape à sauvegarder<select aria-label="Étape de l’entretien" className={select} value={status} onChange={e=>setStatus(e.target.value)}><option value={storedStatus}>{labels[storedStatus]??storedStatus}</option>{advance&&<option value={advance}>{labels[advance]}</option>}{canReturn&&<option value="in_progress">Retour motivé en préparation</option>}</select></label>
    </fieldset>
    {status==='in_progress'&&storedStatus!=='in_progress'&&textField('Motif du retour en préparation',returnReason,setReturnReason)}
    <fieldset disabled={disabled||preparationLocked} className={section==='annual'?'grid gap-4 sm:grid-cols-2':'hidden'}><legend className="mb-3 text-sm font-semibold">Bilan du collaborateur</legend>
