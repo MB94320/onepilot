@@ -67,7 +67,7 @@ export default function HrReviewForm({organizationId,employees,review,onClose,on
  const [initial]=useState(snapshot),dirty=!committed&&snapshot!==initial;
  const assessmentRequired=status==='manager_approved';
  const advance=review?resourceReviewCanAdvance(storedStatus,cap):null;
- const canReturn=!!review&&cap.canValidate&&['sent_to_manager','manager_approved','hr_provisional'].includes(storedStatus);
+ const canReturn=!!review&&cap.canValidate===true&&['sent_to_manager','manager_approved','hr_provisional'].includes(storedStatus);
  const inReturn=canReturn&&status==='in_progress';
  const transitionValid=status===storedStatus||status===advance||inReturn&&!!returnReason.trim();
  const valid=Boolean(employee&&/^\d{4}$/.test(year)&&Number(year)>=2000&&Number(year)<=2200&&objectives!==''&&(!assessmentRequired||completed!=='')&&Number.isInteger(Number(objectives))&&Number.isInteger(Number(completed))&&Number(completed)>=0&&Number(objectives)>=Number(completed)&&(rating===''||Number.isFinite(Number(rating))&&Number(rating)>=0&&Number(rating)<=5)&&(achievement===''||Number.isFinite(Number(achievement))&&Number(achievement)>=0&&Number(achievement)<=100));
@@ -80,10 +80,11 @@ export default function HrReviewForm({organizationId,employees,review,onClose,on
   try{
    const values={employee_id:employee,manager_employee_id:manager||null,review_year:Number(year),interview_date:date||null,status,objective_count:Number(objectives),completed_objective_count:Number(completed),global_rating:rating===''?null:Number(rating),employee_comment:selfComment||null,manager_comment:managerComment||null,
     ...(preparationLocked?{manager_employee_id:review?.manager_employee_id??null,interview_date:review?.interview_date??null,employee_comment:review?.employee_comment??null}:{}),
-    ...(preparationLocked&&['manager_approved','hr_provisional'].includes(storedStatus)?{manager_comment:review?.manager_comment??null,global_rating:review?.global_rating??null}:{}),
+    ...(preparationLocked&&['manager_approved','hr_provisional'].includes(storedStatus)?{manager_comment:review?.manager_comment??null,global_rating:typeof review?.global_rating==='number'?review.global_rating:null}:{}),
     review_details:resourceReviewGoalsDetails(preparationLocked?resourceAnnualReviewDetails(details,annual,true):{...resourceAnnualReviewDetails(details,annual),previous_year:{...previous,objectives:previousObjectives,achievement:achievement===''?null:Number(achievement),highlights},current_year:{...current,objectives:currentObjectives,priority},training:training.split('\n').map(s=>s.trim()).filter(Boolean),development_plan:development,assisted_preparation_reason:assistedReason,...(status==='in_progress'&&storedStatus!=='in_progress'?{return_reason:returnReason}:{})},goals,preparationLocked)};
    const expectedVersion=typeof review?.updated_at==='string'?review.updated_at:null;
-   const result=await db.rpc('p6one_hr_save_review' as never,{p_organization_id:organizationId,p_id:id,p_expected_updated_at:expectedVersion,p_values:values} as never);
+   const result=await db.rpc('p6one_hr_save_review' as never,{p_organization_id:organizationId,p_id:id,p_expected_updated_at:expectedVersion,p_values:values} as never)
+     .overrideTypes<string,{merge:false}>();
    if(result.error&&!/^[A-Z0-9]{5}$/.test(result.error.code)){setCommitted(true);setError('La réponse de sauvegarde est incertaine. Fermez puis rechargez la fiche avant toute nouvelle saisie.');return;}
    if(result.error){setError(errorMessage(result.error.message));return;}
    if(result.data!==id){
@@ -93,7 +94,8 @@ export default function HrReviewForm({organizationId,employees,review,onClose,on
    }
    const readback=await db.from('hr_review_items')
     .select('id,organization_id,employee_id,review_year,updated_at,status,review_details,objective_count,completed_objective_count,global_rating,employee_validated_at,sent_to_manager_at,manager_validated_at,hr_validated_at,completed_at')
-    .eq('organization_id',organizationId).eq('id',id).maybeSingle();
+    .eq('organization_id',organizationId).eq('id',id).maybeSingle()
+     .overrideTypes<Record<string,unknown>,{merge:false}>();
    if(readback.error||!resourceReviewReceiptMatches({organizationId,id,expectedVersion,previousStatus:storedStatus},values,result.data,readback.data)){
     setCommitted(true);
     setError(t('Les objectifs ou l’étape enregistrée n’ont pas pu être confirmés. Rechargez la fiche avant de réessayer.','The saved objectives or stage could not be confirmed. Reload the review before trying again.'));

@@ -90,7 +90,10 @@ export function ResourceSkillRadarPanel({catalog,rows,needs,links,requirementsAv
  </div>;
  const openAxis=(axis:string)=>{const next=resourceSkillRadarDrillDown(dimension,axis,chapter);if(next)setScope(next);};
  const selectAxis=dimension==='skill'?onOpenSkill:openAxis;
- const levelColumns=(['current','required','gap'] as const).filter(key=>key==='current'||requirementsAvailable).map(key=>({
+ const comparisonLevels=['current','required','gap'] as const;
+ const levelColumns=([...comparisonLevels,'initial','target'] as const).filter(key=>
+  requirementsAvailable||key!=='required'&&key!=='gap',
+ ).map(key=>({
   key,label:copy.series[key],value:(row:(typeof data)[number])=>row[key],
   render:(row:(typeof data)[number])=>p6ChartExactValue(row[key],undefined,english?'EN':'FR'),
  }));
