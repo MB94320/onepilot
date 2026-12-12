@@ -1096,7 +1096,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 
 ## V11.2 — Matrice consolidée SIRH
 
-État vérifié le 12 décembre 2026. DEMO sert `0cad20cb`. Version précédente `2d314567`. Promotion CI 48967468599. SIRH reste HOSTED_PARTIAL. Les preuves historiques détaillées restent dans `P6ONE_RESOURCES_HR_PROOF_REGISTRY_20261024.json` et dans les lignes précédentes. Les identifiants courts des preuves hébergées renvoient au préfixe `P6ONE_FOUNDER_V11_SIRH_` de `P6ONE_PROOF_REGISTRY.csv`. Les preuves locales et hébergées couvrent les scénarios indiqués. Une qualification partielle conserve le statut PARTIAL.
+État vérifié le 12 décembre 2026. DEMO sert `39fe908b`. Version précédente `0cad20cb`. Promotion CI 48969043321. SIRH reste HOSTED_PARTIAL. Les preuves historiques détaillées restent dans `P6ONE_RESOURCES_HR_PROOF_REGISTRY_20261024.json` et dans les lignes précédentes. Les identifiants courts des preuves hébergées renvoient au préfixe `P6ONE_FOUNDER_V11_SIRH_` de `P6ONE_PROOF_REGISTRY.csv`. Les preuves locales et hébergées couvrent les scénarios indiqués. Une qualification partielle conserve le statut PARTIAL.
 
 | ID | Famille | État | Preuves compatibles | Reste à qualifier |
 |---|---|---|---|---|
@@ -1106,7 +1106,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | RH-04 | Candidatures et entretiens | PARTIAL | NEXA_RECRUITMENT_ACTIVE | Compléter les variantes d’entretien et revues distinctes du recrutement initial. |
 | RH-05 | Embauche et ressource active | PARTIAL | NEXA_RECRUITMENT_ACTIVE, NEXA_ARRIVAL | Scénario sans période d’essai acquis. Qualification des variantes restantes. |
 | RH-06 | Onboarding et matrice de 28 étapes | PARTIAL | NEXA_ONBOARDING_28, RH_ONBOARDING_MATRIX_GOLDEN, ONBOARDING_MANAGER_REVIEW | Une étape renseignée et relue. Le manager indépendant a refusé la validation du brouillon avec 27 étapes restantes. Approbation du plan complet à qualifier. |
-| RH-07 | Tutorat et période d’essai | PARTIAL | RH_LIFECYCLE_REMAINING, ONBOARDING_MANAGER_REVIEW | Objectif de tutorat persisté et décision manager avec réserves. Décision d’essai et conséquences du cycle à qualifier. |
+| RH-07 | Tutorat et période d’essai | PARTIAL | RH_LIFECYCLE_REMAINING, ONBOARDING_MANAGER_REVIEW | Tutorat et décision manager avec réserves relus. Correctif de persistance de la décision d’essai servi. Aucune période d’essai datée sur le dossier de recette actuel. |
 | RH-08 | Entretiens et objectifs | PARTIAL | RH_ANNUAL_REVIEW_GOLDEN_FORM, RH_REVIEW_UNKNOWN | Qualifier objectifs, revues et actions de suivi sur DEMO. |
 | RH-09 | Développement, mobilité et offboarding | PARTIAL | RH_LIFECYCLE_REMAINING | Fermer les parcours de mobilité, de départ et de suivi de développement. |
 | RH-10 | Ressource 360 | PARTIAL | RH_RESOURCE360_SKILL_TRUTH, RH_CANONICAL_WORKFLOW_BADGES_RESOURCE360_DATES | Raccord édition vers la fiche source livré. Sous le propriétaire NEXA AAL2, l’annuaire ne restitue pas EMP-000014. Recetter l’ouverture et le retour avec l’autorité légitime. |
@@ -1130,14 +1130,14 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | RH-28 | Intégration intermodules | PARTIAL | NEXA_ARRIVAL, NEXA_STAFFING_WRITE, NEXA_TIME_HISTORY | Rapprocher CRM, ERP, Finance, QMS, GED, Administration, Pilotage et sources IA autorisées par parcours. |
 | RH-29 | Habilitations et licences | PARTIAL | PRIVATE_PLANS, PROJECT_ACTORS_NEXA, NEXA_RH_APPROVAL | Quatre offres actives. Les cinq sociétés de recette ciblées totalisent 18 adhésions actives sans échéance avec MFA vérifié, dont 16 sur le domaine synthétique historique. Six rôles d’adhésion observés. Distinguer les responsabilités Projet prouvées des rôles encore à raccorder au catalogue. |
 | RH-30 | Golden UI et qualité produit | PARTIAL | RH_GOLDEN_SWEEP, RECRUITMENT_EN | Qualifier les sept espaces, variantes desktop/mobile, FR/EN, thèmes, F5, actions et exports. |
-| RH-31 | Recherche Besoin vers Ressources | PARTIAL | STAFFING_BIDIRECTIONAL | Candidat N2 qualifié sur le besoin de 4 h en AAL2, lien exact et F5 vérifiés. Compléter le score pondéré, les qualifications complémentaires et les backups. |
+| RH-31 | Recherche Besoin vers Ressources | PARTIAL | STAFFING_BIDIRECTIONAL, WEIGHT_AND_BACKUP | Candidat N2 qualifié et pondération modifiée puis relue après F5. Mobilité et coûts restent inconnus en l’absence de source autorisée. |
 | RH-32 | Recherche Ressource vers Missions | PARTIAL | STAFFING_BIDIRECTIONAL | Besoin compatible retrouvé sur le projet et la période exacts, lien et persistance vérifiés. Compléter le score et les critères de restitution V11.2 encore absents. |
-| RH-33 | Moteur de compatibilité | PARTIAL | STAFFING_BIDIRECTIONAL | Compétence prouvée, disponibilité, audit et refus intertenant qualifiés pour le besoin de 4 h. Le score configuré et les contraintes complémentaires restent à raccorder. |
+| RH-33 | Moteur de compatibilité | PARTIAL | STAFFING_BIDIRECTIONAL, WEIGHT_AND_BACKUP | Score configurable, compétence et disponibilité démontrées. Mobilité et contraintes économiques restent à qualifier sur les sources autorisées. |
 | RH-34 | Affectation intelligente | PARTIAL | NEXA_STAFFING_WRITE | Qualifier la proposition, sa simulation et l’enregistrement avec contrôle des conflits. |
-| RH-35 | Backups | NOT TESTED | | Qualifier la désignation et l’éligibilité temporelle du remplaçant sans doubler les engagements. |
-| RH-36 | Prévisions et scénarios | NOT TESTED | | Qualifier hypothèses, écarts et évolution de charge sans mutation avant confirmation. |
+| RH-35 | Backups | PARTIAL | WEIGHT_AND_BACKUP | Comparaison du besoin exact et du candidat restaurés sur DEMO. Deux suggestions éligibles et sans doublon qualifiées localement. Aucun second candidat vérifié sur ce besoin DEMO. Réservation et activation ouvertes. |
+| RH-36 | Prévisions et scénarios | PARTIAL | LOCAL_STAFFING_SIMULATION | Simulation avant/après depuis les données canoniques qualifiée localement. Recette DEMO et prévisions probabilisées CRM ouvertes. |
 | RH-37 | Planning multi-horizons | PARTIAL | RH_SHARED_PROJECT_CAPACITY_CHART, RH_WORKLOAD_UNITS | Relier année, trimestre, mois, semaine, jour et heure aux mêmes données. |
-| RH-38 | Audit RH | PARTIAL | AUDIT_REGISTRY_HOSTED_BOUNDARY, RH-A01 à RH-A40 | Registre QMS d’organisation et questionnaire figé déployés. Refus AAL2 vérifiés. Recette positive avec profil RH et Qualité, saisie des réponses, preuves et exports à qualifier. |
+| RH-38 | Audit RH | PARTIAL | AUDIT_REGISTRY_HOSTED_BOUNDARY, AUDIT_RESPONSES | Registre et saisie QMS déployés. Révisions, score et journal qualifiés dans PostgreSQL isolé. Recette positive sous profil RH et Qualité, GED, revue et exports à qualifier. |
 | RH-39 | Performance processus RH et actions QMS | NOT TESTED | | Relier la flèche RH aux scores, à la couverture et aux actions QMS vérifiables. |
 | RH-40 | Mutualisation SaaS et Services | NOT TESTED | | Qualifier la réutilisation de la recherche bidirectionnelle, de la capacité et des prévisions. |
 
