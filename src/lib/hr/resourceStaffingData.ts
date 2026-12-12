@@ -8,6 +8,7 @@ import {resourceTimeEntries} from './resourceTime';
 import type {ResourceTaskPlanSource,ResourceTaskPlan} from './resourceTaskPlans';
 import {resourcePagedCollection} from './resourcePagedCollection';
 import {staffingAssignmentCollection} from './staffingAssignmentCollection';
+import type {StaffingProfileEvidence} from './resourceStaffingScore';
 import {staffingRecordId} from './staffingRecordNavigation';
 import {resourcePeriodDates,type ResourceSources,type ResourcePerson} from '@/lib/projects/resourceWorkloadEngine';
 import type {CanonicalTimeActivity} from './resourceTime';
@@ -142,6 +143,8 @@ export type StaffingNeed = {
   start_date: string;
   end_date: string;
   requested_hours: number;
+  requested_job_id: string | null;
+  requested_function_id: string | null;
   target_daily_rate: number | null;
   maximum_daily_cost: number | null;
   target_margin_rate: number | null;
@@ -196,6 +199,7 @@ export type StaffingData = {
   needs: StaffingNeed[];
   timeEntries: TimeEntry[];
   skillMatches: SkillMatch[];
+  staffingProfiles: ReadonlyMap<string,StaffingProfileEvidence>;
 };
 
 async function resolveOrganization(slugOrId: string): Promise<Organization> {
@@ -297,7 +301,7 @@ async function readStaffingSources(
 
     supabase.from("project_staffing_needs" as never)
       .select(
-        "id, project_id, code, title, staffing_status, priority, start_date, end_date, requested_hours, target_daily_rate, maximum_daily_cost, target_margin_rate",
+        "id, project_id, code, title, staffing_status, priority, start_date, end_date, requested_hours, requested_job_id, requested_function_id, target_daily_rate, maximum_daily_cost, target_margin_rate",
       )
       .eq("organization_id", organization.id),
 
@@ -333,7 +337,7 @@ async function readStaffingSources(
       return result;
     },row=>JSON.stringify([row.staffing_need_id,row.employee_id]))
       .then(data=>({data,error:null})).catch(error=>({data:null,error})) : Promise.resolve({data:[],error:null}),
-    supabase.from('hr_employees').select('id,site_id,country_code,arrival_date,departure_date,site:hr_sites(country_code)').eq('organization_id',organization.id),
+    supabase.from('hr_employees').select('id,site_id,country_code,arrival_date,departure_date,job_id,function_id,site:hr_sites(country_code)').eq('organization_id',organization.id),
     resourcePagedCollection<ResourceTaskPlan>((from,to)=>supabase.from('project_tasks').select('id,project_id,parent_task_id,task_kind,status,archived_at,assignee_employee_id,start_date,due_date,planned_hours',{count:'exact'}).eq('organization_id',organization.id).order('id').range(from,to),row=>row.id)
       .then(data=>({data,error:false})).catch(()=>({data:[] as ResourceTaskPlan[],error:true})),
   ]);
@@ -442,5 +446,6 @@ async function readStaffingSources(
     needs: (needsResult.data ?? []) as StaffingNeed[],
     timeEntries: resourceTimeEntries(timeEntriesResult.data ?? []) as TimeEntry[],
     skillMatches: (skillMatchesResult.data ?? []) as SkillMatch[],
+    staffingProfiles: new Map((peopleResult.error?[]:peopleResult.data??[]).map(person=>[person.id,{job_id:person.job_id,function_id:person.function_id}])),
   };
 }

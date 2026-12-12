@@ -53,6 +53,21 @@ export function resourceEligibleAbsenceBalances<T extends {id:string}>(rows:read
  });
 }
 
+/** Same period balance as hr_absence_request_overview, with unknown values preserved. */
+export function resourceAbsenceBalanceAvailable(row:Readonly<Record<string,unknown>>):number|null{
+ const credits=['opening_balance','carried_over_amount','accrued_amount','adjustment_amount'];
+ const debits=['consumed_amount','pending_amount'];
+ let hundredths=0;
+ for(const [fields,sign] of [[credits,1],[debits,-1]] as const){
+  for(const field of fields){
+   const quantity=p6MeasuredNumber(row[field]);
+   if(quantity===null)return null;
+   hundredths+=sign*Math.round(quantity*100);
+  }
+ }
+ return hundredths/100;
+}
+
 /** Count covered subjects rather than summing balances across different units. */
 export function resourceAbsenceBalanceIndicators(rows:readonly Record<string,unknown>[]){
  const employees=new Set<string>();

@@ -72,3 +72,30 @@ export function resourceSkillMatrixVersatility(
  }
  return {proven,assessed,chapters:families.size,total:uniqueSkills.size};
 }
+
+/** Capacity to cover a skill within the displayed cohort. This qualifies
+ * competence only; it neither checks availability nor assigns a replacement. */
+export function resourceSkillMatrixTeamCoverage(
+ skillId:string,
+ employeeIds:readonly string[],
+ assessments:ReadonlyMap<string,ResourceSkillMatrixAssessment|null>,
+ required:number|null|undefined,
+ asOf?:string,
+){
+ const people=new Set(employeeIds);
+ const threshold=required===null?null:Math.max(1,required??1);
+ let assessed=0,qualified=0;
+ for(const employeeId of people){
+  const row=assessments.get(JSON.stringify([employeeId,skillId]));
+  if(!row||!resourceSkillValidation(row,asOf).validated)continue;
+  const level=resourceSkillLevel(row.current_level);
+  if(level===null)continue;
+  assessed++;
+  if(threshold!==null&&level>=threshold)qualified++;
+ }
+ return {
+  total:people.size,assessed,threshold,
+  qualified:threshold===null?null:qualified,
+  relays:threshold===null?null:Math.max(qualified-1,0),
+ };
+}

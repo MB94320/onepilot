@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {resourceAbsenceChartCounts,resourceEligibleAbsenceBalances,resourceAbsenceUnit,resourceAbsenceStatusTone,resourceAbsenceBalanceScope,resourceAbsenceBalanceIndicators,resourceAbsenceRegisterError,resourceAbsenceProjectionMode} from '../../src/lib/hr/resourceAbsencePresentation.ts';
+import {resourceAbsenceChartCounts,resourceEligibleAbsenceBalances,resourceAbsenceUnit,resourceAbsenceStatusTone,resourceAbsenceBalanceScope,resourceAbsenceBalanceAvailable,resourceAbsenceBalanceIndicators,resourceAbsenceRegisterError,resourceAbsenceProjectionMode} from '../../src/lib/hr/resourceAbsencePresentation.ts';
 test('absence charts count literal labels and keep every request in the shared export cohort',()=>{
  const counts=resourceAbsenceChartCounts(['constructor','Non renseigné','__proto__','constructor']);
  assert.deepEqual(counts,[{label:'constructor',count:2},{label:'Non renseigné',count:1},{label:'__proto__',count:1}]);
@@ -29,6 +29,16 @@ test('un solde d’absence couvre toute la période et appartient au bon type et
  assert.deepEqual(resourceEligibleAbsenceBalances(rows,{...scope,to:'2027-01-01'}),[]);
  assert.deepEqual(resourceEligibleAbsenceBalances(rows,{...scope,from:''}),[]);
  assert.deepEqual(resourceEligibleAbsenceBalances(rows,{...scope,from:'2027-01-01'}),[]);
+});
+
+test('available balance uses native dated quantities and preserves unknown, zero and negative values',()=>{
+ const balance={opening_balance:10,carried_over_amount:2,accrued_amount:'1.30',
+  adjustment_amount:-0.75,consumed_amount:5.25,pending_amount:1.04,annual_entitlement:28};
+ assert.equal(resourceAbsenceBalanceAvailable(balance),6.26);
+ assert.equal(resourceAbsenceBalanceAvailable({...balance,pending_amount:7.30}),0);
+ assert.equal(resourceAbsenceBalanceAvailable({...balance,pending_amount:8}),-0.7);
+ for(const value of [undefined,null,'',false,Infinity])assert.equal(resourceAbsenceBalanceAvailable({...balance,pending_amount:value}),null);
+ assert.equal(resourceAbsenceBalanceAvailable({annual_entitlement:28}),null);
 });
 
 test('balance indicators count unique resources and types without combining native units',()=>{

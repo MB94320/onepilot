@@ -6,10 +6,12 @@ import {ResourceDataTable as P6DataTable} from './ResourceDataTable';
 import {useResourceCapabilities} from './ResourceCapabilities';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
-import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
-import {P6SemanticBadge} from '@/components/p6/P6Primitives';
+import {goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
+import {P6Button,P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {formatP6Date,formatP6Metric,formatP6Number} from '@/lib/p6-ui/formatters';
 import {compareStaffingCandidateMissions,staffingCandidateAssignmentHref,staffingCandidateDecision,staffingCandidateMissionFit,staffingCandidateNeedHref,staffingCandidateWithinPeriod,type staffingCandidateScope,type CandidateSkillMatch} from '@/lib/hr/resourceStaffingCandidates';
+import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
+import {staffingCandidateScore,staffingScoreCriteria,staffingScoreDefaultWeights,type StaffingProfileEvidence} from '@/lib/hr/resourceStaffingScore';
 import {staffingNeedCopy} from '@/lib/hr/staffingNeedCopy';
 import {resourceWorkforceForNeed,type WorkforcePerson} from '@/lib/hr/resourceWorkforce';
 import type {ResourceSources,ResourceAssignment,ResourceTimeEntry} from '@/lib/projects/resourceWorkloadEngine';
@@ -25,12 +27,51 @@ const candidatesCopy={
   demandUnknown:'Demand hours could not be verified',remainingUnknown:'Remaining demand could not be verified',needCovered:'No remaining demand',capacityUnknown:'Availability could not be calculated',notEligible:'Resource is not eligible for staffing',capacityGap:'Available hours fall short of remaining demand',capacityCovered:'Available hours meet remaining demand',noRequirements:'No skill requirements recorded',skillUnknown:'Skill coverage could not be verified',skillGap:'Validated skills fall short of requirements',skillCovered:'Validated skills meet requirements'},
 } as const;
 
+const scoreCopy={
+ fr:{
+  label:'Score de compatibilité',
+  weights:'Pondérations du score',
+  weightsHelp:'Saisissez un poids entier de 0 à 100 pour chaque critère. L’évaluation les ramène sur 100. Un poids nul écarte le critère du score sans changer les règles d’affectation.',
+  apply:'Appliquer les pondérations',
+  reset:'Rétablir les poids initiaux',
+  invalid:'Indiquez au moins un poids positif pour les critères applicables.',
+  unavailable:'Score indisponible',
+  depth:'Points vérifiés',
+  coverage:'Poids vérifié',
+  notApplicable:'Sans exigence',
+  unverified:'À vérifier',
+  criteria:{skills:'Compétences',availability:'Disponibilité',role:'Métier et fonction',mobility:'Mobilité',economics:'Économie'},
+ },
+ en:{
+  label:'Compatibility score',
+  weights:'Score weights',
+  weightsHelp:'Enter a whole number from 0 to 100 for each criterion. The evaluation normalizes the weights to 100. A zero weight excludes the criterion from the score and keeps assignment rules in effect.',
+  apply:'Apply weights',
+  reset:'Reset default weights',
+  invalid:'Enter at least one positive weight for the applicable criteria.',
+  unavailable:'Score unavailable',
+  depth:'Verified points',
+  coverage:'Verified weight',
+  notApplicable:'No requirement',
+  unverified:'Needs verification',
+  criteria:{skills:'Skills',availability:'Availability',role:'Job and function',mobility:'Mobility',economics:'Economics'},
+ },
+} as const;
+
+const scoreWeightAliases={
+ skills:'staffingScoreSkills',
+ availability:'staffingScoreAvailability',
+ role:'staffingScoreRole',
+ mobility:'staffingScoreMobility',
+ economics:'staffingScoreEconomics',
+};
 /** Measure the exact need period using all authorized commitments. */
-export function ResourceStaffingCandidates({matches,people,sources,assignments,actual,orgId,organizationId,contextReady,period,resourceId,projects}:{
+export function ResourceStaffingCandidates({matches,people,sources,assignments,actual,orgId,organizationId,contextReady,period,resourceId,projects,profiles}:{
  matches:readonly Match[];people:readonly WorkforcePerson[];sources:ResourceSources;
  assignments:readonly ResourceAssignment[];actual:readonly ResourceTimeEntry[];orgId:string;organizationId:string;contextReady:boolean;
  period:{from:string;to:string};resourceId:string|null;
  projects:readonly {id:string;organization_id:string;code:string;name:string}[];
+ profiles:ReadonlyMap<string,StaffingProfileEvidence>;
 }){
  const cap=useResourceCapabilities();
  const search=useSearchParams();
@@ -38,6 +79,8 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
  const language=useP6SelectorLanguage();
  const locale=language==='EN'?'en':'fr';
  const copy=candidatesCopy[locale];
+ const scoring=scoreCopy[locale];
+ const [weights,setWeights]=useWorkspaceQuery(staffingScoreDefaultWeights,scoreWeightAliases);
  const needCopy=staffingNeedCopy(language);
  const priorities:Record<string,string>=needCopy.priorities;
  const projectLabels=useMemo(()=>new Map(projects.filter(project=>project.organization_id===organizationId).map(project=>[project.id,[project.code,project.name].filter(Boolean).join(' · ')])),[projects,organizationId]);
@@ -58,15 +101,55 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
    const measured=person?cache.get(key)??null:null;
    const decision=staffingCandidateDecision(match.qualification,measured,match.remaining);
    const mission=resourceId?staffingCandidateMissionFit(decision,measured?.mobilisable??null):null;
-   return {...match,id:`${match.staffing_need_id}:${match.employee_id}`,measured,decision,mission};
+   const score=readScoped?staffingCandidateScore(decision,profiles.get(match.employee_id)??null,weights):null;
+   return {...match,id:`${match.staffing_need_id}:${match.employee_id}`,measured,decision,mission,score};
   });
   return resourceId?candidates.flatMap(candidate=>candidate.mission?[{...candidate,mission:candidate.mission}]:[])
    .sort((a,b)=>compareStaffingCandidateMissions(a.mission,b.mission)):candidates;
- },[matches,people,sources,assignments,actual,organizationId,period,resourceId,readScoped]);
+ },[matches,people,sources,assignments,actual,organizationId,period,resourceId,readScoped,profiles,weights]);
  const hoursAfter=(row:typeof rows[number])=>row.mission?.hoursAfter??null;
  const diagnostic=(row:typeof rows[number])=>`${copy[row.decision.capacity]} · ${copy[row.decision.skill]}`;
  const hours=(value:number|null)=>formatP6Metric(value,{unit:'hours',locale,precision:2});
  const date=(value:string)=>formatP6Date(value,{locale});
+ const scoreNumber=(value:number)=>formatP6Number(value,{locale,precision:1});
+ const scoreSummary=(row:typeof rows[number])=>{
+  const score=row.score;
+  if(!score?.configured)return score?scoring.invalid:scoring.unavailable;
+  if(score.provenPoints===null||score.coverage===null)return scoring.unavailable;
+  if(score.complete)return `${scoreNumber(score.provenPoints)}/100`;
+  return `${scoring.depth} ${scoreNumber(score.provenPoints)}/100 · ${scoring.coverage} ${scoreNumber(score.coverage)} %`;
+ };
+ const scoreDetails=(row:typeof rows[number])=>row.score?.configured
+  ?<details className="space-y-2">
+    <summary className="cursor-pointer">{scoreSummary(row)}</summary>
+    <ul className="space-y-1">
+     {row.score.breakdown.map(criterion=><li key={criterion.key}>
+      {scoring.criteria[criterion.key]} · {criterion.state==='notApplicable'?scoring.notApplicable
+       :criterion.normalizedWeight===null?scoring.unverified
+       :`${criterion.points===null?scoring.unverified:scoreNumber(criterion.points)} / ${scoreNumber(criterion.normalizedWeight)}`}
+     </li>)}
+    </ul>
+   </details>:scoreSummary(row);
+ const weightControls=readScoped?<details className="rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-700">
+  <summary className="cursor-pointer text-sm font-medium">{scoring.weights}</summary>
+  <form className="mt-3 space-y-3" key={staffingScoreCriteria.map(key=>weights[key]).join('/')} onSubmit={event=>{
+   event.preventDefault();
+   const form=new FormData(event.currentTarget);
+   setWeights(Object.fromEntries(staffingScoreCriteria.map(key=>[key,String(form.get(key)??'')])));
+  }}>
+   <p className="text-sm">{scoring.weightsHelp}</p>
+   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+    {staffingScoreCriteria.map(key=><label key={key} className="space-y-1 text-sm">
+     <span>{scoring.criteria[key]}</span>
+     <input className={goldenInputClassName} name={key} type="number" min={0} max={100} step={1} required defaultValue={weights[key]}/>
+    </label>)}
+   </div>
+   <div className="flex flex-wrap gap-2">
+    <P6Button type="submit">{scoring.apply}</P6Button>
+    <P6Button onClick={()=>setWeights(Object.fromEntries(staffingScoreCriteria.map(key=>[key,''])))}>{scoring.reset}</P6Button>
+   </div>
+  </form>
+ </details>:null;
  const activity=(row:typeof rows[number])=>{
   if(!row.decision.scope||!readScoped)return null;
   const scope=new URLSearchParams(search.toString());
@@ -80,7 +163,7 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
    {prepareHref&&<Link href={prepareHref} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.prepareAssignment}</Link>}
   </div>;
  };
- return <P6DataTable label={resourceId?copy.resourceTitle:copy.title} rows={rows} contextKey={resourceId?"staffing-resource-missions":"staffing-candidates"} canCopy={cap.canExport} canExport={cap.canExport}
+ return <div className="space-y-3">{weightControls}<P6DataTable label={resourceId?copy.resourceTitle:copy.title} rows={rows} contextKey={resourceId?"staffing-resource-missions":"staffing-candidates"} canCopy={cap.canExport} canExport={cap.canExport}
   legend={resourceId?`${date(period.from)} → ${date(period.to)} · ${copy.resourceLegend}`:copy.legend} emptyTitle={resourceId?copy.resourceEmpty:copy.noCandidate} actions={activity} columns={[
    {key:'resource',label:copy.resource,value:r=>r.full_name,filter:{kind:'text'}},
    {key:'need',label:copy.need,value:r=>r.staffing_need_title,filter:{kind:'text'}},
@@ -98,6 +181,7 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
    {key:'available',label:copy.available,value:r=>r.measured?.mobilisable??null,render:r=>hours(r.measured?.mobilisable??null)},
    {key:'skills',label:copy.skills,value:r=>r.decision.required&&r.decision.matched!==null
     ?`${formatP6Number(r.decision.matched,{locale})}/${formatP6Number(r.decision.required,{locale})}`:copy.unknown},
+   {key:'score',label:scoring.label,value:scoreSummary,render:scoreDetails,sortable:false},
    {key:'diagnostic',label:copy.diagnostic,value:diagnostic,render:r=><P6SemanticBadge label={diagnostic(r)} tone="neutral"/>,filter:{kind:'text'}},
   ]}
   renderCard={r=><article className="space-y-3 rounded-lg border p-4"><h3 className="font-semibold">{r.full_name}</h3>
@@ -106,7 +190,8 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
    <p className="text-sm">{copy.demand} {hours(r.decision.demand)} · {copy.remaining} {hours(r.decision.remaining)} · {copy.available} {hours(r.measured?.mobilisable??null)}</p>
    {resourceId&&<p className="text-sm">{copy.hoursAfter} {hours(hoursAfter(r))}</p>}
    <p className="text-sm">{diagnostic(r)}</p>
+   {scoreDetails(r)}
    {activity(r)}
   </article>}
- />;
+ /></div>;
 }

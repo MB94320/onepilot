@@ -4,7 +4,17 @@ import {resourceAnalysisPeriod} from './resourceAnalysisPeriod.ts';
 import {staffingAssignmentPeriodIssue} from './resourceStaffing.ts';
 import {staffingNeedHref,staffingRecordId,visibleStaffingNeed} from './staffingRecordNavigation.ts';
 
-export type CandidateNeed = {id:string;project_id:string;start_date:string;end_date:string;requested_hours:unknown;staffing_status:string;priority?:string};
+export type CandidateNeed = {
+ id:string;
+ project_id:string;
+ start_date:string;
+ end_date:string;
+ requested_hours:unknown;
+ staffing_status:string;
+ priority?:string;
+ requested_job_id?:string|null;
+ requested_function_id?:string|null;
+};
 export type CandidateSkillMatch = {
  organization_id:string;
  staffing_need_id:string;

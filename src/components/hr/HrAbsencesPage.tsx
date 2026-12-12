@@ -29,7 +29,7 @@ import HrCanonicalAbsenceForm from './HrCanonicalAbsenceForm';
 import {ResourceFormShell} from './ResourceFormShell';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {p6MeasuredNumber} from '@/lib/p6-ui/formatters';
-import {resourceAbsenceChartCounts,resourceAbsenceRegisterError,resourceAbsenceProjectionMode,resourceAbsenceBalanceIndicators,resourceAbsenceBalanceScope,resourceAbsenceDecisionAllowed,resourceAbsenceDecisionOutcome,resourceAbsenceDecisionReadback,resourceAbsenceDecisionSelection,resourceAbsenceStatusTone,type AbsenceDecisionAttempt,type ResourceAbsenceDecisionAction} from '@/lib/hr/resourceAbsencePresentation';
+import {resourceAbsenceChartCounts,resourceAbsenceRegisterError,resourceAbsenceProjectionMode,resourceAbsenceBalanceAvailable,resourceAbsenceBalanceIndicators,resourceAbsenceBalanceScope,resourceAbsenceDecisionAllowed,resourceAbsenceDecisionOutcome,resourceAbsenceDecisionReadback,resourceAbsenceDecisionSelection,resourceAbsenceStatusTone,type AbsenceDecisionAttempt,type ResourceAbsenceDecisionAction} from '@/lib/hr/resourceAbsencePresentation';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import type {LanguageCode} from '@/config/translations';
 import {getHrAbsenceCopy,hrAbsenceAmount,hrAbsenceDate,hrAbsenceDecisionError,hrAbsenceStatusLabel,hrAbsenceText,hrAbsenceTypeLabel,hrAbsenceUnitLabel,selectedHrAbsence} from './HrAbsenceCopy';
@@ -280,6 +280,8 @@ function HrAbsencesWorkspace({orgId,tenant,account}:{orgId:string;tenant:ReturnT
        balanceAmount('accrued','accrued_amount',copy.balancesTable.accrued),
        balanceAmount('consumed','consumed_amount',copy.balancesTable.consumed),
        balanceAmount('pending','pending_amount',copy.balancesTable.pending),
+       {key:'available',label:copy.balancesTable.available,value:resourceAbsenceBalanceAvailable,filter:{kind:'number'},
+        displayValue:row=>hrAbsenceAmount(resourceAbsenceBalanceAvailable(row),language)},
        {key:'unit',label:copy.balancesTable.unit,value:r=>hrAbsenceUnitLabel(absenceType.get(String(r.absence_type_id))?.unit,language)},
        balanceAmount('adjustment','adjustment_amount',copy.balancesTable.adjustment,true),
        balanceAmount('annual','annual_entitlement',copy.balancesTable.annual,true),
