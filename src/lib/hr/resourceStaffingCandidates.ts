@@ -3,6 +3,7 @@ import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
 import {resourceAnalysisPeriod} from './resourceAnalysisPeriod.ts';
 import {staffingAssignmentPeriodIssue} from './resourceStaffing.ts';
 import {staffingNeedHref,staffingRecordId,visibleStaffingNeed} from './staffingRecordNavigation.ts';
+import type {StaffingScheduledWork,StaffingWorkFit,StaffingWorkWindowEvidence} from './staffingWorkDemand.ts';
 
 export type CandidateNeed = {
  id:string;
@@ -14,6 +15,7 @@ export type CandidateNeed = {
  priority?:string;
  requested_job_id?:string|null;
  requested_function_id?:string|null;
+ work?:StaffingScheduledWork;
 };
 export type CandidateSkillMatch = {
  organization_id:string;
@@ -26,6 +28,7 @@ export type CandidateSkillMatch = {
  matched_skill_count:unknown;
  unknown_skill_count?:unknown;
  skill_match_rate:unknown;
+ workWindowEvidence?:readonly StaffingWorkWindowEvidence[];
 };
 
 function nonnegative(value:unknown){
@@ -123,12 +126,20 @@ export function staffingCandidateRemaining(
 export function staffingCandidateDecision(
  basis:ReturnType<typeof staffingCandidateScope>,availability:{mobilisable:number|null;eligible:boolean}|null,
  remaining:number|null,
+ workFit?:StaffingWorkFit,
 ){
  const available=p6MeasuredNumber(availability?.mobilisable);
+ // Period commitments cannot allocate individual occurrences of a partially covered recurrence.
+ const work=workFit?.state==='verified'&&remaining!==basis.demand?
+  {...workFit,state:'unverified' as const,travelMinutes:null}:workFit;
  const capacity=basis.demand===null?'demandUnknown':remaining===null?'remainingUnknown':remaining===0?'needCovered'
   :!availability?'capacityUnknown':!availability.eligible?'notEligible':available===null?'capacityUnknown'
-  :Math.round(available*100)<Math.round(remaining*100)?'capacityGap':'capacityCovered';
- return {...basis,capacity,remaining} as const;
+  :Math.round(available*100)<staffingProposedHours(remaining,work)?'capacityGap':'capacityCovered';
+ return {...basis,capacity,remaining,...(work?{work}:{})} as const;
+}
+
+function staffingProposedHours(remaining:number,work:StaffingWorkFit|undefined){
+ return Math.round(remaining*100)+Math.ceil((work?.travelMinutes??0)*100/60);
 }
 
 /** The dated sources must cover both the need and the full duration of
@@ -144,7 +155,8 @@ export function staffingCandidateWithinPeriod(
 }
 
 export function staffingCandidateMeasuredFit(decision:ReturnType<typeof staffingCandidateDecision>){
- return decision.capacity==='capacityCovered'&&['skillCovered','noRequirements'].includes(decision.skill);
+ return decision.capacity==='capacityCovered'&&['skillCovered','noRequirements'].includes(decision.skill)&&
+  (!decision.scope?.work||decision.work?.state==='verified');
 }
 
 const missionPriorities=['critical','high','normal','low'];
@@ -155,7 +167,7 @@ export function staffingCandidateMissionFit(
  const {scope,remaining}=decision;
  if(!scope||remaining===null||mobilisable===null||!staffingCandidateMeasuredFit(decision))return null;
  const availableHourHundredths=Math.round(mobilisable*100);
- const needHourHundredths=Math.round(remaining*100);
+ const needHourHundredths=staffingProposedHours(remaining,decision.work);
  if(!Number.isSafeInteger(availableHourHundredths)||!Number.isSafeInteger(needHourHundredths)||
   needHourHundredths<=0||availableHourHundredths<needHourHundredths)return null;
 

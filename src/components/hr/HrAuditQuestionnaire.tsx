@@ -2,50 +2,35 @@
 
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { GoldenFormField } from '@/components/golden/GoldenForms';
-import { goldenDatasetSelectClassName, goldenInputClassName } from '@/components/golden/GoldenPage';
 import { P6BusinessForm } from '@/components/p6/P6BusinessForm';
 import {
-  P6Accordion, P6Button, P6CoverageNotice, P6Loading, P6PropertyGrid, P6SemanticBadge,
+  P6Button, P6CoverageNotice, P6Loading, P6PropertyGrid,
 } from '@/components/p6/P6Primitives';
-import { hrAuditQuestionEnglish } from '@/lib/hr/hrAuditReferenceEnglish';
 import { formatP6Number } from '@/lib/p6-ui/formatters';
-import { type AuditAnswer } from '@/lib/projects/auditAssessment';
+import HrAuditMatrix, { type HrAuditMatrixTemplate, type MatrixSaved, type MatrixValues } from './HrAuditMatrix';
 import HrAuditReportActions from './HrAuditReportActions';
 import { useHrAuditReview } from './useHrAuditReview';
 import { useHrAuditCorrectiveActions } from './useHrAuditCorrectiveActions';
 
 type Translate = (fr: string, en: string) => string;
-type Level = AuditAnswer | '';
-type ResponseValues = { answer: Level; comment: string; evidence: string; finding: string };
-type Draft = ResponseValues & { questionId: string; revision: number };
-type Saved = { questionId: string; revision: number; answer: AuditAnswer; comment: string | null;
-  evidence: string | null; finding: string | null; status: string };
+type Draft = MatrixValues & { questionId: string; revision: number };
 type ResponseData = {
   auditId: string;
   canWrite: boolean;
-  responses: Saved[];
+  responses: MatrixSaved[];
   assessment: {
     applicable: number;
     answered: number;
     nonApplicableCount: number;
     provisionalScore: number | null;
+    score?: number | null;
+    criticalQuestions?: number;
     openActions: number;
+    overdueActions?: number;
+    effectiveActions?: number;
   };
 };
-type AuditQuestion = { id: string; code: string; theme_id: string; question_text: string;
-  conformity_criteria: string; evidence_examples: string };
-export type HrAuditQuestionnaireRecord = {
-  id: string;
-  date: string;
-  scope: string | null;
-  template: {
-    id: string;
-    version: number;
-    themes: { id: string; name: string; name_en: string }[];
-    questions: AuditQuestion[];
-  };
-};
+export type HrAuditQuestionnaireRecord = { id: string; date: string; scope: string | null; template: HrAuditMatrixTemplate };
 
 class ResponseRequestError extends Error {
   constructor(message: string, readonly status: number) {
@@ -53,15 +38,11 @@ class ResponseRequestError extends Error {
   }
 }
 
-const labels: Record<Level, readonly [string, string]> = {
-  '': ['Non évalué', 'Not assessed'],
-  yes: ['Conforme', 'Compliant'],
-  partial: ['Partiellement conforme', 'Partly compliant'],
-  no: ['Non conforme', 'Noncompliant'],
-  na: ['Non applicable', 'Not applicable'],
-};
+const labels = {
+  yes: ['OUI', 'YES'], partial: ['PARTIEL', 'PARTIAL'], no: ['NON', 'NO'], na: ['N/A', 'N/A'],
+} as const;
 
-function savedDraft(questionId: string, saved?: Saved): Draft {
+function savedDraft(questionId: string, saved?: MatrixSaved): Draft {
   return {
     questionId, revision: saved?.revision ?? 0, answer: saved?.answer ?? '',
     comment: saved?.comment ?? '', evidence: saved?.evidence ?? '', finding: saved?.finding ?? '',
@@ -89,45 +70,6 @@ async function auditResponses(url: string, t: Translate, request?: RequestInit):
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) throw new ResponseRequestError(requestError(response, result ?? {}, t), response.status);
   return result as ResponseData;
-}
-
-function ResponseFields({ value, t, onChange }: { value: Draft; t: Translate; onChange: (patch: Partial<ResponseValues>) => void }) {
-  const requiredJustification = value.answer === 'na';
-  return <div className="space-y-2">
-    <GoldenFormField label={t('Réponse', 'Response')}>
-      <select className={goldenDatasetSelectClassName} value={value.answer}
-        onChange={event => onChange({ answer: event.target.value as Level })}>
-        <option value="" disabled={value.revision > 0}>{t(...labels[''])}</option>
-        <option value="yes">{t(...labels.yes)}</option>
-        <option value="partial">{t(...labels.partial)}</option>
-        <option value="no">{t(...labels.no)}</option>
-        <option value="na">{t(...labels.na)}</option>
-      </select>
-    </GoldenFormField>
-    {value.answer && <div className="grid gap-3 md:grid-cols-2">
-      <GoldenFormField label={t('Référence de preuve', 'Evidence reference')}>
-        <input className={goldenInputClassName} maxLength={500} value={value.evidence}
-          onChange={event => onChange({ evidence: event.target.value })} />
-        <span className="block text-xs text-slate-500">{t('Facultatif. Indiquez une référence existante, sans joindre de données personnelles.',
-          'Optional. Enter an existing reference and avoid including personal data.')}</span>
-      </GoldenFormField>
-      <GoldenFormField label={t('Constat', 'Finding')}>
-        <input className={goldenInputClassName} maxLength={2000} value={value.finding}
-          onChange={event => onChange({ finding: event.target.value })} />
-        <span className="block text-xs text-slate-500">{t('Facultatif. Décrivez le résultat observé de façon factuelle.',
-          'Optional. Describe the observed result factually.')}</span>
-      </GoldenFormField>
-      <GoldenFormField className="md:col-span-2" required={requiredJustification}
-        label={requiredJustification ? t('Justification de l’exclusion', 'Exclusion justification') : t('Commentaire', 'Comment')}>
-        <textarea className={goldenInputClassName + ' min-h-16 py-2'} rows={2} maxLength={2000}
-          value={value.comment} onChange={event => onChange({ comment: event.target.value })} />
-        <span className="block text-xs text-slate-500">{requiredJustification
-          ? t('Obligatoire. Expliquez pourquoi ce contrôle ne s’applique pas au périmètre.',
-            'Required. Explain why this control does not apply to the scope.')
-          : t('Facultatif. Précisez le contexte du constat.', 'Optional. Describe the context of the finding.')}</span>
-      </GoldenFormField>
-    </div>}
-  </div>;
 }
 
 export default function HrAuditQuestionnaire({ record, endpoint, orgId, english, onClose, onSaved }: {
@@ -192,7 +134,7 @@ export default function HrAuditQuestionnaire({ record, endpoint, orgId, english,
     }
   }
 
-  function edit(questionId: string, patch: Partial<ResponseValues>) {
+  function edit(questionId: string, patch: Partial<MatrixValues>) {
     setSavedNotice(false);
     setDrafts(previous => {
       const current = savedDraft(questionId, responses.get(questionId));
@@ -208,53 +150,31 @@ export default function HrAuditQuestionnaire({ record, endpoint, orgId, english,
     });
   }
 
-  const questionnaire = record.template.themes.map(theme =>
-    <P6Accordion key={theme.id} title={english ? theme.name_en : theme.name}>
-      <ol className="divide-y divide-slate-200 dark:divide-slate-700">
-        {record.template.questions.filter(question => question.theme_id === theme.id).map(question => {
-          const translation = english && record.template.id === 'P6ONE_HR_AUDIT' && record.template.version === 1
-            ? hrAuditQuestionEnglish[question.code as keyof typeof hrAuditQuestionEnglish] : undefined;
-          const [label, criteria, evidence] = translation ?? [
-            question.question_text, question.conformity_criteria, question.evidence_examples,
-          ];
-          const prior = responses.get(question.id);
-          const value = drafts[question.id] ?? savedDraft(question.id, prior);
-          const conflict = conflicts.has(question.id);
-          const readOnly = !data?.canWrite || prior?.status === 'validated';
-          return <li key={question.id} className="space-y-2 py-3 text-sm first:pt-0 last:pb-0">
-            <h3 className="font-semibold"><span className="me-2 text-xs text-slate-500">{question.code}</span>{label}</h3>
-            <dl className="space-y-2">
-              <div><dt className="font-medium">{t('Attendus de conformité', 'Conformity criteria')}</dt><dd>{criteria}</dd></div>
-              <div><dt className="font-medium">{t('Exemples de preuves', 'Evidence examples')}</dt><dd>{evidence}</dd></div>
-            </dl>
-            {conflict && <P6CoverageNotice tone="warning" title={t('Réponse modifiée depuis l’ouverture', 'Response changed since opening')}
-              action={<P6Button onClick={() => discard(question.id)}>{t('Reprendre la réponse enregistrée', 'Use the saved response')}</P6Button>}>
-              {t('Réponse enregistrée', 'Saved response')} · {t(...labels[prior?.answer ?? ''])}
-            </P6CoverageNotice>}
-            {prior?.status === 'validated' && <P6SemanticBadge
-              label={t('Revue validée', 'Review validated')} semanticValue="validated" tone="success" />}
-            {!readOnly ? <ResponseFields value={value} t={t} onChange={patch => edit(question.id, patch)} />
-              : data && <>
-                <P6SemanticBadge label={t(...labels[prior?.answer ?? ''])} tone="neutral" />
-                {prior && <P6PropertyGrid columns={2} items={[
-                  { label: t('Référence de preuve', 'Evidence reference'), value: prior.evidence },
-                  { label: t('Constat', 'Finding'), value: prior.finding },
-                  { label: prior.answer === 'na' ? t('Justification', 'Justification') : t('Commentaire', 'Comment'), value: prior.comment },
-                ]} />}
-              </>}
-            {prior && review.control({
-              questionId: prior.questionId, revision: prior.revision, title: label, answer: t(...labels[prior.answer]),
-              evidence: prior.evidence, finding: prior.finding, comment: prior.comment,
-            }, Boolean(drafts[question.id]))}
-            {prior && corrective.control(
-              { questionId: prior.questionId, revision: prior.revision, code: question.code },
-              ['no','partial'].includes(prior.answer) && Boolean(prior.finding?.trim()),
-              Boolean(drafts[question.id]),
-            )}
-          </li>;
-        })}
-      </ol>
-    </P6Accordion>);
+  const questionnaire = <HrAuditMatrix template={record.template} responses={responses} english={english}
+    related={corrective.forQuestion}
+    row={id => {
+      const prior = responses.get(id);
+      const value = drafts[id] ?? savedDraft(id, prior);
+      return {
+        value, revision: value.revision, readOnly: !data?.canWrite || prior?.status === 'validated',
+        conflict: conflicts.has(id), onChange: patch => edit(id, patch), discard: () => discard(id),
+      };
+    }}
+    renderReview={(id, label) => {
+      const prior = responses.get(id);
+      return prior && review.control({
+        questionId: id, revision: prior.revision, title: label, answer: t(labels[prior.answer][0], labels[prior.answer][1]),
+        evidence: prior.evidence, finding: prior.finding, comment: prior.comment,
+      }, Boolean(drafts[id]));
+    }}
+    renderCorrective={id => {
+      const prior = responses.get(id);
+      const question = record.template.questions.find(item => item.id === id);
+      return prior && question && corrective.control(
+        { questionId: id, revision: prior.revision, code: question.code },
+        ['no','partial'].includes(prior.answer) && Boolean(prior.finding?.trim()), Boolean(drafts[id]),
+      );
+    }} />;
 
   return <div className="space-y-3">
     <P6PropertyGrid columns={2} items={[
@@ -266,7 +186,12 @@ export default function HrAuditQuestionnaire({ record, endpoint, orgId, english,
         value: assessment.provisionalScore === null ? t('Non évalué', 'Not assessed') : formatScore(assessment.provisionalScore) },
       { label: t('Couverture des questions applicables', 'Coverage of applicable questions'),
         value: assessment.applicable ? `${assessed} / ${assessment.applicable}` : t('Non applicable', 'Not applicable') },
+      { label: t('Score global', 'Overall score'), value: assessment.score == null
+        ? t('Évaluation incomplète', 'Assessment incomplete') : formatScore(assessment.score) },
+      { label: t('Écarts critiques', 'Critical gaps'), value: assessment.criticalQuestions ?? '—' },
       { label: t('Actions Qualité ouvertes', 'Open Quality actions'), value: assessment.openActions },
+      { label: t('Actions en retard', 'Overdue actions'), value: assessment.overdueActions ?? '—' },
+      { label: t('Actions efficaces', 'Effective actions'), value: assessment.effectiveActions ?? '—' },
     ]} />}
     {corrective.error}
     {corrective.success}

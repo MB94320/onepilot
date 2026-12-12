@@ -159,9 +159,9 @@ test('the skill action and staffing filter retain tenant and source gates',()=>{
  const library=readFileSync(new URL('../../src/components/hr/ResourceSkillLibraryWorkspace.tsx',import.meta.url),'utf8');
  const needs=readFileSync(new URL('../../src/components/hr/ResourceStaffingNeeds.tsx',import.meta.url),'utf8');
  assert.match(library,/requirementsAvailable&&active\?\.id===organizationId&&allowedModules\.includes\('resources'\)/);
- assert.match(library,/staffingSkillNeedsHref\(active\.slug\|\|active\.id,selected\.id,staffingContext\?\?undefined,\{view,search:new URLSearchParams\(search.toString\(\)\)\}\)/);
+ assert.match(library,/staffingSkillNeedsHref\(active\.slug\|\|active\.id,selected\.id,staffingContext\?\?undefined,\{view:view==='versatility'\?'matrix':view,search:new URLSearchParams\(search.toString\(\)\)\}\)/);
  assert.match(needs,/useWorkspaceQuery\(\{staffingNeedId:'',staffingSkillId:'',\.\.\.staffingSkillSourceDefaults\}\)/);
- assert.match(needs,/staffingNeedsSkillScope\(data\?\.needs\?\?\[\],data\?\.links\?\?\[\],data\?\.skills\?\?\[\],requestedSkill,data\?\.canonicalRequirementsAvailable===true\)/);
+ assert.match(needs,/staffingNeedsSkillScope\(projectReturnRequested\?visibleNeeds\.filter\(resourceSkillNeedIsOpen\):visibleNeeds,data\?\.links\?\?\[\],data\?\.skills\?\?\[\],requestedSkill,data\?\.canonicalRequirementsAvailable===true\)/);
  assert.match(needs,/skillScope\.skill&&!skillScope\.unavailable&&active\?\.id===organizationId&&allowedModules\.includes\('resources'\)/);
  assert.match(needs,/staffingProject===projectId/);
  assert.match(needs,/staffingSkillCatalogueHref\(orgId,skillScope\.skill\.id,skillReturnContext\?\?undefined,returnValues\)/);

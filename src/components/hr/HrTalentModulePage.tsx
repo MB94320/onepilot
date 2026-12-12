@@ -130,7 +130,7 @@ const emptyFilters: FilterValue = {
 };
 const talentWorkspaceDefaults={...emptyFilters,tab:'main',library_view:'resource',library_skill:'',library_origin:'',skill_resource:'',skill_scope:'applicable',skill_project:'all',skill_page:'0',library_search:''};
 const skillsWorkspaceDefaults={...talentWorkspaceDefaults,tab:'library'};
-const skillLibraryViews=['resource','matrix','catalog'] as const;
+const skillLibraryViews=['resource','matrix','versatility','catalog'] as const;
 
 const ResourceSkillsMap=dynamic(()=>import('./ResourceSkillsMap').then(module=>module.ResourceSkillsMap));
 const selectClassName = goldenDatasetSelectClassName;
@@ -941,11 +941,11 @@ function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; m
   const skills=moduleKey==='skills';
   const { orgId } = use(params);
   const [workspace,setWorkspace]=useWorkspaceQuery(moduleKey==='skills'?skillsWorkspaceDefaults:talentWorkspaceDefaults);
-  const openSkillWorkspace=(employeeId='')=>setWorkspace({tab:'library',library_view:'resource',library_skill:'',library_origin:'',skill_resource:employeeId,skill_scope:'catalog',skill_project:'all',skill_page:'0',library_search:''});
+  const openSkillWorkspace=(employeeId='',library_origin:''|'matrix'|'versatility'='')=>setWorkspace({tab:'library',library_view:'resource',library_skill:'',library_origin,skill_resource:employeeId,skill_scope:'catalog',skill_project:'all',skill_page:'0',library_search:''});
   const filters:FilterValue=workspace;
   const setFilters=(filters:FilterValue)=>setWorkspace(filters);
   const activeTab=(['main','assessments','graphs','library','alerts'].includes(workspace.tab)?workspace.tab:'main') as TabKey;
-  const setActiveTab=(tab:TabKey)=>setWorkspace({tab,...(workspace.library_origin==='radar'?{library_skill:'',library_origin:''}:{})});
+  const setActiveTab=(tab:TabKey)=>setWorkspace({tab,...(workspace.library_origin?{library_skill:'',library_origin:''}:{})});
   const openRadarSkill=(library_skill:string)=>setWorkspace({tab:'library',library_view:'catalog',library_skill,library_origin:'radar'});
   const returnToRadar=()=>setWorkspace({tab:'graphs',library_skill:'',library_origin:''});
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -1016,10 +1016,12 @@ function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; m
   ];
 
   const libraryView=skillLibraryViews.find(view=>view===workspace.library_view)??'resource';
+  const matrixOrigin=libraryView==='resource'&&(workspace.library_origin==='matrix'||workspace.library_origin==='versatility')
+   ?workspace.library_origin:null;
   const skillTabs=[...tabs,...skillLibraryViews.map(view=>({key:'library:'+view,label:skillCopy.tabs[view]}))];
   function changeSkillView(value:string){
     const library=skillLibraryViews.find(view=>'library:'+view===value);
-    if(library)setWorkspace({tab:'library',library_view:library,...(library!=='catalog'&&workspace.library_origin==='radar'?{library_skill:'',library_origin:''}:{})});
+    if(library)setWorkspace({tab:'library',library_view:library,...(library!=='catalog'||workspace.library_origin!=='radar'?{library_skill:'',library_origin:''}:{})});
     else setActiveTab(value as TabKey);
   }
   return (
@@ -1039,6 +1041,8 @@ function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; m
         ]}
         recommendations={["Mettre à jour les compétences au moins une fois par an et en sortie de projet.", "Relier les écarts aux entretiens, formations, staffing et projets.", "Archiver uniquement après validation RH/manager et contrôle qualité."]}
       />} actions={<>
+            {deferredSkills&&matrixOrigin&&<P6Button disabled={skillsEditing} disabledReason={skillCopy.finishEditing}
+              onClick={()=>setWorkspace({library_view:matrixOrigin,library_origin:''})}>{skillCopy.returnToMatrix}</P6Button>}
             <ResourceHistoryAction organizationId={data.organization.id} employeeId={(deferredSkills?workspace.skill_resource:filters.resource)==="all"?undefined:(deferredSkills?workspace.skill_resource:filters.resource)||undefined} entityTypes={skills?["skill_assessment"]:["review","review_cycle"]} subtitle={skills?skillCopy.history:"Événements des entretiens et campagnes dans le périmètre visible."}/>
 
             <P6Button variant="primary" disabled={!capabilities.canWrite||skillsEditing} disabledReason={skills?skillsEditing?skillCopy.finishEditing:skillCopy.writeRequired:'L’autorisation d’écriture Ressources est requise.'} onClick={() => { if(capabilities.canWrite){if(skills)openSkillWorkspace(filters.resource==='all'?'':filters.resource);else{setSelectedReview(null);setShowCreateModal(true);}} }}><Plus className="h-4 w-4" />{skills?skillCopy.start:config.newLabel}</P6Button>
@@ -1067,7 +1071,7 @@ function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; m
         organizationId={data.organization.id} people={data.employees} assessments={data.rows} catalog={data.catalog}
         eligible={assessmentScope==='all'} canExport={capabilities.canExport}
         onOpenMatrix={()=>setWorkspace({tab:'library',library_view:'matrix',library_skill:'',library_origin:''})}/>}
-      {activeTab === "library" && <ResourceSkillLibraryWorkspace onOpenResource={openSkillWorkspace} organizationId={data.organization.id} view={libraryView} requirementsAvailable={data.canonicalRequirementsAvailable} allCatalog={data.catalog} onReturnToRadar={libraryView==='catalog'&&workspace.library_origin==='radar'?returnToRadar:undefined} onEditingChange={setSkillsEditing} onSaved={async()=>{await Promise.all([queryClient.invalidateQueries({queryKey:["hr-talent-module","skills",orgId]}, {throwOnError:true}),queryClient.invalidateQueries({queryKey:["rh-skill-matrix-observations",data.organization.id]})]);}} catalog={visibleLibraryCatalog} rows={data.rows} people={data.employees} needs={data.needs} links={data.needSkills}/>}
+      {activeTab === "library" && <ResourceSkillLibraryWorkspace onOpenResource={employeeId=>openSkillWorkspace(employeeId,libraryView==='matrix'||libraryView==='versatility'?libraryView:'')} organizationId={data.organization.id} view={libraryView} requirementsAvailable={data.canonicalRequirementsAvailable} allCatalog={data.catalog} onReturnToRadar={libraryView==='catalog'&&workspace.library_origin==='radar'?returnToRadar:undefined} onEditingChange={setSkillsEditing} onSaved={async()=>{await Promise.all([queryClient.invalidateQueries({queryKey:["hr-talent-module","skills",orgId]}, {throwOnError:true}),queryClient.invalidateQueries({queryKey:["rh-skill-matrix-observations",data.organization.id]})]);}} catalog={visibleLibraryCatalog} rows={data.rows} people={data.employees} needs={data.needs} links={data.needSkills}/>}
       {activeTab === "alerts" && <AlertsPanel moduleKey={moduleKey} rows={filteredRows} onOpen={row=>{if(moduleKey==='skills')openSkillWorkspace(row.employee_id);else{setSelectedReview(row);setShowCreateModal(true);}}} />}
     </P6PageShell>
   );

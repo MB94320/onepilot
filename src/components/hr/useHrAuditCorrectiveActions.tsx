@@ -19,7 +19,7 @@ import HrAuditActionEffectivenessForm from './HrAuditActionEffectivenessForm';
 type Translate = (fr: string, en: string) => string;
 type Selection = { questionId: string; revision: number; code: string };
 type Action = { id: string; questionId: string; number: string; title: string; dueDate: string | null;
-  owner: string | null; status: string; canReview?: boolean };
+  owner: string | null; status: string; effective?: boolean; canReview?: boolean };
 type ActionList = { auditId: string; canCreate: boolean; actions: Action[] };
 
 function message(code: string | undefined, t: Translate) {
@@ -171,6 +171,7 @@ export function useHrAuditCorrectiveActions({
 
   return {
     control,
+    forQuestion: (id: string) => actions.get(id) ?? [],
     error: query.isError && <P6CoverageNotice tone="warning" title={t('Actions correctives indisponibles', 'Corrective actions unavailable')}
       action={<P6Button onClick={() => void query.refetch()}>{t('Réessayer', 'Retry')}</P6Button>}>
       {query.error.message}

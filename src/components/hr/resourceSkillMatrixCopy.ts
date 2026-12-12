@@ -6,7 +6,7 @@ const fr={
  allMeasures:'Toutes les mesures',gaps:'Écarts prouvés',unknown:'Couverture non prouvée',
  columns:'Colonnes ressources',resources:(count:string)=>`${count} ressources`,previous:'Précédent',next:'Suivant',
  summary:(people:number,page:string,pages:string,skills:number)=>`${formatP6Number(people,{locale:'fr'})} ${people>1?'ressources':'ressource'} · page ${page}/${pages} · ${formatP6Number(skills,{locale:'fr'})} ${skills>1?'compétences':'compétence'}`,
- dimensions:{initial:'Niveau initial',current:'Niveau actuel et validation',target:'Niveau cible',required:'Exigence Staffing',gap:'Écart à l’exigence'},
+ dimensions:{initial:'Niveau initial',declared:'Niveau déclaré',current:'Niveau actuel et validation',validated:'Niveau validé',target:'Niveau cible',required:'Exigence Staffing',gap:'Écart à l’exigence'},
  legend:'Initial, actuel, cible et exigence sont distincts. Le niveau actuel est qualifié par son état de validation. N0 est une mesure explicite. L’exigence correspond au niveau maximal des besoins Staffing ouverts du périmètre.',
  requirementsUnavailable:'Comparaison Staffing indisponible',requirementsDetail:'La source des exigences ne peut pas être confirmée pour cette comparaison.',
  projectUnavailable:'Projet indisponible',projectDetail:'Le projet sélectionné ne figure pas parmi les besoins ouverts accessibles.',
@@ -21,6 +21,7 @@ const fr={
  },
  versatilityCoverage:(proven:string,assessed:string,total:string,chapters:string)=>`${proven} compétences validées N1+ · ${assessed}/${total} niveaux attestés · ${chapters} chapitres couverts`,
  versatilityHelp:'Seules les validations encore valides entrent dans le calcul. Un niveau N0 est attesté sans compter comme compétence acquise.',
+ editResource:(name:string)=>`Modifier le bilan de ${name}`,
  openAssessment:(name:string)=>`Ouvrir l’évaluation de ${name}`,
 };
 const en:typeof fr={
@@ -29,7 +30,7 @@ const en:typeof fr={
  allMeasures:'All measures',gaps:'Proven gaps',unknown:'Unproven coverage',
  columns:'Resource columns',resources:(count:string)=>`${count} resources`,previous:'Previous',next:'Next',
  summary:(people:number,page:string,pages:string,skills:number)=>`${formatP6Number(people,{locale:'en'})} ${people===1?'resource':'resources'} · page ${page}/${pages} · ${formatP6Number(skills,{locale:'en'})} ${skills===1?'skill':'skills'}`,
- dimensions:{initial:'Initial level',current:'Current level and validation',target:'Target level',required:'Staffing requirement',gap:'Gap to requirement'},
+ dimensions:{initial:'Initial level',declared:'Declared level',current:'Current level and validation',validated:'Validated level',target:'Target level',required:'Staffing requirement',gap:'Gap to requirement'},
  legend:'Initial, current, target, and required levels are distinct. The current level shows its validation status. N0 is an explicit measurement. The requirement is the highest level from open staffing needs in scope.',
  requirementsUnavailable:'Staffing comparison unavailable',requirementsDetail:'The requirements source could not be confirmed for this comparison.',
  projectUnavailable:'Project unavailable',projectDetail:'The selected project is absent from the accessible open staffing needs.',
@@ -44,6 +45,7 @@ const en:typeof fr={
  },
  versatilityCoverage:(proven:string,assessed:string,total:string,chapters:string)=>`${proven} validated L1+ skills · ${assessed}/${total} attested levels · ${chapters} chapters covered`,
  versatilityHelp:'Only current validations are counted. An attested L0 does not count as an acquired skill.',
+ editResource:(name:string)=>`Edit the assessment for ${name}`,
  openAssessment:(name:string)=>`Open the assessment for ${name}`,
 };
 

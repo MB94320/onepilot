@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {resourceSkillRadar,resourceSkillRadarDefaultSeries,resourceSkillRadarDrillDown,resourceSkillRadarProjectScope,resourceSkillRadarView} from '../../src/lib/hr/resourceSkillRadar.ts';
+import {resourceSkillRadar,resourceSkillRadarDefaultComparison,resourceSkillRadarDefaultSeries,resourceSkillRadarDrillDown,resourceSkillRadarProjectScope,resourceSkillRadarView} from '../../src/lib/hr/resourceSkillRadar.ts';
 import {resourceSkillRadarCopy} from '../../src/components/hr/resourceSkillRadarCopy.ts';
 import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 const catalog=[{id:'a',family:'Engineering',category:'Automation'},{id:'b',family:'Delivery',category:'Quality'},{id:'same-name-other-id',family:'Other'}];
@@ -90,10 +90,45 @@ test('a project with no readable open needs never falls back to all projects imp
  assert.deepEqual(Object.keys(resourceSkillRadarCopy(true)),Object.keys(resourceSkillRadarCopy(false)));
 });
 
+
+test('a single validated N1 against required N2 is shown as a project comparison',()=>{
+ const axes=resourceSkillRadar({catalog,rows:[{...attested,current_level:1}],needs,links:[{...links[0],required_level:2}],projectId:'project',dimension:'skill',asOf:'2026-11-25'});
+ assert.equal(axes.length,1);
+ assert.deepEqual([axes[0].current,axes[0].required,axes[0].gap],[1,2,1]);
+ const panel=readFileSync('src/components/hr/ResourceSkillRadarPanel.tsx','utf8');
+ assert.match(panel,/compareRequirement\?item\.key==='current'\|\|item\.key==='required'/);
+ assert.equal(resourceSkillRadarView('auto','project',false),'bar');
+});
+
 test('the historical radar opens on the global scope and explicit selections are preserved',()=>{
  assert.equal(resourceSkillRadarView('auto','all',false),'radar');
  assert.equal(resourceSkillRadarView('auto','project',true),'radar');
- assert.equal(resourceSkillRadarView('auto','project',false),'bar');
  assert.equal(resourceSkillRadarView('radar','project',false),'radar');
  assert.equal(resourceSkillRadarView('bar','all',true),'bar');
+});
+
+test('exact staffing comparison exposes the selected levels and keeps missing observations unknown',()=>{
+ const scope={catalog,needs,links,projectId:'project',includeCatalog:true,dimension:'skill' as const,asOf:'2026-10-27'};
+ const measured=resourceSkillRadar({...scope,rows:[{...attested,current_level:1}]})[0];
+ const missing=resourceSkillRadar({...scope,rows:[]})[0];
+ assert.deepEqual([measured.current,measured.required,measured.gap],[1,3,2]);
+ assert.deepEqual([missing.current,missing.required,missing.gap],[null,3,null]);
+ const panel=readFileSync('src/components/hr/ResourceSkillRadarPanel.tsx','utf8');
+ assert.ok(panel.includes("['current','required','gap'] as const"));
+ assert.ok(panel.includes('label:copy.series[key]'));
+ assert.ok(panel.includes('...levelColumns,...sourceColumns'));
+ assert.ok(panel.indexOf('aria-label={copy.seriesLegend}')<panel.indexOf('<GoldenFilterPanel title={copy.visualization}'));
+ assert.ok(panel.includes("need,'needs',new URLSearchParams()"));
+});
+
+test('automatic radar compares real series only when they share three supported axes',()=>{
+ const observations=[
+  {current:0,declared:1,initial:0,target:3},
+  {current:1,declared:null,initial:1,target:3},
+  {current:2,declared:3,initial:2,target:null},
+  {current:null,declared:4,initial:2,target:3},
+ ];
+ assert.deepEqual(resourceSkillRadarDefaultComparison('current',['declared','initial','target'],observations),['current','initial']);
+ assert.equal(resourceSkillRadarDefaultComparison('current',['declared'],observations),null);
+ assert.deepEqual(resourceSkillRadarDefaultComparison('current',['declared'],[...observations,{current:2,declared:0}]),['current','declared']);
 });

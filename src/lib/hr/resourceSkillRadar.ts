@@ -63,3 +63,13 @@ export function resourceSkillRadarDefaultSeries<K extends string>(keys:readonly 
  return counts.find(entry=>entry.axes>=3)?.key??counts.find(entry=>entry.axes>0)?.key??keys[0];
 }
 
+
+export function resourceSkillRadarDefaultComparison<K extends string>(
+ anchor:K,options:readonly K[],rows:readonly Partial<Record<K,number|null>>[],
+):readonly [K,K]|null{
+ const measured=(row:Partial<Record<K,number|null>>,key:K)=>typeof row[key]==='number'&&Number.isFinite(row[key]);
+ for(const option of options){
+  if(option!==anchor&&rows.filter(row=>measured(row,anchor)&&measured(row,option)).length>=3)return [anchor,option];
+ }
+ return null;
+}

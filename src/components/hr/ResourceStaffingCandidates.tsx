@@ -15,6 +15,7 @@ import {compareStaffingScoreEvidence,staffingCandidateScore,staffingScoreCriteri
 import {staffingNeedCopy} from '@/lib/hr/staffingNeedCopy';
 import {resourceWorkforceForNeed,type WorkforcePerson} from '@/lib/hr/resourceWorkforce';
 import {staffingBackupCandidates,type BackupAssignment} from '@/lib/hr/resourceStaffingBackups';
+import {staffingWorkDemandFit} from '@/lib/hr/staffingWorkDemand';
 import type {ResourceSources,ResourceTimeEntry} from '@/lib/projects/resourceWorkloadEngine';
 
 type Match=CandidateSkillMatch&{staffing_need_title:string;employee_id:string;full_name:string;remaining:number|null;qualification:ReturnType<typeof staffingCandidateScope>};
@@ -79,6 +80,10 @@ const backupCopy={
   guidance:'Suggestions reserve no hours. Review other requirements before making an assignment.',
  },
 } as const;
+const workCopy={
+ fr:{invalid:'Programmation incohérente avec le besoin',unverified:'Créneaux et déplacements à vérifier',blocked:'Créneau ou mobilité incompatible',verified:'Créneaux et déplacements vérifiés',travel:'minutes de déplacement'},
+ en:{invalid:'Schedule conflicts with the need',unverified:'Time windows and travel need verification',blocked:'Time window or mobility prevents the assignment',verified:'Time windows and travel verified',travel:'minutes of travel'},
+} as const;
 const scoreWeightAliases={
  skills:'staffingScoreSkills',
  availability:'staffingScoreAvailability',
@@ -122,7 +127,8 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
     cache.set(key,periodCovered?resourceWorkforceForNeed(person,match.start_date,match.end_date,sources,assignments,actual):null);
    }
    const measured=person?cache.get(key)??null:null;
-   const decision=staffingCandidateDecision(match.qualification,measured,match.remaining);
+   const work=staffingWorkDemandFit(need,organizationId,match.employee_id,readScoped?match.workWindowEvidence:undefined);
+   const decision=staffingCandidateDecision(match.qualification,measured,match.remaining,work);
    const mission=resourceId?staffingCandidateMissionFit(decision,measured?.mobilisable??null):null;
    const score=readScoped?staffingCandidateScore(decision,profiles.get(match.employee_id)??null,weights):null;
    return {...match,id:`${match.staffing_need_id}:${match.employee_id}`,measured,decision,mission,score};
@@ -135,7 +141,13 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
  const backupReferences=search.getAll('staffingBackupFor');
  const backupSelection=readScoped&&backupNeed&&backupReferences.length===1
   ?staffingBackupCandidates({candidates:rows,assignments,organizationId,scope:backupNeed,referenceId:backupReferences[0]}):null;
- const diagnostic=(row:typeof rows[number])=>`${copy[row.decision.capacity]} · ${copy[row.decision.skill]}`;
+ const diagnostic=(row:typeof rows[number])=>{
+  const {work,capacity,skill}=row.decision;
+  const summary=`${copy[capacity]} · ${copy[skill]}`;
+  if(!work||work.state==='period')return summary;
+  const labels=workCopy[locale];
+  return `${summary} · ${labels[work.state]}${work.travelMinutes===null?'':` · ${formatP6Number(work.travelMinutes,{locale})} ${labels.travel}`}`;
+ };
  const hours=(value:number|null)=>formatP6Metric(value,{unit:'hours',locale,precision:2});
  const date=(value:string)=>formatP6Date(value,{locale});
  const scoreNumber=(value:number)=>formatP6Number(value,{locale,precision:1});
@@ -186,7 +198,7 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
    <p className="mt-1">{backupSelection.alternatives.length?backups.guidance:backups.empty}</p>
    <ol className="mt-3 space-y-3">
     {backupSelection.alternatives.map(({candidate,hoursAfter})=>{
-     const prepareHref=cap.canWrite?staffingCandidateAssignmentHref(orgId,candidate,new URLSearchParams(search.toString()),matches):null;
+     const prepareHref=cap.canWrite&&!candidate.decision.scope?.work?staffingCandidateAssignmentHref(orgId,candidate,new URLSearchParams(search.toString()),matches):null;
      return <li key={candidate.employee_id} className="flex flex-wrap items-center justify-between gap-2">
       <div>
        <p className="font-medium">{candidate.full_name}</p>
@@ -203,7 +215,7 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
   const scope=new URLSearchParams(search.toString());
   const href=staffingCandidateNeedHref(orgId,row.decision.scope,'needs',scope);
   const assignmentsHref=staffingCandidateNeedHref(orgId,row.decision.scope,'assignments',scope);
-  const canPrepare=cap.canWrite&&row.measured?.eligible===true;
+  const canPrepare=cap.canWrite&&row.measured?.eligible===true&&!row.decision.scope.work;
   const prepareHref=canPrepare?staffingCandidateAssignmentHref(orgId,row,scope,matches):null;
   return <div className="flex flex-wrap gap-2">
    {href&&<Link href={href} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.needLink}</Link>}

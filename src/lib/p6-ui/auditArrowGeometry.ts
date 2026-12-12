@@ -166,3 +166,17 @@ export function auditArrowGeometry(keys: string[]) {
     return reference ? [{ ...reference, order, domain: key.startsWith('AVV') ? 'avv' : 'delivery' }] : [];
   });
 }
+
+export function hrAuditArrowGeometry(keys: string[]) {
+  const offset = 32;
+  const span = 168;
+  const bend = 26;
+  return keys.map((key, order) => {
+    const x = offset + span * order;
+    const final = order === keys.length - 1;
+    const points = final
+      ? [`${x},156`, `${x + span},156`, '1465,250', `${x + span},344`, `${x},344`, `${x + bend},250`]
+      : [`${x},156`, `${x + span},156`, `${x + span + bend},250`, `${x + span},344`, `${x},344`, `${x + bend},250`];
+    return { key, order, points: points.join(' '), x: x + span / 2 + 11, y: 244, width: 140, domain: 'hr' };
+  });
+}

@@ -1,5 +1,5 @@
 import {resourceSkillLevel,resourceSkillGap,resourceSkillValidation} from './resourceSkills.ts';
-export type ResourceSkillMatrixDimension='initial'|'current'|'target'|'required'|'gap';
+export type ResourceSkillMatrixDimension='initial'|'declared'|'current'|'validated'|'target'|'required'|'gap';
 export type ResourceSkillMatrixAssessment={id?:string;employee_id?:string|null;canonical_skill_id?:string|null;initial_level?:unknown;self_assessed_level?:unknown;current_level?:unknown;target_level?:unknown;validation_status?:string|null;validated_at?:string|null;validated_by_employee_id?:string|null;archived_at?:string|null;status?:string|null;valid_until?:string|null};
 export type ResourceSkillNeed={id:string;project_id:string;title:string;staffing_status:string;start_date?:string|null;end_date?:string|null};
 export type ResourceSkillNeedLink={staffing_need_id:string;canonical_skill_id:string|null;required_level:unknown};
@@ -45,7 +45,8 @@ export function resourceSkillMatrixCell(assessment:ResourceSkillMatrixAssessment
  }
  if(dimension==='gap')return {label:required===undefined?(en?'Not required':'Non requis'):gap===null?(en?'Coverage unproven':'Couverture non prouvée'):gap>0?(en?`${gap} level${gap===1?'':'s'} short`:`${gap} niveau${gap>1?'x':''} manquant${gap>1?'s':''}`):(en?'Requirement met':'Exigence couverte'),tone:gap===null?'neutral' as const:gap>0?'warning' as const:'success' as const,gap};
  if(assessment==null&&scopeFiltered)return {label:en?'Assessment not visible in this scope':'Évaluation non visible dans ce périmètre',tone:'neutral' as const,gap:null};
- const level=resourceSkillLevel(dimension==='initial'?assessment?.initial_level:dimension==='target'?assessment?.target_level:current);
+ const level=resourceSkillLevel(dimension==='initial'?assessment?.initial_level:dimension==='declared'?assessment?.self_assessed_level:
+  dimension==='target'?assessment?.target_level:dimension==='validated'&&!validated?null:current);
  return {label:level===null?(en?'Not provided':'Non renseigné'):`N${level}${dimension==='current'?' · '+status:''}`,tone:dimension==='current'?validation?.tone??'neutral' as const:'neutral' as const,gap};
 }
 

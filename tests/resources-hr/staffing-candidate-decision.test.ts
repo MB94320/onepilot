@@ -43,6 +43,22 @@ test('staffing fit verifies the actual need, mobilisable hours and canonical ski
  assert.equal(evaluate({requested_hours:0},{...need,requested_hours:'0'}).capacity,'needCovered');
 });
 
+test('a legacy or incomplete skill projection never certifies a candidate or zero requirements',()=>{
+ const {unknown_skill_count: unprovenCount,...legacy}=match;
+ assert.equal(unprovenCount,0);
+ for(const projection of [legacy,{...legacy,matched_skill_count:1,skill_match_rate:0.3333},{...legacy,required_skill_count:0,matched_skill_count:0,skill_match_rate:null}]){
+  const qualification=staffingCandidateScope(projection,need,organization);
+  assert.equal(qualification.skill,'skillUnknown');
+  assert.equal(qualification.rate,null);
+  assert.equal(qualification.required,null);
+  assert.equal(qualification.matched,null);
+ }
+ const source=readFileSync('src/lib/hr/resourceStaffingData.ts','utf8');
+ assert.match(source,/const fields="[^"]*unknown_skill_count/);
+ assert.match(source,/readResourceColumns\(\(\)=>scoped\(fields\),\(\)=>scoped\(historicalFields\),"unknown_skill_count"\)/);
+ assert.match(source,/\.eq\("organization_id",organization\.id\)/);
+});
+
 test('a candidate is compared with the exact remaining need after linked commitments',()=>{
  const partial={...need,requested_hours:'40.00',staffing_status:'partially_staffed'};
  const basis=staffingCandidateScope({...match,requested_hours:40},partial,organization);
@@ -140,7 +156,7 @@ test('only the canonical same-tenant need with current dates and project can ope
  assert.match(page,/staffingCandidateCommitments\(data\.organization\.id,data\.assignmentNeedLinksAvailable\?data\.assignments:null\)/);
  assert.match(page,/\}\),data\.needs,data\.organization\.id,candidateCommitments\)/);
  assert.match(page,/remainingHours: hours\(match\.remaining\)/);
- assert.match(component,/staffingCandidateDecision\(match\.qualification,measured,match\.remaining\)/);
+ assert.match(component,/staffingCandidateDecision\(match\.qualification,measured,match\.remaining,work\)/);
  assert.match(component,/{key:'remaining',label:copy\.remaining,value:r=>r\.decision\.remaining/);
  assert.match(page,/marginOrMatch: match\.qualification\.rate===null\?'—':ratio\(match\.qualification\.rate\)/u);
  assert.doesNotMatch(page,/marginOrMatch: formatPercent\(match\.skill_match_rate\)/);

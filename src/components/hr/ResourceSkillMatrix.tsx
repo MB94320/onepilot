@@ -1,6 +1,7 @@
 'use client';
 import {useMemo,useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
+import {useAuth} from '@/lib/AuthContext';
 import {createClient} from '@/lib/supabase/client';
 import {P6ActionMenu,P6Button,P6CoverageNotice,P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {goldenDatasetSelectClassName} from '@/components/golden/GoldenPage';
@@ -16,9 +17,10 @@ import {resourceSkillMatrixCopy} from './resourceSkillMatrixCopy';
 import {hrSkillCriticalityLabel} from './HrSkillsCopy';
 type Skill={id:string;name:string;family?:string|null;category?:string|null;criticality?:string|null};
 type Person={id:string;full_name?:string|null;employee_number?:string|null;job_id?:string|null;job_name?:string|null};
-export function ResourceSkillMatrix({organizationId,catalog,assessments,people,needs,links,fixedProject,requirementsAvailable=true,initialDimension='current',onSkill,onResource}:{organizationId?:string;initialDimension?:ResourceSkillMatrixDimension;requirementsAvailable?:boolean;fixedProject?:Readonly<{id:string;label:string}>;catalog:Skill[];assessments:ResourceSkillMatrixAssessment[];people:Person[];needs:ResourceSkillNeed[];links:ResourceSkillNeedLink[];onSkill:(id:string)=>void;onResource?:(id:string)=>void}){
+export function ResourceSkillMatrix({organizationId,catalog,assessments,people,needs,links,fixedProject,requirementsAvailable=true,initialDimension='current',initialVersatility=false,onSkill,onResource}:{organizationId?:string;initialDimension?:ResourceSkillMatrixDimension;initialVersatility?:boolean;requirementsAvailable?:boolean;fixedProject?:Readonly<{id:string;label:string}>;catalog:Skill[];assessments:ResourceSkillMatrixAssessment[];people:Person[];needs:ResourceSkillNeed[];links:ResourceSkillNeedLink[];onSkill:(id:string)=>void;onResource?:(id:string)=>void}){
  const cap=useResourceCapabilities();
- const [showVersatility,setShowVersatility]=useState(false);
+ const actorId=useAuth().rawUser?.id;
+ const [showVersatility,setShowVersatility]=useState(initialVersatility);
  const language=useP6SelectorLanguage();
  const locale=language==='EN'?'en':'fr';
  const copy=resourceSkillMatrixCopy(locale);
@@ -32,7 +34,7 @@ export function ResourceSkillMatrix({organizationId,catalog,assessments,people,n
  const pageSize=scope.matrix_columns==='8'?8:4,pages=Math.max(1,Math.ceil(employees.length/pageSize)),page=Math.max(0,Math.min(pages-1,Number.parseInt(scope.matrix_page,10)||0));
  const visible=employees.slice(page*pageSize,(page+1)*pageSize);
  const ids=visible.map(person=>person.id);
- const observations=useQuery({queryKey:['rh-skill-matrix-observations',organizationId,ids],enabled:!!organizationId&&ids.length>0&&state==='ready',queryFn:({signal})=>{
+ const observations=useQuery({queryKey:['rh-skill-matrix-observations',organizationId,actorId,ids],enabled:!!organizationId&&!!actorId&&cap.canRead&&ids.length>0&&state==='ready',staleTime:0,gcTime:0,queryFn:({signal})=>{
   if(!organizationId||!ids.length)return [];
   const db=createClient();
   return resourcePagedCollection<ResourceSkillMatrixAssessment>((from,to)=>db.from('hr_employee_skills')
@@ -63,8 +65,11 @@ export function ResourceSkillMatrix({organizationId,catalog,assessments,people,n
    :<P6CoverageNotice title={copy.requirementsUnavailable} tone="warning" action={<P6Button onClick={resetComparison}>{copy.resetComparison}</P6Button>}>{copy.requirementsDetail}</P6CoverageNotice>}
  </div>;
  return <div className="space-y-3">{controls}
+  {cap.canWrite&&onResource&&visible.length>0&&<div className="flex flex-wrap gap-2">
+   {visible.map(person=><P6Button key={person.id} variant="secondary" onClick={()=>onResource(person.id)}>{copy.editResource(person.label)}</P6Button>)}
+  </div>}
   {visible.length>0&&rows.length>0&&(!organizationId||observations.isSuccess)&&!observations.isError&&
-   <details className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700" onToggle={event=>setShowVersatility(event.currentTarget.open)}>
+   <details className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700" open={showVersatility} onToggle={event=>setShowVersatility(event.currentTarget.open)}>
     <summary className="cursor-pointer font-medium">{copy.versatilityTitle}</summary>
     <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{copy.versatilityHelp}</p>
     <ul className="mt-2 divide-y divide-slate-200 dark:divide-slate-700">

@@ -40,7 +40,7 @@ export function staffingCandidateScore(
   skills:decision.skill==='skillCovered'?{state:'verified',share:1}:decision.skill==='noRequirements'?notApplicable:unresolved,
   availability:decision.capacity==='capacityCovered'?{state:'verified',share:1}:unresolved,
   role:scope?professionalMatch(scope,profile):unresolved,
-  mobility:unresolved,
+  mobility:decision.work?.state==='verified'?{state:'verified',share:1}:unresolved,
   economics:unresolved,
  };
  const requested=staffingScoreCriteria.map(key=>({key,weight:parseStaffingScoreWeight(weights[key]),evidence:evidence[key]}));

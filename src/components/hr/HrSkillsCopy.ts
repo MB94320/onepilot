@@ -36,7 +36,7 @@ export function getHrSkillsPageCopy(language:LanguageCode){
  if(language==='EN')return {
   charts:{rows:(count:string,single=false)=>`${count} ${single?"assessment":"assessments"} in the filtered scope.`,assessment:'Assessments',skill:'Skills',chapter:'Chapter',level:'Level',criticality:'Criticality',unclassified:'Not provided',byChapter:'Assessments by chapter',byChapterDescription:'Number of assessments in the filtered scope for each chapter.',byLevel:'Assessments by level',byLevelDescription:'Recorded levels N0–N4. Expired and rejected assessments are excluded. Validation is shown separately.',library:'Active catalog by criticality',libraryDescription:'Active skills in the selected chapters and subchapters.'},
   title:'Skills',subtitle:'Skills library, assessments, gaps and expertise for staffing and projects.',loading:'Loading skills…',unavailable:'Skills are unavailable',retry:'Retry',
-  scope:'Catalog scope',workspace:'Skills workspace',start:'Record an assessment',history:'Assessment events in the visible scope.',finishEditing:'Save or close the current assessment.',writeRequired:'Resources write permission is required.',
+  scope:'Catalog scope',workspace:'Skills workspace',start:'Record an assessment',returnToMatrix:'Return to the matrix',history:'Assessment events in the visible scope.',finishEditing:'Save or close the current assessment.',writeRequired:'Resources write permission is required.',
   assessmentMetrics:{
    resources:['People with a validated skill','People with at least one validated skill level in scope.'],
    catalog:['Skills library','Active skills in the reference catalog.'],
@@ -45,7 +45,7 @@ export function getHrSkillsPageCopy(language:LanguageCode){
    known:(count:number)=>`${count} known`,comparison:(measured:number,total:number,complete:boolean)=>
     `${measured}/${total} critical assessments can be compared. ${complete?"Gap between current and target levels.":"Enter the missing current or target levels."}`,
   },
-  tabs:{main:'Resources',graphs:'Charts',assessments:'Assessments',alerts:'Alerts',resource:'Assessment by resource',matrix:'Team / project matrix',catalog:'Catalog and expectations'},
+  tabs:{main:'Resources',graphs:'Radars and charts',assessments:'Assessments',alerts:'Alerts',resource:'Assessment by resource',matrix:'Team / project matrix',versatility:'Versatility',catalog:'Catalog and expectations'},
   kpis:{active:['Active skills','Active entries matching the catalog search.'],people:['Accessible resources','People visible in the organization. Assessments load on demand.'],critical:['Active critical skills','Active entries classified as critical in the filtered catalog.'],chapters:['Chapters represented','Distinct chapters among active search results, including historical chapter labels without a code.']},
   help:{title:'Manage skills',description:'Maintain the shared skills catalog and compare assessments with project requirements when available.',
    objectives:['Maintain skill definitions and criteria.', 'Support training and staffing decisions with traceable assessments.'],
@@ -61,7 +61,7 @@ export function getHrSkillsPageCopy(language:LanguageCode){
  return {
   charts:{rows:(count:string,single=false)=>`${count} ${single?"évaluation":"évaluations"} dans le périmètre filtré.`,assessment:'Évaluations',skill:'Compétences',chapter:'Chapitre',level:'Niveau',criticality:'Criticité',unclassified:'Non renseigné',byChapter:'Évaluations par chapitre',byChapterDescription:'Nombre d’évaluations du périmètre filtré pour chaque chapitre.',byLevel:'Évaluations par niveau',byLevelDescription:'Niveaux N0 à N4 renseignés. Les évaluations expirées ou rejetées sont exclues. La validation reste distincte.',library:'Catalogue actif par criticité',libraryDescription:'Compétences actives dans les chapitres et sous-chapitres sélectionnés.'},
   title:'Compétences',subtitle:'Bibliothèque, évaluations, écarts et expertise pour le staffing et les projets.',loading:'Chargement des compétences…',unavailable:'Compétences indisponibles',retry:'Réessayer',
-  scope:'Périmètre du catalogue',workspace:'Espace Compétences',start:'Renseigner le bilan',history:'Événements des évaluations dans le périmètre visible.',finishEditing:'Enregistrez ou fermez le bilan en cours.',writeRequired:'L’autorisation d’écriture Ressources est requise.',
+  scope:'Périmètre du catalogue',workspace:'Espace Compétences',start:'Renseigner le bilan',returnToMatrix:'Revenir à la matrice',history:'Événements des évaluations dans le périmètre visible.',finishEditing:'Enregistrez ou fermez le bilan en cours.',writeRequired:'L’autorisation d’écriture Ressources est requise.',
   assessmentMetrics:{
    resources:['Ressources avec validation','Ressources distinctes avec au moins un niveau de compétence validé dans le périmètre.'],
    catalog:['Bibliothèque','Compétences de référence actives.'],
@@ -70,7 +70,7 @@ export function getHrSkillsPageCopy(language:LanguageCode){
    known:(count:number)=>`${count} connus`,comparison:(measured:number,total:number,complete:boolean)=>
     `${measured}/${total} évaluations critiques comparables. ${complete?"Écart entre niveau actuel et niveau cible.":"Renseignez les niveaux actuels ou cibles manquants."}`,
   },
-  tabs:{main:'Ressources',graphs:'Graphiques',assessments:'Évaluations',alerts:'Alertes',resource:'Bilan par ressource',matrix:'Matrice équipe / projet',catalog:'Catalogue et attendus'},
+  tabs:{main:'Ressources',graphs:'Radars et graphiques',assessments:'Évaluations',alerts:'Alertes',resource:'Bilan par ressource',matrix:'Matrice équipe / projet',versatility:'Polyvalence',catalog:'Catalogue et attendus'},
   kpis:{active:['Compétences actives','Entrées actives correspondant à la recherche du catalogue.'],people:['Ressources accessibles','Collaborateurs visibles dans l’organisation. Les bilans sont chargés à la demande.'],critical:['Compétences critiques actives','Entrées actives classées Critique dans le catalogue filtré.'],chapters:['Chapitres représentés','Chapitres distincts des entrées actives trouvées, y compris les libellés historiques sans code.']},
   help:{title:'Piloter les compétences',description:'Maintenir le catalogue partagé et comparer les évaluations aux exigences projet disponibles.',
    objectives:['Maintenir les définitions et les critères de compétences.', 'Fonder les décisions de formation et de staffing sur des évaluations traçables.'],

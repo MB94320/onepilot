@@ -11,7 +11,7 @@ import {P6ChartCard,type P6ChartExportConfig} from '@/components/p6/P6ChartCard'
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {p6ChartColors,p6ChartMotion} from '@/lib/p6-ui/chartStyle';
 import {p6RadarComplete} from '@/lib/p6-ui/chartPresentation';
-import {resourceSkillRadar,resourceSkillRadarDefaultSeries,resourceSkillRadarDrillDown,resourceSkillRadarProjectScope,resourceSkillRadarView,type ResourceSkillRadarDimension} from '@/lib/hr/resourceSkillRadar';
+import {resourceSkillRadar,resourceSkillRadarDefaultComparison,resourceSkillRadarDefaultSeries,resourceSkillRadarDrillDown,resourceSkillRadarProjectScope,resourceSkillRadarView,type ResourceSkillRadarDimension} from '@/lib/hr/resourceSkillRadar';
 import {formatP6Date,formatP6Number} from '@/lib/p6-ui/formatters';
 import {p6CopyDataText} from '@/lib/p6-ui/copyData';
 import {p6ChartExactValue} from '@/lib/p6-ui/chartPresentation';
@@ -56,10 +56,11 @@ export function ResourceSkillRadarPanel({catalog,rows,needs,links,requirementsAv
  const matching=availableSeries.filter(item=>requested.includes(item.key));
  const levelKeys=['declared','current','target','required','recorded','initial'] as const;
  const initialKey=resourceSkillRadarDefaultSeries(levelKeys.filter(key=>availableSeries.some(item=>item.key===key)),data);
+ const verifiedComparison=resourceSkillRadarDefaultComparison('current',['declared','initial','target'],data);
  const compareRequirement=requirementsAvailable&&scope.radar_project!=='all'
   &&data.some(row=>row.current!==null&&row.required!==null);
  const selected=matching.some(item=>item.key==='coverage')?matching.filter(item=>item.key==='coverage')
-  :matching.length?matching:availableSeries.filter(item=>compareRequirement?item.key==='current'||item.key==='required':item.key===initialKey);
+  :matching.length?matching:availableSeries.filter(item=>compareRequirement?item.key==='current'||item.key==='required':verifiedComparison?verifiedComparison.some(key=>key===item.key):item.key===initialKey);
  const domainMax=selected[0]?.key==='coverage'?100:4;
  const filteredAxes=scope.radar_axes==='complete'?data.filter(row=>selected.every(item=>typeof row[item.key]==='number')):data;
  const pageCount=Math.max(1,Math.ceil(filteredAxes.length/axesPerPage));
@@ -91,7 +92,7 @@ export function ResourceSkillRadarPanel({catalog,rows,needs,links,requirementsAv
  const openAxis=(axis:string)=>{const next=resourceSkillRadarDrillDown(dimension,axis,chapter);if(next)setScope(next);};
  const selectAxis=dimension==='skill'?onOpenSkill:openAxis;
  const comparisonLevels=['current','required','gap'] as const;
- const levelColumns=([...comparisonLevels,'initial','target'] as const).filter(key=>
+ const levelColumns=([...comparisonLevels,'initial','declared','recorded','target'] as const).filter(key=>
   requirementsAvailable||key!=='required'&&key!=='gap',
  ).map(key=>({
   key,label:copy.series[key],value:(row:(typeof data)[number])=>row[key],
