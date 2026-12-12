@@ -1096,7 +1096,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 
 ## V11.2 — Matrice consolidée SIRH
 
-État vérifié le 12 décembre 2026. DEMO sert `29a2664d`. Version précédente `d442ff9b`. Promotion CI 48976107916. SIRH reste HOSTED_PARTIAL. Les preuves historiques détaillées restent dans `P6ONE_RESOURCES_HR_PROOF_REGISTRY_20261024.json` et dans les lignes précédentes. Les identifiants courts des preuves hébergées renvoient au préfixe `P6ONE_FOUNDER_V11_SIRH_` de `P6ONE_PROOF_REGISTRY.csv`. Les preuves locales et hébergées couvrent les scénarios indiqués. Une qualification partielle conserve le statut PARTIAL.
+État vérifié le 12 décembre 2026. DEMO sert `c2ac6012`. Version précédente `29a2664d`. Promotion CI 48978650759. SIRH reste HOSTED_PARTIAL. Les preuves historiques détaillées restent dans `P6ONE_RESOURCES_HR_PROOF_REGISTRY_20261024.json` et dans les lignes précédentes. Les identifiants courts des preuves hébergées renvoient au préfixe `P6ONE_FOUNDER_V11_SIRH_` de `P6ONE_PROOF_REGISTRY.csv`. Les preuves locales et hébergées couvrent les scénarios indiqués. Une qualification partielle conserve le statut PARTIAL.
 
 | ID | Famille | État | Preuves compatibles | Reste à qualifier |
 |---|---|---|---|---|
@@ -1115,7 +1115,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | RH-13 | Coûts historiques des ressources | PARTIAL | RH_COST_CURRENCY, NEXA_TIME_HISTORY | Pointage approuvé de 2 h et 160 € EUR relu après avenant. Le calcul contrôlé garde le coût historisé. Sous NEXA owner AAL2 la projection Finance refuse la lecture : reste une relecture via le rôle Finance autorisé. |
 | RH-14 | Besoins projets en ressources | PARTIAL | RH_V9_STAFFING_NEED_FORM_SHELL_BROWSER, PROJECT_ACTORS_NEXA | Vérifier un besoin prévisionnel issu de CRM jusqu’au besoin Projet et à sa couverture. |
 | RH-15 | Staffing et affectations | PARTIAL | NEXA_STAFFING_WRITE | Édition 8 → 9 → 8 h auditée. Nouvelle affectation de deux heures écrite puis annulée via le RPC. Le registre de l’acteur ne relit pas la nouvelle ligne car la politique SELECT ne couvre que l’affectation historique. |
-| RH-16 | Capacité contractuelle, prévisionnelle et réelle | PARTIAL | STAFFING_CAPACITY_BASELINE, RH_CAPACITY_CANONICAL_HOURS | Comparer les heures avant et après effet, la couverture et le réalisé. |
+| RH-16 | Capacité contractuelle, prévisionnelle et réelle | PARTIAL | STAFFING_CAPACITY_BASELINE, RH_CAPACITY_CANONICAL_HOURS, NEXA_EFFECTIVE_CAPACITY | Ressource 360 relue après F5 : 35 h avant le 1er avril 2027, 28 h après. Vérifier la concordance avec la couverture et le réalisé. |
 | RH-17 | Plan de charge et graphiques | PARTIAL | RH_SHARED_PROJECT_CAPACITY_CHART, RH_WORKLOAD_UNITS, NEXA_STAFFING_WRITE | Qualifier sur DEMO les sept séries, trois modes et unités h, j.h, ETP. |
 | RH-18 | Planning et choroplèthes | PARTIAL | RH_PAGED_PROJECTION_READS, RH_PROJECT_UI_RACCORDEMENT | La carte ouvre le planning agrégé du même pays lorsque la cohorte est publiée. Refus vérifié sur DEMO pour une cohorte masquée. Recette positive avec données publiables et planning à qualifier. |
 | RH-19 | Saisie des temps | PASS | RH_TIME_WEEK_PROJECT_CONTEXT, RH_UI_TIME_GOLDEN_WEEK, NEXA_TIME_AUTHOR_SUBMISSION | NEXA writer AAL2 a saisi, soumis et relu 0,25 h intercontrat le 11 décembre 2026 après rétablissement des politiques auteur. Création et soumission auditées. |
@@ -1138,7 +1138,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | RH-36 | Prévisions et scénarios | PARTIAL | LOCAL_STAFFING_SIMULATION, NEXA_STAFFING_SIMULATION | Simulation DEMO AAL2 : reste du besoin de 4 h à 2 h, hypothèse réinitialisée après F5. Prévisions probabilisées CRM ouvertes. |
 | RH-37 | Planning multi-horizons | PARTIAL | RH_SHARED_PROJECT_CAPACITY_CHART, RH_WORKLOAD_UNITS | Relier année, trimestre, mois, semaine, jour et heure aux mêmes données. |
 | RH-38 | Audit RH | PARTIAL | AUDIT_REGISTRY_HOSTED_BOUNDARY, AUDIT_RESPONSES, NEXA_DRH_AUDIT, NEXA_AUDIT_AUTHOR_CANNOT_REVIEW | AUDIT-2026-001 créé sous DRH AAL2. 40 questions, huit thèmes, deux constats et deux audits relus. L’auteur est exclu de la revue, accès hors tenant refusé. GED, revue positive et exports hébergés ouverts. |
-| RH-39 | Performance processus RH et actions QMS | NOT TESTED | | Relier la flèche RH aux scores, à la couverture et aux actions QMS vérifiables. |
+| RH-39 | Performance processus RH et actions QMS | PARTIAL | NEXA_AUDIT_CORRECTIVE_ACTION | Action QMS créée depuis RH-A02 et audit relu. Le registre des responsables refuse la recherche sous DRH. Revue indépendante positive, affectation et efficacité restent à démontrer. |
 | RH-40 | Mutualisation SaaS et Services | NOT TESTED | | Qualifier la réutilisation de la recherche bidirectionnelle, de la capacité et des prévisions. |
 
 ### Administration, Profil et Abonnements — écarts commerciaux V11
