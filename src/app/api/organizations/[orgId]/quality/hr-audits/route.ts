@@ -1,10 +1,8 @@
 import { NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
-import { ROLE_SIMULATION_COOKIE } from '@/lib/server/authorization/requireOrganizationAccess';
+import { hrAuditUuid, resolveHrAuditTenant } from '@/lib/server/hrAuditTenant';
 import { createClient } from '@/lib/supabase/server';
 
 const headers = { 'Cache-Control': 'private, no-store' };
-const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 const messages = {
   invalid: 'Les informations de l’audit RH sont invalides.',
@@ -31,23 +29,10 @@ function databaseFailure(code: string | undefined) {
 function isDraftInput(value: unknown): value is DraftInput {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const { id, title, date, scope } = value as Partial<DraftInput>;
-  return typeof id === 'string' && uuid.test(id)
+  return typeof id === 'string' && hrAuditUuid.test(id)
     && typeof title === 'string' && title.trim().length > 0 && title.length <= 240
     && typeof date === 'string' && isoDate.test(date)
     && (scope === undefined || typeof scope === 'string' && scope.length <= 12000);
-}
-
-async function resolveTenant(db: Awaited<ReturnType<typeof createClient>>, context: Context) {
-  if ((await cookies()).has(ROLE_SIMULATION_COOKIE)) return null;
-  const { orgId } = await context.params;
-  if (uuid.test(orgId)) return orgId;
-  // Resolve only the requested slug under normal RLS. The RPC rechecks the tenant and authority.
-  const result = await db.from('organizations').select('id').eq('slug', orgId).maybeSingle();
-  if (result.error) {
-    if (result.error.code === '42501') return null;
-    throw new Error('HR_AUDIT_TENANT_SOURCE_UNAVAILABLE');
-  }
-  return result.data?.id ?? null;
 }
 
 export async function GET(request: Request, context: Context) {
@@ -58,13 +43,13 @@ export async function GET(request: Request, context: Context) {
   const page = pages[0] ?? '0';
   const search = searches[0]?.trim() ?? '';
   const id = ids[0];
-  if (ids.length > 1 || id !== undefined && (!uuid.test(id) || pages.length || searches.length)
+  if (ids.length > 1 || id !== undefined && (!hrAuditUuid.test(id) || pages.length || searches.length)
     || pages.length > 1 || searches.length > 1 || !/^\d{1,6}$/.test(page) || Number(page) > 100000
     || search.length > 120) return failure('invalid', 400);
 
   try {
     const db = await createClient();
-    const tenant = await resolveTenant(db, context);
+    const tenant = await resolveHrAuditTenant(db, (await context.params).orgId);
     if (!tenant) return failure('denied', 403);
     const result = id
       ? await db.rpc('p6one_hr_audit_read' as never, { p_tenant: tenant, p_audit: id } as never)
@@ -91,7 +76,7 @@ export async function POST(request: Request, context: Context) {
 
   try {
     const db = await createClient();
-    const tenant = await resolveTenant(db, context);
+    const tenant = await resolveHrAuditTenant(db, (await context.params).orgId);
     if (!tenant) return failure('denied', 403);
     const result = await db.rpc('p6one_hr_audit_create' as never, {
       p_tenant: tenant,

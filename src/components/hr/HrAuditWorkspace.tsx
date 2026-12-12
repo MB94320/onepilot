@@ -8,30 +8,20 @@ import { P6BusinessForm } from '@/components/p6/P6BusinessForm';
 import { P6DataTable } from '@/components/p6/P6DataTable';
 import { P6DateInput } from '@/components/p6/P6DateInput';
 import {
-  P6Accordion, P6Button, P6CoverageNotice, P6Drawer, P6KpiCard, P6KpiGroup,
-  P6Loading, P6PageHeader, P6PageShell, P6PropertyGrid, P6SemanticBadge,
+  P6Button, P6CoverageNotice, P6Drawer, P6KpiCard, P6KpiGroup,
+  P6Loading, P6PageHeader, P6PageShell, P6SemanticBadge,
 } from '@/components/p6/P6Primitives';
 import { useP6SelectorLanguage } from '@/components/p6/p6SelectorLanguage';
 import { useWorkspaceQuery } from '@/components/p6/useWorkspaceQuery';
 import PageHelp from '@/components/ui/PageHelp';
-import { hrAuditQuestionEnglish } from '@/lib/hr/hrAuditReferenceEnglish';
+import HrAuditQuestionnaire, { type HrAuditQuestionnaireRecord } from './HrAuditQuestionnaire';
 import { formatP6Date } from '@/lib/p6-ui/formatters';
 import { p6RequestedPage } from '@/lib/p6-ui/dataPagination';
 
 type Translate = (fr: string, en: string) => string;
 
 type AuditRow = { id: string; number: string; title: string; date: string; stage: string };
-type AuditQuestion = { id: string; code: string; theme_id: string; question_text: string;
-  conformity_criteria: string; evidence_examples: string };
-type AuditDetail = AuditRow & {
-  scope: string | null;
-  template: {
-    id: string;
-    version: number;
-    themes: { id: string; name: string; name_en: string }[];
-    questions: AuditQuestion[];
-  };
-};
+type AuditDetail = AuditRow & HrAuditQuestionnaireRecord;
 type AuditRegistry = { rows: AuditRow[]; total: number; planned: number; inProgress: number;
   validated: number; page: number; pageSize: number; canCreate: boolean };
 
@@ -128,38 +118,6 @@ function CreateAudit({ endpoint, t, onClose, onCreated }: {
   </P6Drawer>;
 }
 
-function AuditTemplate({ record, english, t }: { record: AuditDetail; english: boolean; t: Translate }) {
-  const { template } = record;
-  return <div className="space-y-3">
-    <P6PropertyGrid columns={2} items={[
-      { label: t('Date prévue', 'Planned date'), value: record.date },
-      { label: t('Périmètre', 'Scope'), value: record.scope },
-    ]} />
-    <P6CoverageNotice title={t('Référentiel figé à la création', 'Reference frozen at creation')}>
-      {t('Le questionnaire est disponible en consultation. La saisie et la revue ne sont pas encore ouvertes.',
-        'The questionnaire is available for reference. Entry and review are not yet available.')}
-    </P6CoverageNotice>
-    {template.themes.map(theme => <P6Accordion key={theme.id} title={english ? theme.name_en : theme.name}>
-      <ol className="divide-y divide-slate-200 dark:divide-slate-700">
-        {template.questions.filter(question => question.theme_id === theme.id).map(question => {
-          const translation = english && template.id === 'P6ONE_HR_AUDIT' && template.version === 1
-            ? hrAuditQuestionEnglish[question.code as keyof typeof hrAuditQuestionEnglish] : undefined;
-          const [label, criteria, evidence] = translation ?? [
-            question.question_text, question.conformity_criteria, question.evidence_examples,
-          ];
-          return <li key={question.id} className="space-y-2 py-3 text-sm first:pt-0 last:pb-0">
-            <h3 className="font-semibold"><span className="me-2 text-xs text-slate-500">{question.code}</span>{label}</h3>
-            <dl className="space-y-2">
-              <div><dt className="font-medium">{t('Attendus de conformité', 'Conformity criteria')}</dt><dd>{criteria}</dd></div>
-              <div><dt className="font-medium">{t('Exemples de preuves', 'Evidence examples')}</dt><dd>{evidence}</dd></div>
-            </dl>
-          </li>;
-        })}
-      </ol>
-    </P6Accordion>)}
-  </div>;
-}
-
 export default function HrAuditWorkspace({ params }: { params: Promise<{ orgId: string }> }) {
   const { orgId } = use(params);
   const english = useP6SelectorLanguage() === 'EN';
@@ -194,7 +152,7 @@ export default function HrAuditWorkspace({ params }: { params: Promise<{ orgId: 
     enabled: Boolean(context.audit), gcTime: 0, retry: false,
   });
   const data = registry.isFetching || registry.isError ? undefined : registry.data;
-  const record = detail.isFetching || detail.isError ? undefined : detail.data;
+  const record = detail.isError ? undefined : detail.data;
   const scopeLabel = t('Registre des audits RH', 'HR audit register');
 
   function onCreated(created: AuditDetail) {
@@ -248,7 +206,11 @@ export default function HrAuditWorkspace({ params }: { params: Promise<{ orgId: 
     {context.audit && <P6Drawer onClose={() => setContext({ audit: '' })} size="large" expandable
       title={record?.title ?? title} subtitle={record?.number}
       status={record && <AuditStage stage={record.stage} t={t} />}>
-      {detail.isFetching ? <P6Loading /> : record ? <AuditTemplate record={record} english={english} t={t} />
+      {record ? <HrAuditQuestionnaire key={record.id} record={record} endpoint={endpoint} english={english}
+        onClose={() => setContext({ audit: '' })} onSaved={() => {
+          void queryClient.invalidateQueries({ queryKey: ['hr-audit-registry', orgId] });
+          void queryClient.invalidateQueries({ queryKey: ['hr-audit-detail', orgId, record.id] });
+        }} /> : detail.isFetching ? <P6Loading />
         : <P6CoverageNotice title={t('Lecture indisponible', 'Read unavailable')} tone="danger">{errorMessage(detail.error, t)}</P6CoverageNotice>}
     </P6Drawer>}
   </P6PageShell>;
