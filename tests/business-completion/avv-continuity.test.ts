@@ -9,6 +9,7 @@ import * as avv from '../../src/lib/business/avv.ts';
 import * as taxonomies from '../../src/lib/business/taxonomies.ts';
 import * as avvCommercialDocuments from '../../src/lib/business/avvCommercialDocuments.ts';
 import {avvStaffingForecast} from '../../src/lib/business/avvStaffingForecast.ts';
+import * as avvDatedStaffingNeed from '../../src/lib/business/avvDatedStaffingNeed.ts';
 import * as copy from '../../src/lib/business/avvDossierCopy.ts';
 import {businessCommandModules} from '../../src/lib/business/command.ts';
 import * as continuity from '../../src/lib/business/commerceContinuity.ts';
@@ -52,9 +53,11 @@ const partyId='1a2ca096-0543-4e6f-98eb-5254e5d95646';
 const routeSource=readFileSync(new URL('../../src/app/api/organizations/[orgId]/business/route.ts',import.meta.url),'utf8');
 const routeModule=ts.transpileModule(routeSource,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
 
-async function runAvvRead({entitled=true,readAllowed=true,ambiguous=false,dossierAllowed=true,partyVisible=true,partyAllowed=true,readParty=false,readOpportunity=false,opportunityVisible=true,partyReference=partyId,includeDocuments=false,projectAbsent=false,needs=[] as unknown[],metrics={estimated_revenue:'45000.25',currency:'USD',probability_percent:0,target_date:'2026-11-30'} as Record<string,unknown>}={}){
+async function runAvvRead({entitled=true,readAllowed=true,ambiguous=false,dossierAllowed=true,partyVisible=true,partyAllowed=true,readParty=false,readOpportunity=false,opportunityVisible=true,partyReference=partyId,includeDocuments=false,projectAbsent=false,staffingNeedId='',aal='aal2',resourcesAllowed=true,orderPresent=false,omitProvenance=false,needs=[] as unknown[],metrics={estimated_revenue:'45000.25',currency:'USD',probability_percent:0,target_date:'2026-11-30'} as Record<string,unknown>}={}){
  const calls:unknown[][]=[];
- const dossier={opportunity:{id},requirements:[],risks:[],needs};
+ const dossier={opportunity:{id},requirements:[],risks:[],needs,
+  ...(staffingNeedId&&!omitProvenance?{staffingProvenance:{hasNonCancelledOrder:orderPresent,hasTransferredProject:!projectAbsent}}:{}),
+ };
  const opportunityRows=Array.from({length:501},(_,index)=>({id:`opportunity-${index}`,code:`OPP-${String(index).padStart(3,'0')}`,title:`Opportunity ${index}`}));
  function from(table:string){
   calls.push(['from',table]);
@@ -79,9 +82,16 @@ async function runAvvRead({entitled=true,readAllowed=true,ambiguous=false,dossie
  }
  const modules:Record<string,unknown>={
   'next/server':{NextResponse:Response},
-  '@/lib/server/auth/uiContext':{getUiContext:async()=>({tenants:[{id:tenantId,slug:'asteria'}],allowedModules:entitled?['commerce','projects']:['commerce']})},
+  '@/lib/server/auth/uiContext':{getUiContext:async()=>({tenants:[{id:tenantId,slug:'asteria'}],allowedModules:entitled?['commerce','projects','resources']:['commerce']})},
   '@/lib/supabase/server':{createClient:async()=>({
-   rpc:(...args:unknown[])=>{calls.push(args);return args[0]==='p6one_authorize'?{abortSignal:()=>Promise.resolve({data:partyAllowed,error:null})}:Promise.resolve(dossierAllowed?{data:dossier,error:null}:{data:null,error:{message:'GRANT_DENIED'}});},
+   auth:{mfa:{getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:aal},error:null})}},
+   rpc:(...args:unknown[])=>{
+    calls.push(args);
+    const allowed=(args[1] as {p_module_key?:string})?.p_module_key==='resources'?resourcesAllowed:partyAllowed;
+    if(args[0]==='p6one_authorize')return {abortSignal:()=>Promise.resolve({data:allowed,error:null})};
+    const detail=Promise.resolve(dossierAllowed?{data:dossier,error:null}:{data:null,error:{message:'GRANT_DENIED'}});
+    return Object.assign(detail,{abortSignal:()=>detail});
+   },
    from,
   })},
   '@/lib/business/command':{businessErrors:{GRANT_DENIED:'Denied',TENANT_DENIED:'Denied',VALIDATION_ERROR:'Invalid'}},
@@ -89,6 +99,7 @@ async function runAvvRead({entitled=true,readAllowed=true,ambiguous=false,dossie
   '@/lib/business/commerceMetrics':{commerceProbability},
   '@/lib/business/avvCommercialDocuments':avvCommercialDocuments,
   '@/lib/business/avvStaffingForecast':{avvStaffingForecast},
+  '@/lib/business/avvDatedStaffingNeed':avvDatedStaffingNeed,
   '@/lib/business/money':{moneyCurrency},
   '@/lib/p6-ui/formatters':formatters,
   '@/lib/hr/resourcePagedCollection':{resourcePagedCollection},
@@ -97,7 +108,7 @@ async function runAvvRead({entitled=true,readAllowed=true,ambiguous=false,dossie
  };
  const exports={} as {GET:(request:Request,context:{params:Promise<{orgId:string}>})=>Promise<Response>};
  new Function('require','exports',routeModule)((module:string)=>modules[module]??{},exports);
- const selection=readOpportunity?`opportunityDetail=${id}`:readParty?`partyOpportunities=${encodeURIComponent(partyReference)}`:`avvOpportunity=${id}${includeDocuments?'&avvDocuments=1':''}`;
+ const selection=readOpportunity?`opportunityDetail=${id}`:readParty?`partyOpportunities=${encodeURIComponent(partyReference)}`:`avvOpportunity=${id}${includeDocuments?'&avvDocuments=1':''}${staffingNeedId?'&avvStaffingNeed='+staffingNeedId:''}`;
  const response=await exports.GET(new Request(`http://localhost/api/organizations/asteria/business?module=commerce&${selection}`),{params:Promise.resolve({orgId:'asteria'})});
  return {response,body:await response.json(),calls};
 }
@@ -135,6 +146,38 @@ test('AVV carries weighted effort only within the authorized opportunity dossier
  assert.ok(!denied.calls.some(call=>call[0]==='from'));
  const unavailable=await runAvvRead({...input,opportunityVisible:false});
  assert.deepEqual(unavailable.body.staffingForecast,{status:'missingSource'});
+});
+
+test('Staffing reads one dated AVV need under both rights and returns only its dates and weighted hours',async()=>{
+ const needId='30000000-0000-4000-8000-000000000001';
+ const dates={planned_start_date:'2027-01-11',planned_end_date:'2027-01-15'};
+ const need={id:needId,project_id:null,planned_hours:20,minimum_people:3,...dates};
+ const input={staffingNeedId:needId,projectAbsent:true,
+  needs:[need,{...need,id:'30000000-0000-4000-8000-000000000002',planned_hours:20}],
+  metrics:{status:'OPEN',stage:'QUALIFICATION',commercial_outcome:null,probability_percent:35},
+ };
+ const {response,body,calls}=await runAvvRead(input);
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get('cache-control'),'private, no-store');
+ assert.deepEqual(body,{opportunityId:id,needId,need:{id:needId,start:'2027-01-11',end:'2027-01-15',weightedHours:7}});
+ assert.equal(calls.filter(([command])=>command==='p6_avv_detail').length,1);
+ assert.deepEqual(calls.filter(([command])=>command==='from'),[['from','commercial_opportunities']]);
+ const unattested=await runAvvRead({...input,omitProvenance:true});
+ assert.equal(unattested.response.status,503);
+ assert.ok(!unattested.calls.some(([command])=>command==='from'));
+ assert.ok(calls.filter(([command])=>command==='select').every(([,columns])=>!/cost|currency|revenue|amount/.test(String(columns))));
+ for(const override of [{aal:'aal1'},{resourcesAllowed:false},{partyAllowed:false},{dossierAllowed:false},{entitled:false}]){
+  const denied=await runAvvRead({...input,...override});
+  assert.equal(denied.response.status,403);
+  assert.equal(denied.body.need,undefined);
+  assert.ok(!denied.calls.some(([command])=>command==='from'));
+ }
+ for(const override of [{projectAbsent:false},{orderPresent:true},{needs:[{...need,project_id:projectId}]},
+  {needs:[{...need,planned_start_date:null}]},{needs:[{...need,planned_end_date:'2027-02-31'}]}]){
+  assert.equal((await runAvvRead({...input,...override})).body.need,null);
+ }
+ const href=avvDatedStaffingNeed.avvStaffingNeedHref('asteria',id,body.need);
+ assert.equal(new URL(href!,'https://p6one.test').searchParams.get('charge_avv_need'),needId);
 });
 
 test('AVV never returns a project without entitlement, exact unambiguous provenance and scoped Project READ',async()=>{
@@ -236,6 +279,7 @@ test('the actual AVV drawer links only to an exact authorized opportunity and pr
   '@/lib/p6-ui/formatters':{},
   '@/lib/business/avv':avv,
   '@/lib/business/taxonomies':taxonomies,
+  '@/lib/business/avvDatedStaffingNeed':avvDatedStaffingNeed,
   './P6Primitives':{P6Drawer:content,P6Accordion:content,P6DataTable:()=>null,P6Button:content,P6CoverageNotice:content,
    P6EmptyState:({description}:{description:string})=>React.createElement('p',null,description)},
   './P6DataTable':{P6DataTable:({columns}:{columns:{key:string;label:string}[]})=>React.createElement('span',null,...columns.map(({key,label})=>React.createElement('span',{key},label)))},

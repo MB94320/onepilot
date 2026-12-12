@@ -11,6 +11,7 @@ import {P6DateInput} from '@/components/p6/P6DateInput';
 import {useResourceCapabilities} from "@/components/hr/ResourceCapabilities";
 import {ChevronLeft as WorkloadPreviousIcon,ChevronRight as WorkloadNextIcon,Plus} from 'lucide-react';
 import {ResourceWorkloadViewControls} from '@/components/hr/ResourceWorkloadViewControls';
+import {ResourcePresalesForecast} from '@/components/hr/ResourcePresalesForecast';
 import {ResourceWorkloadPlot} from '@/components/hr/ResourceWorkloadPlot';
 import Link from 'next/link';
 import {goldenDatasetSelectClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
@@ -1536,6 +1537,7 @@ export default function StaffingCapacityPage({
       {activeTab==='assignments'&&<ResourceStaffingAssignments key={`${filters.projectId}/${filters.employeeId}/${selectedPeriod?.from??''}/${selectedPeriod?.to??''}`} openCreateOnMount={createRequest==="assignments"} orgId={orgId} organizationId={data.organization.id} employeeId={filters.employeeId} projectId={filters.projectId} period={selectedPeriod} candidateRequested={candidateRequest.requested} candidateScope={candidateAssignmentScope} candidateChecking={isFetching||isLoading||Boolean(error)} onClearPeriod={()=>setWorkspace({periodMode:'legacy',periodFrom:'',periodTo:'',offset:'0',...clearStaffingCandidateAssignment})} onChanged={()=>void refetchStaffing()}/>}
       {activeTab === "overview" && (
         <div className="space-y-5">
+          {filters.projectId==='all'&&filters.clientId==='all'&&filters.employeeId==='all'&&<ResourcePresalesForecast orgId={orgId} from={resourceFrom} to={resourceTo}/>}
           <CanonicalWorkloadChartPanel projectScoped={projectScope!==null}
             data={displayWorkloadData} expanded={workloadExpanded} onExpandedChange={setWorkloadExpanded}
             periodOffset={periodOffset}

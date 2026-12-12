@@ -16,6 +16,7 @@ import {p6MeasuredNumber} from '@/lib/p6-ui/formatters';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {avvCommercialDocumentProjection} from '@/lib/business/avvCommercialDocuments';
 import {avvStaffingForecast} from '@/lib/business/avvStaffingForecast';
+import {exactDatedAvvStaffingNeed} from '@/lib/business/avvDatedStaffingNeed';
 import {fetchOrderConsultation} from '@/lib/business/orderConsultation';
 const headers={'Cache-Control':'private, no-store'};
 const simulatingRole=(request:Request)=>request.headers.get('cookie')?.split(';').some(value=>value.trimStart().startsWith(ROLE_SIMULATION_COOKIE+'='));
@@ -71,6 +72,44 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
   const moduleKey=searchParams.get('module');
   const offset=Number(searchParams.get('offset')??0);
   if((moduleKey!=='commerce'&&moduleKey!=='projects')||!Number.isInteger(offset)||offset<0)throw Error('VALIDATION_ERROR');
+  if(searchParams.has('avvStaffingNeed')){
+   const opportunityId=commerceRecordId(searchParams.get('avvOpportunity'));
+   const needId=commerceRecordId(searchParams.get('avvStaffingNeed'));
+   const keys=['module','avvOpportunity','avvStaffingNeed'];
+   if(moduleKey!=='commerce'||!opportunityId||!needId||
+    keys.some(key=>searchParams.getAll(key).length!==1)||[...searchParams.keys()].some(key=>!keys.includes(key)))
+    throw Error('VALIDATION_ERROR');
+   if(simulatingRole(request)||!ctx.allowedModules.includes('commerce')||!ctx.allowedModules.includes('resources'))
+    throw Error('GRANT_DENIED');
+   const signal=AbortSignal.any([request.signal,AbortSignal.timeout(12_000)]);
+   const [assurance,resources,commerce]=await Promise.all([
+    db.auth.mfa.getAuthenticatorAssuranceLevel(),
+    db.rpc('p6one_authorize' as never,{p_organization_id:tenant.id,p_module_key:'resources',p_permission_key:'READ'} as never).abortSignal(signal),
+    db.rpc('p6one_authorize' as never,{p_organization_id:tenant.id,p_module_key:'commerce',p_permission_key:'READ'} as never).abortSignal(signal),
+   ]);
+   if(assurance.error||resources.error||commerce.error)throw Error('BACKEND_UNAVAILABLE');
+   if(assurance.data?.currentLevel!=='aal2'||resources.data!==true||commerce.data!==true)throw Error('GRANT_DENIED');
+   // The exact AVV read also checks object-level authority before returning any need.
+   const detail=await db.rpc('p6_avv_detail' as never,{p_tenant:tenant.id,p_opportunity:opportunityId} as never).abortSignal(signal);
+   if(detail.error)throw Error(detail.error.message);
+   const dossier=detail.data as {
+    opportunity?:{id?:unknown};needs?:unknown;
+    staffingProvenance?:{hasNonCancelledOrder?:unknown;hasTransferredProject?:unknown};
+   }|null;
+   if(dossier?.opportunity?.id!==opportunityId)throw Error('GRANT_DENIED');
+   // The exact dossier attests both exclusions, including rows hidden by direct table RLS.
+   const provenance=dossier.staffingProvenance;
+   if(!provenance||Object.keys(provenance).length!==2||typeof provenance.hasNonCancelledOrder!=='boolean'||
+    typeof provenance.hasTransferredProject!=='boolean')throw Error('BACKEND_UNAVAILABLE');
+   if(provenance.hasNonCancelledOrder||provenance.hasTransferredProject)
+    return NextResponse.json({opportunityId,needId,need:null},{headers});
+   const opportunity=await db.from('commercial_opportunities').select('id,status,stage,commercial_outcome,probability_percent')
+    .eq('organization_id',tenant.id).eq('id',opportunityId).abortSignal(signal).maybeSingle();
+   if(opportunity.error||!opportunity.data)throw Error('BACKEND_UNAVAILABLE');
+   const source=avvStaffingForecast({opportunityId,opportunity:opportunity.data,needs:dossier.needs,
+    linkedProjectId:null,documents:[]});
+   return NextResponse.json({opportunityId,needId,need:exactDatedAvvStaffingNeed(dossier.needs,source,needId)},{headers});
+  }
   if(searchParams.has('orderProjection')){
    const orderIds=searchParams.getAll('orderDocument');
    if(moduleKey!=='commerce'||offset!==0||orderIds.length!==1||!commerceRecordId(orderIds[0])

@@ -7,6 +7,7 @@ import {goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/
 import {formatP6Date,formatP6Number,formatP6Percent} from '@/lib/p6-ui/formatters';
 import {validateAvvPayload,type AvvOperation} from '@/lib/business/avv';
 import type {AvvStaffingForecast} from '@/lib/business/avvStaffingForecast';
+import {avvStaffingNeedHref,datedAvvStaffingNeed} from '@/lib/business/avvDatedStaffingNeed';
 import {P6Accordion,P6Button,P6CoverageNotice,P6Drawer,P6EmptyState} from './P6Primitives';
 import {P6DataTable} from './P6DataTable';
 import {P6DateInput} from './P6DateInput';
@@ -147,7 +148,13 @@ export function P6AvvDossier({orgId,opportunityId,command,onClose,returnsToOppor
       ...(data.needPeriodV1?[{key:'plannedStart',label:copy.needPeriod.start,value:(row:Need)=>row.planned_start_date??null,render:(row:Need)=>formatP6Date(row.planned_start_date,{locale})},
        {key:'plannedEnd',label:copy.needPeriod.end,value:(row:Need)=>row.planned_end_date??null,render:(row:Need)=>formatP6Date(row.planned_end_date,{locale})}]:[]),
       ...(forecastByNeed?[{key:'weightedHours',label:copy.staffingForecast.hours,value:(row:Need)=>forecastByNeed.get(row.id)??null,
-       render:(row:Need)=>formatP6Number(forecastByNeed.get(row.id)??null,{locale,precision:2})}]:[])]} actions={data.canWrite?row=><P6Button onClick={()=>open('SAVE_AVV_SKILL_NEED',row)}>{copy.edit}</P6Button>:undefined}/>
+       render:(row:Need)=>{
+        const value=forecastByNeed.get(row.id);
+        const need=allowedModules.includes('resources')?datedAvvStaffingNeed(row,value):null;
+        const href=need?avvStaffingNeedHref(orgId,data.opportunity.id,need):null;
+        return <span className="flex flex-wrap items-baseline gap-2">{formatP6Number(value??null,{locale,precision:2})}
+         {href&&<Link href={href} prefetch={false} className="text-sm underline underline-offset-2">{language==='EN'?'View in Staffing':'Voir dans Staffing'}</Link>}</span>;
+       }}]:[])]} actions={data.canWrite?row=><P6Button onClick={()=>open('SAVE_AVV_SKILL_NEED',row)}>{copy.edit}</P6Button>:undefined}/>
    </P6Accordion>
   </CommerceExportPolicy>}
  </P6Drawer>;
