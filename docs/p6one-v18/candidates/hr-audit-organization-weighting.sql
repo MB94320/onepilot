@@ -4,7 +4,7 @@ SET LOCAL ROLE postgres;
 SET LOCAL lock_timeout='5s';
 
 CREATE FUNCTION p6one_delivery.hr_audit_weighting(
- p_snapshot jsonb,p_audit uuid,p_weights jsonb
+ p_snapshot jsonb,p_tenant uuid,p_audit uuid,p_weights jsonb,p_operation text
 ) RETURNS jsonb
 LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $function$
 DECLARE
@@ -14,7 +14,11 @@ BEGIN
   RAISE EXCEPTION 'HR_AUDIT_WEIGHTS_INVALID' USING ERRCODE='22023';
  END IF;
  IF p_weights='{}'::jsonb THEN RETURN p_snapshot; END IF;
- IF p_audit IS NULL OR auth.uid() IS NULL OR EXISTS (
+ IF p_operation IS DISTINCT FROM 'INSERT' THEN
+  RAISE EXCEPTION 'HR_AUDIT_WEIGHTS_INSERT_ONLY' USING ERRCODE='42501';
+ END IF;
+ PERFORM p6one_delivery.require_hr_audit_access(p_tenant,true);
+ IF p_audit IS NULL OR EXISTS (
   SELECT FROM jsonb_each(p_weights) w WHERE w.value NOT IN ('1'::jsonb,'2'::jsonb,'3'::jsonb)
    OR NOT EXISTS (SELECT FROM jsonb_array_elements(p_snapshot->'questions') q WHERE q->>'code'=w.key)
  ) THEN RAISE EXCEPTION 'HR_AUDIT_WEIGHTS_INVALID' USING ERRCODE='22023'; END IF;
@@ -27,7 +31,7 @@ BEGIN
    'configuredBy',auth.uid(),'configuredAt',statement_timestamp()));
 END
 $function$;
-REVOKE ALL ON FUNCTION p6one_delivery.hr_audit_weighting(jsonb,uuid,jsonb)
+REVOKE ALL ON FUNCTION p6one_delivery.hr_audit_weighting(jsonb,uuid,uuid,jsonb,text)
  FROM PUBLIC,anon,authenticated,service_role;
 
 DO $guard$
@@ -35,8 +39,8 @@ DECLARE
  definition text := pg_get_functiondef('p6one_delivery.audit_record_guard()'::regprocedure);
  anchor constant text := 'NEW.template_snapshot:=p6one_delivery.prepare_hr_audit_snapshot(NEW.organization_id);';
  weighted constant text := $replacement$NEW.template_snapshot:=p6one_delivery.hr_audit_weighting(
-   p6one_delivery.prepare_hr_audit_snapshot(NEW.organization_id),NEW.id,
-   coalesce(NEW.template_snapshot->'weightOverridesInput','{}'::jsonb));$replacement$;
+   p6one_delivery.prepare_hr_audit_snapshot(NEW.organization_id),NEW.organization_id,NEW.id,
+   coalesce(NEW.template_snapshot->'weightOverridesInput','{}'::jsonb),TG_OP);$replacement$;
 BEGIN
  IF cardinality(string_to_array(definition,anchor))<>2
    OR position('AUDIT_TEMPLATE_IMMUTABLE' IN definition)=0 THEN

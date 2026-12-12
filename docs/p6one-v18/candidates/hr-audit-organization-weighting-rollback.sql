@@ -7,8 +7,8 @@ DECLARE
  definition text := pg_get_functiondef('p6one_delivery.audit_record_guard()'::regprocedure);
  anchor constant text := 'NEW.template_snapshot:=p6one_delivery.prepare_hr_audit_snapshot(NEW.organization_id);';
  weighted constant text := $replacement$NEW.template_snapshot:=p6one_delivery.hr_audit_weighting(
-   p6one_delivery.prepare_hr_audit_snapshot(NEW.organization_id),NEW.id,
-   coalesce(NEW.template_snapshot->'weightOverridesInput','{}'::jsonb));$replacement$;
+   p6one_delivery.prepare_hr_audit_snapshot(NEW.organization_id),NEW.organization_id,NEW.id,
+   coalesce(NEW.template_snapshot->'weightOverridesInput','{}'::jsonb),TG_OP);$replacement$;
 BEGIN
  IF cardinality(string_to_array(definition,weighted))<>2
    OR position('AUDIT_TEMPLATE_IMMUTABLE' IN definition)=0 THEN
@@ -58,6 +58,6 @@ REVOKE ALL ON FUNCTION public.p6one_hr_audit_create(uuid,uuid,text,date,text)
 GRANT EXECUTE ON FUNCTION public.p6one_hr_audit_create(uuid,uuid,text,date,text) TO authenticated;
 
 DROP FUNCTION public.p6one_hr_audit_create_with_weights(uuid,uuid,text,date,text,jsonb);
-DROP FUNCTION p6one_delivery.hr_audit_weighting(jsonb,uuid,jsonb);
+DROP FUNCTION p6one_delivery.hr_audit_weighting(jsonb,uuid,uuid,jsonb,text);
 NOTIFY pgrst,'reload schema';
 COMMIT;

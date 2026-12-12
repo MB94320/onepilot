@@ -89,7 +89,58 @@ BEGIN
 
  IF EXISTS (SELECT FROM public.project_audits WHERE id='ccc00000-0000-0000-0000-000000000024')
  OR has_function_privilege('anon','public.p6one_hr_audit_create_with_weights(uuid,uuid,text,date,text,jsonb)','execute')
- OR has_function_privilege('authenticated','p6one_delivery.hr_audit_weighting(jsonb,uuid,jsonb)','execute')
+ OR has_function_privilege('authenticated','p6one_delivery.hr_audit_weighting(jsonb,uuid,uuid,jsonb,text)','execute')
  THEN RAISE EXCEPTION 'Aborted operation or function privileges leaked'; END IF;
 END
 $frozen$;
+
+-- Exercise the common trigger directly from the privileged test harness. Production RLS
+-- still prevents such writes for authenticated. The synthetic JWT retains normal business guards.
+DO $direct$
+DECLARE
+ tenant uuid := 'bbb00000-0000-0000-0000-000000000001';
+ audit uuid := 'ccc00000-0000-0000-0000-000000000025';
+BEGIN
+ PERFORM set_config('request.jwt.claims','{"sub":"aaa00000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',true);
+ BEGIN
+  INSERT INTO public.project_audits(id,organization_id,audit_number,audit_type,audit_date,audit_title,status,
+   workflow_stage,template_id,template_version,template_snapshot)
+  VALUES(audit,tenant,'AUD-DIRECT-TARGET','internal',CURRENT_DATE,'Direct test','planned',
+   'planned','P6ONE_HR_AUDIT',1,'{"weightOverridesInput":{"RH-A01":3}}');
+  RAISE EXCEPTION 'Quality writer without Reporting configured weights through the trigger';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF sqlerrm<>'HR_AUDIT_ACCESS_DENIED' THEN RAISE; END IF;
+ END;
+END
+$direct$;
+
+-- Create an old draft without a snapshot in the isolated fixture only.
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claims','{"sub":"aaa00000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',false);
+SELECT public.p6one_hr_audit_create('bbb00000-0000-0000-0000-000000000001','ccc00000-0000-0000-0000-000000000026',
+ 'Old draft without snapshot',CURRENT_DATE,NULL)->>'id';
+RESET ROLE;
+ALTER TABLE public.project_audits DISABLE TRIGGER USER;
+UPDATE public.project_audits SET template_snapshot=NULL WHERE id='ccc00000-0000-0000-0000-000000000026';
+ALTER TABLE public.project_audits ENABLE TRIGGER USER;
+
+DO $late$
+DECLARE
+ audit uuid := 'ccc00000-0000-0000-0000-000000000026';
+ snapshot jsonb;
+BEGIN
+ BEGIN
+  UPDATE public.project_audits SET template_snapshot='{"weightOverridesInput":{"RH-A01":2}}' WHERE id=audit;
+  RAISE EXCEPTION 'A late configuration was accepted';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF sqlerrm<>'HR_AUDIT_WEIGHTS_INSERT_ONLY' THEN RAISE; END IF;
+ END;
+ SELECT template_snapshot INTO snapshot FROM public.project_audits WHERE id=audit;
+ IF snapshot IS NOT NULL THEN RAISE EXCEPTION 'Rejected setup mutated the old draft'; END IF;
+
+ UPDATE public.project_audits SET template_snapshot='{"weightOverridesInput":{}}' WHERE id=audit
+  RETURNING template_snapshot INTO snapshot;
+ IF snapshot IS NULL OR snapshot ? 'weighting' OR (snapshot#>>'{questions,0,weight}')::numeric IS DISTINCT FROM 1
+ THEN RAISE EXCEPTION 'Legacy default snapshot capture did not survive the insert-only rule'; END IF;
+END
+$late$;
