@@ -25,7 +25,7 @@ import {hrSelectClassName,hrCancelButtonClassName,hrSaveButtonClassName} from '.
 import {createClient} from '@/lib/supabase/client';
 import {assertResourceCollectionComplete} from '@/lib/hr/resourceCollection';
 import {onboardingThemes as themes,resourceOnboardingSteps,resourceOnboardingSchedule,resourceOnboardingStats as stats,type OnboardingStep} from '@/lib/hr/resourceOnboarding';
-type Person={id:string;full_name:string|null;employee_number:string|null;department_name:string|null};
+import {resourceOnboardingIdentities,type OnboardingDirectoryRow,type OnboardingPerson as Person} from '@/lib/hr/resourceOnboardingIdentities';
 type OnboardingRow=Record<string,unknown>&{id:string;employee_id:string;organization_id:string;full_name:string;employee_number:string|null;manager_name:string|null;department_name:string|null;status:string;target_end_date:string|null;archived_at:string|null;risk_level:string;updated_at:string;checklist_items:OnboardingStep[]};
 const db=createClient();
 const colors={indigo:'#6366f1',emerald:'#10b981',amber:'#f59e0b',rose:'#f43f5e',sky:'#0ea5e9',slate:'#64748b'};
@@ -43,9 +43,15 @@ async function loadData(org:string){
  ]);
  if(people.error||plans.error)throw Error('Les ressources ou les plans d’intégration ne sont pas accessibles. Vérifiez les droits ou réessayez.');
  assertResourceCollectionComplete(people.data);assertResourceCollectionComplete(plans.data);
- const employees=people.data as unknown as Person[],byId=new Map(employees.map(p=>[p.id,p]));
- const rows=(plans.data??[]).map(plan=>{const raw=plan as unknown as Record<string,unknown>,person=byId.get(String(raw.employee_id)),manager=byId.get(String(raw.manager_employee_id??''));return {...raw,full_name:person?.full_name??person?.employee_number??'Ressource non accessible',employee_number:person?.employee_number??null,manager_name:manager?.full_name??null,department_name:person?.department_name??null,checklist_items:resourceOnboardingSteps(raw.checklist_items)} as OnboardingRow;});
- return {organization:organization.data,employees,rows};
+ const employees=people.data as unknown as Person[];
+ const byId=await resourceOnboardingIdentities(organization.data.id,plans.data??[],employees,async(tenantId,ids)=>{
+  const result=await db.from('p6_hr_safe_directory' as never).select('id,organization_id,employee_number,first_name,last_name')
+   .eq('organization_id',tenantId).in('id',ids).limit(ids.length)
+   .overrideTypes<OnboardingDirectoryRow[],{merge:false}>();
+  return result.error?[]:result.data??[];
+ });
+ const rows=(plans.data??[]).map(plan=>{const raw=plan as unknown as Record<string,unknown>,person=byId.get(String(raw.employee_id)),manager=byId.get(String(raw.manager_employee_id??''));return {...raw,full_name:person?.full_name??person?.employee_number??'Ressource non accessible',employee_number:person?.employee_number??null,manager_name:manager?.full_name??manager?.employee_number??null,department_name:person?.department_name??null,checklist_items:resourceOnboardingSteps(raw.checklist_items)} as OnboardingRow;});
+ return {organization:organization.data,employees,identities:[...byId.values()],rows};
 }
 function GraphsPanel({ rows }: { rows: OnboardingRow[] }) {
   const themeData = rows.some(row=>row.checklist_items.length) ? [...new Set([...themes,...rows.flatMap(row=>row.checklist_items.map(item=>item.theme))])].map((theme) => {
@@ -226,7 +232,7 @@ export default function HrOnboardingPage({params}:{params:Promise<{orgId:string}
  const late=rows.filter(row=>row.target_end_date&&row.target_end_date<today&&!['completed','cancelled'].includes(row.status));
  const view=['paths','graphs','planning','alerts'].includes(scope.tab)?scope.tab:'paths';
  const isActive=(row:OnboardingRow)=>!row.archived_at&&!['completed','cancelled'].includes(row.status);
- const people=new Map(data.employees.map(person=>[person.id,person.full_name??person.employee_number]));
+ const people=new Map(data.identities.map(person=>[person.id,person.full_name??person.employee_number]));
  const planning=view==='planning'?rows.flatMap(row=>resourceOnboardingSchedule(row.checklist_items,today,isActive(row))
   .map(({step,...schedule})=>({
    id:row.id+'/'+step.id,
@@ -262,7 +268,7 @@ export default function HrOnboardingPage({params}:{params:Promise<{orgId:string}
   kpis: <P6KpiGrid>{metrics.map(metric=><ResourceKpiCard key={metric.label} {...metric}/>)}</P6KpiGrid>,
   scope: <P6FilterBar search={scope.search} onSearch={search=>setScope({search})} resultCount={rows.length} totalCount={data.rows.length} active={Object.keys(defaults).some(key=>key!=='tab'&&scope[key as keyof typeof scope]!==defaults[key as keyof typeof defaults])} onReset={()=>setScope({...defaults,tab:view})}>
    <select aria-label="Statut des plans" className={hrSelectClassName} value={scope.status} onChange={e=>setScope({status:e.target.value})}><option value="all">Tous les statuts</option>{Object.entries(statusLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select>
-   <select aria-label="Ressource des plans" className={hrSelectClassName} value={scope.resource} onChange={e=>setScope({resource:e.target.value})}><option value="all">Toutes les ressources</option>{data.employees.map(p=><option key={p.id} value={p.id}>{p.full_name??p.employee_number??p.id}</option>)}</select>
+   <select aria-label="Ressource des plans" className={hrSelectClassName} value={scope.resource} onChange={e=>setScope({resource:e.target.value})}><option value="all">Toutes les ressources</option>{data.identities.map(p=><option key={p.id} value={p.id}>{p.full_name??p.employee_number??p.id}</option>)}</select>
    <select aria-label="Service des plans" className={hrSelectClassName} value={scope.department} onChange={e=>setScope({department:e.target.value})}><option value="all">Tous les services</option>{[...new Set(data.employees.map(p=>p.department_name).filter((n):n is string=>!!n))].map(n=><option key={n} value={n}>{n}</option>)}</select>
    <select aria-label="Risque des plans" className={hrSelectClassName} value={scope.risk} onChange={e=>setScope({risk:e.target.value})}><option value="all">Tous les risques</option><option value="normal">Courant</option><option value="watch">À surveiller</option><option value="high">Élevé</option></select>
   </P6FilterBar>,
