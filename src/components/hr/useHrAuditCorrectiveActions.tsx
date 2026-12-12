@@ -14,11 +14,12 @@ import { executiveQualityActionHref } from '@/lib/pilotage/executiveSignals';
 import { formatP6Date } from '@/lib/p6-ui/formatters';
 import HrAuditActionOwnerForm from './HrAuditActionOwnerForm';
 import HrAuditActionImplementationForm from './HrAuditActionImplementationForm';
+import HrAuditActionEffectivenessForm from './HrAuditActionEffectivenessForm';
 
 type Translate = (fr: string, en: string) => string;
 type Selection = { questionId: string; revision: number; code: string };
 type Action = { id: string; questionId: string; number: string; title: string; dueDate: string | null;
-  owner: string | null; status: string };
+  owner: string | null; status: string; canReview?: boolean };
 type ActionList = { auditId: string; canCreate: boolean; actions: Action[] };
 
 function message(code: string | undefined, t: Translate) {
@@ -115,6 +116,8 @@ export function useHrAuditCorrectiveActions({
   const [assigned, setAssigned] = useState(false);
   const [implementing, setImplementing] = useState<Action | null>(null);
   const [implemented, setImplemented] = useState(false);
+  const [reviewing, setReviewing] = useState<Action | null>(null);
+  const [reviewResult, setReviewResult] = useState<'closed' | 'open' | null>(null);
   const query = useQuery({
     queryKey,
     enabled,
@@ -154,6 +157,9 @@ export function useHrAuditCorrectiveActions({
               && <P6Button onClick={() => { setImplemented(false); setImplementing(action); }}>
                 {t('Constater la mise en œuvre', 'Record implementation')}
               </P6Button>}
+            {action.canReview && <P6Button onClick={() => { setReviewResult(null); setReviewing(action); }}>
+              {t('Vérifier l’efficacité', 'Review effectiveness')}
+            </P6Button>}
           </li>;
         })}
       </ul>}
@@ -169,12 +175,21 @@ export function useHrAuditCorrectiveActions({
       action={<P6Button onClick={() => void query.refetch()}>{t('Réessayer', 'Retry')}</P6Button>}>
       {query.error.message}
     </P6CoverageNotice>,
-    success: (created || assigned || implemented) && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">
-      {implemented ? t('Mise en œuvre enregistrée. La revue d’efficacité reste à réaliser.', 'Implementation recorded. Effectiveness review is pending.')
+    success: (created || assigned || implemented || reviewResult) && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">
+      {reviewResult === 'closed' ? t('Efficacité vérifiée et action clôturée.', 'Effectiveness verified and action closed.')
+        : reviewResult === 'open' ? t('Décision enregistrée. L’action reste ouverte.', 'Decision recorded. The action stays open.')
+        : implemented ? t('Mise en œuvre enregistrée. La revue d’efficacité reste à réaliser.', 'Implementation recorded. Effectiveness review is pending.')
         : assigned ? t('Responsable affecté dans le registre Qualité.', 'Owner assigned in the Quality register.')
         : t('Action corrective créée dans le registre Qualité.', 'Corrective action created in the Quality register.')}
     </p>,
-    assignment: implementing ? <HrAuditActionImplementationForm key={implementing.id} action={implementing}
+    assignment: reviewing ? <HrAuditActionEffectivenessForm key={reviewing.id} action={reviewing}
+      url={`${endpoint}/actions/effectiveness?${new URLSearchParams({ id: auditId, action: reviewing.id })}`}
+      t={t} onClose={() => setReviewing(null)} onSaved={closed => {
+        setReviewing(null);
+        setReviewResult(closed ? 'closed' : 'open');
+        void queryClient.invalidateQueries({ queryKey });
+        onCreated();
+      }} /> : implementing ? <HrAuditActionImplementationForm key={implementing.id} action={implementing}
       url={`${endpoint}/actions/implementation?${new URLSearchParams({ id: auditId, action: implementing.id })}`}
       snapshotUrl={`${endpoint}/actions/owner?${new URLSearchParams({ id: auditId, action: implementing.id })}`}
       t={t} onClose={() => setImplementing(null)} onSaved={() => {
