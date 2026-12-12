@@ -1128,7 +1128,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | RH-26 | GPEC, polyvalence et plans de développement | PARTIAL | RH_SKILL_MATRIX_DIMENSIONS, RH_LIFECYCLE_REMAINING | Qualifier l’analyse et l’exécution des plans par rôle et par équipe. |
 | RH-27 | Analyses RH | PARTIAL | RH_ANALYSIS_PERIODS, RH_KPI_PARTIAL_PORTFOLIO_BROWSER | Qualifier regroupements, unités, exports et cas de couverture incomplète. |
 | RH-28 | Intégration intermodules | PARTIAL | NEXA_ARRIVAL, NEXA_STAFFING_WRITE, NEXA_TIME_HISTORY | Rapprocher CRM, ERP, Finance, QMS, GED, Administration, Pilotage et sources IA autorisées par parcours. |
-| RH-29 | Habilitations et licences | PARTIAL | PRIVATE_PLANS, PROJECT_ACTORS_NEXA, NEXA_RH_APPROVAL | Quatre offres actives. Les cinq sociétés de recette ciblées totalisent 18 adhésions actives sans échéance avec MFA vérifié, dont 16 sur le domaine synthétique historique. Sept rôles d’adhésion observés. Distinguer les responsabilités Projet prouvées des rôles encore à raccorder au catalogue. |
+| RH-29 | Habilitations et licences | PARTIAL | PRIVATE_PLANS, PROJECT_ACTORS_NEXA, NEXA_RH_APPROVAL | Quatre offres actives. Les cinq sociétés de recette ciblées totalisent 18 adhésions actives sans échéance avec MFA vérifié, dont 16 sur le domaine synthétique historique. Six rôles d’adhésion observés. Distinguer les responsabilités Projet prouvées des rôles encore à raccorder au catalogue. |
 | RH-30 | Golden UI et qualité produit | PARTIAL | RH_GOLDEN_SWEEP, RECRUITMENT_EN | Qualifier les sept espaces, variantes desktop/mobile, FR/EN, thèmes, F5, actions et exports. |
 
 ### Administration, Profil et Abonnements — écarts commerciaux V11
