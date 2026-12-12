@@ -106,6 +106,10 @@ INSERT INTO public.project_actions VALUES
  ('eeee0001-eeee-4eee-8eee-eeeeeeeeeeee','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'),
  ('eeee0002-eeee-4eee-8eee-eeeeeeeeeeee','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee');
 
+\if :{?test_review_audit_entity_types}
+ALTER TABLE public.hr_audit_logs ADD CONSTRAINT hr_audit_logs_entity_type_check CHECK (((entity_type = ANY (ARRAY['employee'::text, 'contract'::text, 'time_activity'::text, 'skill_assessment'::text, 'hr_reference'::text])) OR (entity_type = 'recruitment'::text) OR (entity_type = 'onboarding'::text)));
+INSERT INTO public.hr_audit_logs(entity_type) VALUES('employee');
+\endif
 \ir sirh-review-governed.sql
 CREATE FUNCTION public.fixture_assert(value boolean,label text) RETURNS void LANGUAGE plpgsql AS $$
  BEGIN IF value IS DISTINCT FROM true THEN RAISE EXCEPTION 'fixture failed: %',label; END IF; END
@@ -141,6 +145,16 @@ SELECT public.fixture_assert(public.fixture_refused($$SELECT public.fixture_save
 SELECT set_config('request.jwt.claims','{"sub":"11111111-1111-4111-8111-111111111111","aal":"aal2","active":"false"}',false);
 SELECT public.fixture_assert(public.fixture_refused($$SELECT public.fixture_save_review('in_progress')$$),'inactive session denied');
 SELECT set_config('request.jwt.claims','{"sub":"11111111-1111-4111-8111-111111111111","aal":"aal2","active":"true"}',false);
+\if :{?test_review_audit_entity_types}
+SELECT public.fixture_assert(public.fixture_refused($$SELECT public.fixture_save_review('in_progress')$$,'23514'),'real audit constraint reproduces 23514 on annual preparation');
+RESET ROLE;
+SELECT public.fixture_assert((SELECT count(*)=0 FROM public.hr_review_items),'failed audit rolls back item');
+SELECT public.fixture_assert((SELECT count(*)=0 FROM public.hr_review_cycles),'failed audit rolls back yearly cycle');
+SELECT public.fixture_assert((SELECT count(*)=1 FROM public.hr_audit_logs WHERE entity_type='employee'),'existing audit survives failed review');
+\ir sirh-review-audit-entity-types.sql
+SELECT public.fixture_assert(public.fixture_refused($$INSERT INTO public.hr_audit_logs(entity_type) VALUES('other_unapproved_type')$$,'23514'),'unapproved audit type remains blocked');
+SET ROLE authenticated;
+\endif
 SELECT public.fixture_assert(public.fixture_refused($$SELECT public.fixture_save_review('in_progress','eeee0002-eeee-4eee-8eee-eeeeeeeeeeee')$$),'hidden Action reference respects invoker RLS');
 SELECT public.fixture_assert(public.fixture_save_review('in_progress')='cccccccc-cccc-4ccc-8ccc-cccccccccccc','self creates annual preparation');
 SELECT public.fixture_assert((SELECT review_details#>>'{structured_goals,0,action_id}'='eeee0001-eeee-4eee-8eee-eeeeeeeeeeee'
@@ -170,3 +184,18 @@ SELECT public.fixture_assert((SELECT count(*)=1 FROM public.hr_review_items WHER
 SELECT public.fixture_assert((SELECT count(*)=5 FROM public.hr_audit_logs WHERE entity_type='review'),'rollback preserves audit');
 SELECT public.fixture_assert((SELECT count(*)=0 FROM pg_policy WHERE polrelid IN ('public.hr_review_items'::regclass,'public.hr_review_cycles'::regclass)),'rollback restores closed RLS');
 SELECT 'RH_REVIEW_GOVERNED_ROLLBACK_PASS';
+\if :{?test_review_audit_entity_types}
+SELECT public.fixture_assert((SELECT count(*)=1 FROM public.hr_audit_logs WHERE entity_type='review_cycle'),'annual cycle audit accepted');
+SELECT public.fixture_assert((SELECT count(*)=5 FROM public.hr_audit_logs WHERE entity_type='review'),'review and decisions audited');
+SELECT public.fixture_assert((SELECT count(*)=1 FROM public.hr_audit_logs WHERE entity_type='employee'),'previous audit type preserved');
+SELECT 'RH_REVIEW_AUDIT_ENTITY_TYPES_PG17_PASS';
+\ir sirh-review-audit-entity-types-rollback.sql
+SELECT public.fixture_assert((SELECT count(*)=7 FROM public.hr_audit_logs),'rollback preserves old and new audit events');
+SELECT public.fixture_assert((SELECT count(*)=1 FROM public.hr_review_items WHERE status='completed'),'rollback preserves the completed review');
+SELECT public.fixture_assert(public.fixture_refused($$INSERT INTO public.hr_audit_logs(entity_type) VALUES('review')$$,'23514'),'rollback closes future review audits');
+SELECT public.fixture_assert(public.fixture_refused($$INSERT INTO public.hr_audit_logs(entity_type) VALUES('review_cycle')$$,'23514'),'rollback closes future review cycle audits');
+INSERT INTO public.hr_audit_logs(entity_type) VALUES('onboarding');
+SELECT public.fixture_assert((SELECT NOT convalidated FROM pg_constraint WHERE conrelid='public.hr_audit_logs'::regclass
+ AND conname='hr_audit_logs_entity_type_check'),'review history deliberately preserved under previous NOT VALID check');
+SELECT 'RH_REVIEW_AUDIT_ENTITY_TYPES_ROLLBACK_PASS';
+\endif
