@@ -59,10 +59,10 @@ import {staffingConsolidatedStatus,staffingCoverageCopy,staffingScopeCopy,staffi
 import {resourceActualLoad,resourceAssignedLoad,resourceWorkload,resourceCapacity} from '@/lib/projects/resourceWorkloadEngine';
 import {type ResourceWorkloadUnit} from '@/lib/hr/resourceWorkloadUnits';
 import {resourceComparableWorkload} from '@/lib/hr/resourceComparableWorkload';
-import {resourceAnalysisPeriod,resourceMoveCustomPeriod,resourcePeriodModes,type ResourcePeriodMode} from '@/lib/hr/resourceAnalysisPeriod';
+import {resourceAnalysisPeriod,resourceDayDrilldown,resourceDayDrilldownSourceWindow,resourceMoveCustomPeriod,resourcePeriodModes,type ResourcePeriodMode} from '@/lib/hr/resourceAnalysisPeriod';
 import {ResourceChartCard} from '@/components/hr/ResourceChartCard';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
-import {staffingCapacityReturnHref,staffingNeedCapacityReturnHref,staffingRecordId,staffingScopeSelection,staffingViewSelection} from '@/lib/hr/staffingRecordNavigation';
+import {staffingCapacityReturnHref,staffingDailyAssignmentsHref,staffingNeedCapacityReturnHref,staffingRecordId,staffingScopeSelection,staffingViewSelection} from '@/lib/hr/staffingRecordNavigation';
 import {useSearchParams} from 'next/navigation';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import { addDays } from "@/lib/projects/resourceWorkloadEngine";
@@ -212,8 +212,9 @@ const initialFilters: ScopeFilters = {
   granularity: "week",
 };
 
-const chargeWorkspaceDefaults={...initialFilters,tab:'overview',projectView:'table',offset:'0',periodMode:'legacy',periodFrom:'',periodTo:'',unit:'hours',staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:'',capacityNeedId:'',...staffingCandidateNeedDefaults,...clearStaffingCandidateAssignment};
-const chargeWorkspaceAliases={capacityState:'charge_capacity_source',search:'charge_search',clientId:'charge_client',projectId:'projectId',employeeId:'charge_resource',projectStatus:'charge_status',site:'charge_site',department:'charge_department',periodWeeks:'charge_horizon',granularity:'charge_scale',tab:'charge_view',projectView:'charge_project_view',offset:'charge_offset',periodMode:'charge_period',periodFrom:'charge_from',periodTo:'charge_to',unit:'charge_unit'};
+const chargeWorkspaceDefaults={...initialFilters,tab:'overview',projectView:'table',offset:'0',periodMode:'legacy',periodFrom:'',periodTo:'',sourceFrom:'',sourceTo:'',unit:'hours',staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:'',capacityNeedId:'',...staffingCandidateNeedDefaults,...clearStaffingCandidateAssignment};
+type WorkloadPeriodView=Pick<typeof chargeWorkspaceDefaults,'granularity'|'periodMode'|'periodFrom'|'periodTo'|'offset'|'sourceFrom'|'sourceTo'>;
+const chargeWorkspaceAliases={capacityState:'charge_capacity_source',search:'charge_search',clientId:'charge_client',projectId:'projectId',employeeId:'charge_resource',projectStatus:'charge_status',site:'charge_site',department:'charge_department',periodWeeks:'charge_horizon',granularity:'charge_scale',tab:'charge_view',projectView:'charge_project_view',offset:'charge_offset',periodMode:'charge_period',periodFrom:'charge_from',periodTo:'charge_to',sourceFrom:'charge_source_from',sourceTo:'charge_source_to',unit:'charge_unit'};
 
 const selectClassName = goldenDatasetSelectClassName;
 function periodIso(value:Date){return `${value.getFullYear()}-${String(value.getMonth()+1).padStart(2,'0')}-${String(value.getDate()).padStart(2,'0')}`;}
@@ -731,10 +732,11 @@ function ScopePanel({
 
 
 
-function CanonicalWorkloadChartPanel({data,projectScoped=false,granularity,displayUnit,onDisplayUnitChange,periodControls,periodDetails,expanded,onExpandedChange,onPreviousPeriod,onNextPeriod,onReset,simulationAction}: {
+function CanonicalWorkloadChartPanel({data,projectScoped=false,granularity,displayUnit,onDisplayUnitChange,periodControls,periodDetails,expanded,onExpandedChange,onPreviousPeriod,onNextPeriod,onReset,simulationAction,onDayZoom,onRestorePeriod,dayAssignmentsHref}: {
  data:WorkloadPoint[];projectScoped?:boolean;periodOffset:number;granularity:WorkloadGranularity;displayUnit:WorkloadDisplayUnit;onDisplayUnitChange:(unit:WorkloadDisplayUnit)=>void;
  periodControls:ReactNode;periodDetails?:ReactNode;expanded:boolean;onExpandedChange:(expanded:boolean)=>void;
  onPreviousPeriod:()=>void;onNextPeriod:()=>void;onReset:()=>void;simulationAction?:ReactNode;
+ onDayZoom:(from:string,to:string)=>boolean;onRestorePeriod?:()=>void;dayAssignmentsHref?:(date:string)=>string|null;
 }) {
  const chartLanguage=useP6SelectorLanguage(),english=chartLanguage==='EN',locale=english?'en':'fr';
  const copy=resourceWorkloadChartCopy(english);
@@ -764,17 +766,49 @@ function CanonicalWorkloadChartPanel({data,projectScoped=false,granularity,displ
   [capacityTotalLabel]:`${copy.totalCapacity} (${unitLabel})`,[assignedTotalLabel]:`${copy.totalAssigned} (${unitLabel})`,
   'Affecté hors comparaison (h)':copy.excluded,
  }};
+ const zoomLabel=english?'View by day':'Voir les jours';
+ const assignmentsLabel=english?'View day assignments':'Voir les affectations du jour';
+ const sourcePrecision=english
+  ?'Assignments are dated by day. Hours describe volumes.'
+  :'Les affectations sont datées au jour. Les heures indiquent des volumes.';
  const controls=<div className="space-y-2" data-p6-workload-controls>
   {partial&&<P6CoverageNotice title={coverageCopy.partialComparison} tone="warning">{coverageCopy.comparison(coverage)}</P6CoverageNotice>}
   {chart.focus==='deltas'&&<p className="text-xs text-slate-600 dark:text-slate-300">{copy.explainDelta}</p>}
 
  </div>;
  return <div className="space-y-3">
-  <p className="text-xs text-slate-600 dark:text-slate-300">{projectScoped?copy.scoped:copy.portfolio} {copy.partialSources}</p>
+  <div className="flex flex-wrap items-center justify-between gap-2">
+   <p className="text-xs text-slate-600 dark:text-slate-300">{projectScoped?copy.scoped:copy.portfolio} {copy.partialSources}</p>
+   {onRestorePeriod&&<P6Button onClick={onRestorePeriod}>{english?'Back to previous period':'Revenir à la période précédente'}</P6Button>}
+  </div>
   <ResourceChartCard expanded={expanded} onExpandedChange={onExpandedChange} primaryControls={<ResourceWorkloadViewControls scenario={chart.scenario==='forecast'?'forecast':chart.scenario==='actual'?'actual':'both'} focus={chart.focus==='deltas'?'deltas':'loads'} unit={displayUnit} onScenario={scenario=>setChart({scenario})} onFocus={focus=>setChart({focus})} onUnit={onDisplayUnitChange} periodControls={periodControls} periodDetails={periodDetails} navigation={<div role="group" aria-label={copy.navigation} className="flex items-center gap-2"><P6IconButton label={copy.previous} tooltip={copy.previous} onClick={onPreviousPeriod}><WorkloadPreviousIcon aria-hidden className="h-4 w-4"/></P6IconButton><P6Button onClick={onReset}>{copy.today}</P6Button><P6IconButton label={copy.next} tooltip={copy.next} onClick={onNextPeriod}><WorkloadNextIcon aria-hidden className="h-4 w-4"/></P6IconButton></div>}/>} compactSummary readoutActions={<>{simulationAction}<P6Button variant="ghost" onClick={()=>setCoverageOpen(true)}>{copy.planActual}</P6Button></>} title={workloadCopy.chartTitle} description={[partial?copy.partial:null,unitLabel,copy.conversion,copy.unitDetails[displayUnit]].filter(Boolean).join(' · ')} config={config} controls={controls} detailFields={['Ressources calculables','Ressources du périmètre',capacityTotalLabel,assignedTotalLabel,'Affecté hors comparaison (h)']} summaryValueFormat={displayValue}>
    <ResourceWorkloadPlot rows={rows} periodScale={granularity} focus={chart.focus==='deltas'?'deltas':'loads'} scenario={chart.scenario==='forecast'?'forecast':chart.scenario==='actual'?'actual':'both'} showApproved={chart.approved==='1'} hidden={hidden} todayIndex={todayPoint} formatValue={displayValue} onToggleSeries={toggle}/>
   </ResourceChartCard>
-  {coverageOpen&&<P6Drawer title={copy.planActual} subtitle={copy.datedSources} onClose={()=>setCoverageOpen(false)} size="large" expandable><div className="space-y-3"><ResourceDataTable label={copy.measures} minWidthClassName="min-w-[580px]" rows={data.map(point=>({id:point.periodKey,period:formatP6Date(point.periodFrom,{locale})+' → '+formatP6Date(point.periodTo,{locale}),planned:`${point.planCoverage??0}/${point.population??0}`,actual:`${point.actualCoverage}/${point.population??0}`,comparable:`${point.comparablePopulation??point.population??0}/${point.population??0}`,totalCapacity:point.totalCapacity??null,totalAssigned:point.totalAssigned??null,excludedHours:point.excludedAssignedHours??null}))} columns={[{key:'period',label:copy.period,value:r=>r.period},{key:'comparable',label:copy.known,value:r=>r.comparable},{key:'totalCapacity',label:config.columnLabels[capacityTotalLabel],value:r=>r.totalCapacity},{key:'totalAssigned',label:config.columnLabels[assignedTotalLabel],value:r=>r.totalAssigned},{key:'excludedHours',label:copy.excluded,value:r=>r.excludedHours},{key:'planned',label:copy.withPlan,value:r=>r.planned},{key:'actual',label:copy.withActual,value:r=>r.actual}]}/>{conversionNotes.map(note=><p key={note} className="text-xs text-amber-800 dark:text-amber-200">{note}</p>)}{planningNotes.map(note=><p key={note} className="text-xs text-slate-600 dark:text-slate-300">{note}</p>)}</div></P6Drawer>}
+  {coverageOpen&&<P6Drawer title={copy.planActual} subtitle={copy.datedSources} onClose={()=>setCoverageOpen(false)} size="large" expandable>
+   <div className="space-y-3">
+    {granularity==='day'&&<p className="text-sm">{sourcePrecision}</p>}
+    <ResourceDataTable label={copy.measures} minWidthClassName="min-w-[580px]" rows={data.map(point=>({
+     id:point.periodKey,from:point.periodFrom??'',to:point.periodTo??'',
+     period:formatP6Date(point.periodFrom,{locale})+' → '+formatP6Date(point.periodTo,{locale}),
+     planned:`${point.planCoverage??0}/${point.population??0}`,actual:`${point.actualCoverage}/${point.population??0}`,
+     comparable:`${point.comparablePopulation??0}/${point.population??0}`,totalCapacity:point.totalCapacity??null,
+     totalAssigned:point.totalAssigned??null,excludedHours:point.excludedAssignedHours??null,
+    }))} columns={[
+     {key:'period',label:copy.period,value:row=>row.period},{key:'comparable',label:copy.known,value:row=>row.comparable},
+     {key:'planned',label:copy.withPlan,value:row=>row.planned},{key:'actual',label:copy.withActual,value:row=>row.actual},
+     {key:'totalCapacity',label:config.columnLabels[capacityTotalLabel],value:row=>row.totalCapacity},
+     {key:'totalAssigned',label:config.columnLabels[assignedTotalLabel],value:row=>row.totalAssigned},
+     {key:'excludedHours',label:config.columnLabels['Affecté hors comparaison (h)'],value:row=>row.excludedHours},
+    ]} actions={row=>{
+     if(!row.from||!row.to)return null;
+     if(granularity!=='day')return <P6Button onClick={()=>{if(onDayZoom(row.from,row.to))setCoverageOpen(false);}}>{zoomLabel}</P6Button>;
+     const href=row.from===row.to?dayAssignmentsHref?.(row.from):null;
+     return href?<Link href={href} prefetch={false} className={goldenSecondaryButtonClassName}>{assignmentsLabel}</Link>:null;
+    }}/>
+    {conversionNotes.map(note=><p key={note} className="text-xs text-amber-800 dark:text-amber-200">{note}</p>)}
+    {planningNotes.map(note=><p key={note} className="text-xs text-slate-600 dark:text-slate-300">{note}</p>)}
+   </div>
+  </P6Drawer>}
   <details className="text-xs"><summary className="cursor-pointer text-slate-600 dark:text-slate-300">{copy.sourceDetails}</summary>{[...new Set(observations.flatMap(item=>item.reason?[item.reason]:[]))].map(reason=><p key={reason} className="mt-2 text-amber-800 dark:text-amber-200">{series.find(item=>item.key==='observedCapacity')?.label} · {reason}</p>)}<dl className="mt-3 grid gap-3 md:grid-cols-2">{series.map(item=><div key={item.key}><dt className="font-medium">{item.label}</dt><dd>{item.source} {item.calculation} {copy.unit} {unitLabel}. {copy.conversion}</dd></div>)}</dl></details>
  </div>;
 }
@@ -869,6 +903,7 @@ export default function StaffingCapacityPage({
   const activeTab=(['overview','employees','projects','skills','alerts','assignments','needs'].includes(workspace.tab)?workspace.tab:'overview') as StaffingTab;
   const resourceCapabilities=useResourceCapabilities();
   const [createRequest,setCreateRequest]=useState<"needs"|"assignments"|null>(null);
+  const [dayZoom,setDayZoom]=useState<{daily:{from:string;to:string};previous:WorkloadPeriodView}|null>(null);
   const setFilters=(next:ScopeFilters)=>{
     if(next.projectId!==filters.projectId||next.employeeId!==filters.employeeId)setCreateRequest(null);
     setWorkspace({...next,...staffingScopeSelection(filters,next),
@@ -890,6 +925,24 @@ export default function StaffingCapacityPage({
   const analysisPeriods=useMemo(()=>selectedPeriod?selectedPeriod.buckets.map(bucket=>({key:bucket.from,start:new Date(bucket.from+'T12:00:00'),end:new Date(bucket.to+'T12:00:00'),label:new Intl.DateTimeFormat('fr-FR',{day:'2-digit',month:'short',year:'numeric'}).format(new Date(bucket.from+'T12:00:00')),subLabel:bucket.from===bucket.to?'':`→ ${bucket.to}`,axisLabel:bucket.from,isCurrentPeriod:bucket.from<=analysisToday&&bucket.to>=analysisToday})):getPeriodDefinitions(filters.granularity,filters.periodWeeks,periodOffset),[selectedPeriod,filters.granularity,filters.periodWeeks,periodOffset,analysisToday]);
   const resourceFrom=analysisPeriods.length?periodIso(analysisPeriods[0].start):'';
   const resourceTo=analysisPeriods.length?periodIso(analysisPeriods[analysisPeriods.length-1].end):'';
+  const sourceWindow=periodMode==='custom'&&filters.granularity==='day'&&periodOffset===0
+   ?resourceDayDrilldownSourceWindow({from:resourceFrom,to:resourceTo},{from:workspace.sourceFrom,to:workspace.sourceTo}):null;
+  const sourceFrom=sourceWindow?.from??resourceFrom,sourceTo=sourceWindow?.to??resourceTo;
+  const canRestorePeriod=Boolean(dayZoom&&workspace.granularity==='day'&&workspace.periodMode==='custom'&&workspace.offset==='0'&&
+   workspace.periodFrom===dayZoom.daily.from&&workspace.periodTo===dayZoom.daily.to);
+  function openDailyWorkload(from:string,to:string){
+   const daily=resourceDayDrilldown(from,to);
+   if(!daily||!resourceDayDrilldownSourceWindow(daily,{from:sourceFrom,to:sourceTo}))return false;
+   setDayZoom({daily,previous:{granularity:workspace.granularity,periodMode:workspace.periodMode,
+    periodFrom:workspace.periodFrom,periodTo:workspace.periodTo,offset:workspace.offset,sourceFrom:workspace.sourceFrom,sourceTo:workspace.sourceTo}});
+   setWorkspace({granularity:'day',periodMode:'custom',periodFrom:daily.from,periodTo:daily.to,offset:'0',sourceFrom,sourceTo});
+   return true;
+  }
+  function restoreWorkloadPeriod(){
+   if(!dayZoom||!canRestorePeriod)return;
+   setWorkspace(dayZoom.previous);
+   setDayZoom(null);
+  }
   function navigatePeriod(direction:-1|0|1){
     if(periodMode!=='custom'){setPeriodOffset(value=>direction===0?0:value+direction);return;}
     const next=resourceMoveCustomPeriod(selectedPeriod?.from||workspace.periodFrom,selectedPeriod?.to||workspace.periodTo,analysisToday,direction);
@@ -904,8 +957,8 @@ export default function StaffingCapacityPage({
     isPlaceholderData,
     refetch:refetchStaffing,
   } = useQuery({
-    queryKey: ["staffing-capacity", orgId,resourceFrom,resourceTo],
-    queryFn: () => loadStaffingData(orgId,resourceFrom&&resourceTo?{from:resourceFrom,to:resourceTo}:undefined),
+    queryKey: ["staffing-capacity", orgId,sourceFrom,sourceTo],
+    queryFn: () => loadStaffingData(orgId,sourceFrom&&sourceTo?{from:sourceFrom,to:sourceTo}:undefined),
     enabled: Boolean(orgId)&&resourceCapabilities.canRead,
   });
   const capacityContextReady=Boolean(data&&!error&&!isFetching&&!isPlaceholderData&&resourceCapabilities.canRead);
@@ -1075,6 +1128,8 @@ export default function StaffingCapacityPage({
   const candidateNeedRequest=activeTab==='skills'?readStaffingCandidateNeed(searchParams):{requested:false,scope:null};
   const candidateNeedTenantReady=Boolean(capacityContextReady&&!tenant.loading&&!tenant.switching&&!tenant.error&&
    tenant.active&&tenant.active.id===data?.organization.id&&(orgId===tenant.active.id||orgId===tenant.active.slug)&&tenant.allowedModules.includes('resources'));
+  const canInspectDayAssignments=candidateNeedTenantReady&&filteredProjectIds.has(filters.projectId)&&
+   filteredEmployees.some(person=>person.employee_id===filters.employeeId);
   const candidateNeed=candidateNeedRequest.requested&&candidateNeedTenantReady&&data
    ?resolveStaffingCandidateNeed(candidateNeedRequest.scope,data.needs,data.projects,data.organization.id):null;
   const candidateNeedReady=Boolean(candidateNeed&&selectedPeriod&&!selectedPeriod.error&&staffingCandidateNeedPeriodMatches(searchParams,candidateNeed)&&selectedPeriod.from===candidateNeed.start_date&&selectedPeriod.to===candidateNeed.end_date);
@@ -1478,6 +1533,9 @@ export default function StaffingCapacityPage({
             onDisplayUnitChange={setDisplayUnit}
             periodControls={<label className="flex min-w-0 items-center gap-2 text-xs">{chartCopy.period}<select aria-label={chartCopy.period} className={goldenDatasetSelectClassName+' max-w-[13rem]' } value={periodMode} onChange={event=>setWorkspace({periodMode:event.target.value,offset:'0'})}>{Object.entries(chartCopy.periodModes).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>}
             periodDetails={periodMode==='custom'||selectedPeriod?.error?<div className="flex min-w-0 flex-wrap items-center gap-3">{periodMode==='custom'&&<><label className="flex min-w-0 items-center gap-2 text-xs"><span className="shrink-0">{chartCopy.from}</span><P6DateInput aria-label={chartCopy.from} className={goldenDatasetSelectClassName+' w-[10.5rem] max-w-full'} value={selectedPeriod?.from||workspace.periodFrom} onValueChange={value=>setWorkspace({periodFrom:value,periodTo:selectedPeriod?.to||workspace.periodTo,offset:'0'})}/></label><label className="flex min-w-0 items-center gap-2 text-xs"><span className="shrink-0">{chartCopy.to}</span><P6DateInput aria-label={chartCopy.to} className={goldenDatasetSelectClassName+' w-[10.5rem] max-w-full'} value={selectedPeriod?.to||workspace.periodTo} onValueChange={value=>setWorkspace({periodTo:value,periodFrom:selectedPeriod?.from||workspace.periodFrom,offset:'0'})}/></label></>}{selectedPeriod?.error?<p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{english?chartCopy.invalidPeriod:selectedPeriod.error}</p>:null}</div>:undefined}
+            onDayZoom={openDailyWorkload}
+            onRestorePeriod={canRestorePeriod?restoreWorkloadPeriod:undefined}
+            dayAssignmentsHref={canInspectDayAssignments?date=>staffingDailyAssignmentsHref(orgId,filters.projectId,filters.employeeId,date):undefined}
             simulationAction={candidateNeedTenantReady?<ResourceStaffingSimulation
               key={`${data.organization.id}:${resourceFrom}:${resourceTo}`} organizationId={data.organization.id}
               candidates={filteredSkillMatches} people={scenarioPeople} period={candidatePeriod}

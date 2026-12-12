@@ -1,4 +1,4 @@
-import {resourceAnalysisPeriod,resourcePeriodModes,type ResourcePeriodScale} from './resourceAnalysisPeriod.ts';
+import {resourceAnalysisPeriod,resourceDayDrilldown,resourcePeriodModes,type ResourcePeriodScale} from './resourceAnalysisPeriod.ts';
 import {resourceTimeProjectClosed,resourceTimeWeekContext,type ResourceTimeProject} from './resourceTimeProjects.ts';
 const canonicalId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -192,6 +192,15 @@ export function staffingNeedHref(orgId:string,need:StaffingNeedReference,view:'n
  return `/${encodeURIComponent(orgId)}/rh/charge?${next}`;
 }
 
+export function staffingDailyAssignmentsHref(orgId:string,projectId:string,employeeId:string,date:string){
+ const project=staffingRecordId(projectId),resource=staffingRecordId(employeeId);
+ if(!orgId||!project||!resource||!resourceDayDrilldown(date,date))return null;
+ const query=new URLSearchParams({
+  charge_view:'assignments',projectId:project,charge_resource:resource,charge_period:'custom',
+  charge_from:date,charge_to:date,charge_offset:'0',charge_scale:'day',
+ });
+ return `/${encodeURIComponent(orgId)}/rh/charge?${query}`;
+}
 export function visibleStaffingNeed<T extends StaffingNeedReference>(needs:readonly T[],needId:string|null,projectId:string|null){
  if(!needId||!projectId)return undefined;
  const matches=needs.filter(need=>staffingRecordId(need.id)===needId);

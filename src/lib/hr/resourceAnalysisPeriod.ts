@@ -41,6 +41,18 @@ export function resourceAnalysisPeriod(options:{mode:Exclude<ResourcePeriodMode,
  }
  return {from:iso(start),to:iso(end),buckets,error:null};
 }
+/** Use the exact visible bucket as the daily planning window. */
+export function resourceDayDrilldown(from:string,to:string){
+ const period=resourceAnalysisPeriod({mode:'custom',today:from,offset:0,scale:'day',from,to});
+ return period.error?null:{from:period.from,to:period.to};
+}
+/** A zoom keeps the enclosing source window, including calendar exceptions
+ * used to prorate assignments that cross the selected daily segment. */
+export function resourceDayDrilldownSourceWindow(view:{from:string;to:string},source:{from:string;to:string}){
+ const parent=resourceAnalysisPeriod({mode:'custom',today:source.from,offset:0,scale:'week',from:source.from,to:source.to});
+ if(parent.error||!resourceDayDrilldown(view.from,view.to)||parent.from>view.from||parent.to<view.to)return null;
+ return {from:parent.from,to:parent.to};
+}
 /** Move explicit custom bounds as well as the plotted window. Keeping stale
  * base dates in the form while offsetting the chart misstates its period. */
 export function resourceMoveCustomPeriod(from:string,to:string,today:string,direction:-1|0|1){
