@@ -54,7 +54,7 @@ export function staffingWorkTravelHundredths(minutes:number) {
  return Math.ceil(minutes*100/60);
 }
 
-function workDates(need:Need,work:StaffingScheduledWork) {
+function workDates(need:Pick<Need,'start_date'|'end_date'>,work:StaffingScheduledWork) {
  if (!['activity','service','intervention'].includes(work.kind)||!staffingRecordId(work.siteId)||
      typeof work.timeZone!=='string'||!work.timeZone.trim()||!validWindow(work.window)||!Number.isSafeInteger(work.durationMinutes)||
      work.durationMinutes<=0||work.durationMinutes>work.window.toMinute-work.window.fromMinute) return null;
@@ -68,6 +68,59 @@ function workDates(need:Need,work:StaffingScheduledWork) {
  } catch {
   return null;
  }
+}
+
+function workFitsWindow(work:StaffingScheduledWork,available:DayWindow,inbound:number,outbound:number) {
+ const earliest=Math.max(work.window.fromMinute,available.fromMinute+inbound);
+ const latest=Math.min(work.window.toMinute,available.toMinute-outbound);
+ return latest-earliest>=work.durationMinutes;
+}
+
+export type StaffingWorkHypothesis = Readonly<{
+ siteId:string;
+ timeZone:string;
+ recurrence:string;
+ date:string;
+ start:string;
+ end:string;
+ duration:string;
+ availableFrom:string;
+ availableTo:string;
+ inbound:string;
+ outbound:string;
+}>;
+
+function civilMinute(value:string){
+ if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(value))return NaN;
+ const [hour,minute]=value.split(':').map(Number);
+ return hour*60+minute;
+}
+
+function integerInput(value:string){
+ return /^\d+$/.test(value)?Number(value):NaN;
+}
+
+/** Local inputs only. Never return authoritative mobility, travel or evidence. */
+export function staffingWorkHypothesis(
+ draft:StaffingWorkHypothesis,
+ need:Pick<Need,'start_date'|'end_date'>,
+ authorizedSite:string|null|undefined,
+){
+ if(!staffingRecordId(authorizedSite)||draft.siteId!==authorizedSite||
+   (draft.recurrence!=='once'&&draft.recurrence!=='daily'&&draft.recurrence!=='weekly'))return {state:'invalid'} as const;
+ const from=draft.recurrence==='once'?draft.date:need.start_date;
+ const to=draft.recurrence==='once'?draft.date:need.end_date;
+ if(from<need.start_date||to>need.end_date)return {state:'invalid'} as const;
+ const work:StaffingScheduledWork={
+  kind:'intervention',siteId:authorizedSite,timeZone:draft.timeZone.trim(),recurrence:draft.recurrence,
+  window:{fromMinute:civilMinute(draft.start),toMinute:civilMinute(draft.end)},durationMinutes:integerInput(draft.duration),
+ };
+ const dates=workDates({start_date:from,end_date:to},work);
+ const available={fromMinute:civilMinute(draft.availableFrom),toMinute:civilMinute(draft.availableTo)};
+ const inbound=integerInput(draft.inbound),outbound=integerInput(draft.outbound);
+ if(!dates||!validWindow(available)||!validTravel(inbound)||!validTravel(outbound))return {state:'invalid'} as const;
+ if(!workFitsWindow(work,available,inbound,outbound))return {state:'blocked'} as const;
+ return {state:'hypothesis',dates,workMinutes:dates.length*work.durationMinutes,travelMinutes:dates.length*(inbound+outbound)} as const;
 }
 
 /** A period-level capacity result does not attest a timed visit. Only dated
@@ -97,9 +150,7 @@ export function staffingWorkDemandFit(
   if(window.mobility==='denied')return result('blocked');
   const inbound=window.inboundTravelMinutes,outbound=window.outboundTravelMinutes;
   if(window.mobility!=='allowed'||!validTravel(inbound)||!validTravel(outbound))return result('unverified');
-  const earliest=Math.max(work.window.fromMinute,window.available.fromMinute+inbound);
-  const latest=Math.min(work.window.toMinute,window.available.toMinute-outbound);
-  if(latest-earliest<work.durationMinutes)return result('blocked');
+  if(!workFitsWindow(work,window.available,inbound,outbound))return result('blocked');
   travelMinutes+=inbound+outbound;
  }
  return result('verified',travelMinutes);

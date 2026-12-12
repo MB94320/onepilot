@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {staffingSimulationRoster,staffingSimulationScope,simulateResourceStaffing} from '../../src/lib/hr/resourceStaffingSimulation.ts';
 import {staffingCandidateScope,staffingCandidateCommitments,staffingCandidateRemaining} from '../../src/lib/hr/resourceStaffingCandidates.ts';
 import {resourceProjectWorkloadScope} from '../../src/lib/hr/resourceProjectWorkloadScope.ts';
-import type {StaffingScheduledWork,StaffingWorkWindowEvidence} from '../../src/lib/hr/staffingWorkDemand.ts';
+import type {StaffingScheduledWork,StaffingWorkHypothesis,StaffingWorkWindowEvidence} from '../../src/lib/hr/staffingWorkDemand.ts';
 import type {ResourceSources} from '../../src/lib/projects/resourceWorkloadEngine.ts';
 
 const id='40000000-0000-4000-8000-000000000001';
@@ -140,4 +140,45 @@ test('same site cannot imply a zero-minute itinerary and partially covered timed
  const valid=interventionCandidate([interventionEvidence]);
  assert.deepEqual(simulateResourceStaffing({...exact,candidate:valid,hours:'1'}),{status:'work-partial'});
  assert.deepEqual(simulateResourceStaffing({...exact,candidate:{...valid,remaining:1},hours:'1'}),{status:'work-partial'});
+});
+
+const localHypothesis:StaffingWorkHypothesis={
+ siteId:interventionSite,timeZone:'Europe/Paris',recurrence:'once',date:'2026-10-19',
+ start:'09:00',end:'10:30',duration:'90',availableFrom:'08:40',availableTo:'10:50',inbound:'20',outbound:'20',
+};
+const localInput={...input,person:{...person,site_id:interventionSite},hours:'',hypothesis:localHypothesis};
+test('local intervention adds travel to the exact occurrence without consuming extra demand or changing sources',()=>{
+ const snapshot=JSON.stringify({candidate,sources,assignments});
+ const actual=simulateResourceStaffing(localInput);
+ assert.equal(JSON.stringify({candidate,sources,assignments}),snapshot);
+ assert.deepEqual(actual,{
+  status:'ready',from:period.from,to:period.to,capacity:24,
+  assigned:{before:14,after:16.17},balance:{before:10,after:24-16.17},
+  remaining:{before:16,after:14.5},work:{occurrences:1,travelMinutes:40,hypothetical:true,overloadedDays:0},
+ });
+ const weekly=simulateResourceStaffing({...localInput,hypothesis:{...localHypothesis,recurrence:'weekly',inbound:'0',outbound:'0'}});
+ assert.equal(weekly.status,'ready');
+ if(weekly.status==='ready')assert.deepEqual(weekly.work,{occurrences:1,travelMinutes:0,hypothetical:true,overloadedDays:0});
+});
+
+test('explicit local time never bypasses canonical daily capacity, dates or source scope',()=>{
+ const holiday=simulateResourceStaffing({...localInput,hypothesis:{...localHypothesis,date:'2026-10-20'}});
+ assert.equal(holiday.status,'ready');
+ if(holiday.status==='ready'){
+  assert.ok(holiday.balance.after>0);
+  assert.deepEqual(holiday.work,{occurrences:1,travelMinutes:40,hypothetical:true,overloadedDays:1});
+ }
+ const daily=simulateResourceStaffing({...localInput,hypothesis:{...localHypothesis,recurrence:'daily',inbound:'0',outbound:'0'}});
+ assert.equal(daily.status,'ready');
+ if(daily.status==='ready'){
+  assert.equal(daily.remaining.after,8.5);
+  assert.deepEqual(daily.work,{occurrences:5,travelMinutes:0,hypothetical:true,overloadedDays:2});
+ }
+ for(const changed of [{siteId:need.id},{date:'2026-11-01'},{timeZone:'unknown'},{inbound:''},{outbound:'-1'}]){
+  assert.deepEqual(simulateResourceStaffing({...localInput,hypothesis:{...localHypothesis,...changed}}),{status:'hypothesis',reason:'invalid'});
+ }
+ assert.deepEqual(simulateResourceStaffing({...localInput,hypothesis:{...localHypothesis,inbound:'21'}}),{status:'hypothesis',reason:'blocked'});
+ assert.deepEqual(simulateResourceStaffing({...localInput,candidate:{...candidate,organization_id:need.id}}),{status:'unavailable'});
+ assert.deepEqual(simulateResourceStaffing({...localInput,candidate:interventionCandidate([interventionEvidence])}),{status:'hypothesis',reason:'invalid'});
+ assert.deepEqual(simulateResourceStaffing({...localInput,candidate:{...candidate,remaining:1}}),{status:'hours'});
 });
