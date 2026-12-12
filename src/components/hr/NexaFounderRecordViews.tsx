@@ -15,6 +15,7 @@ import {ResourceTimeProjectHoursChart} from './ResourceChartCard';
 import {resourceTimeExactMonth} from '@/lib/hr/resourceTimeProjects';
 import {formatP6Currency,formatP6Date,formatP6Number} from '@/lib/p6-ui/formatters';
 import {ResourceDataTable} from './ResourceDataTable';
+import {ResourceWeeklyTimeReview} from './ResourceWeeklyTimeReview';
 import {resourceSkillMatrixCell} from '@/lib/hr/resourceSkillMatrixPresentation';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 
@@ -112,13 +113,17 @@ export function NexaFounderTimeRegister({orgId,filters,onChange,detail,onDetail,
   return <P6PageShell composition={{
     header:<P6PageHeader title={copy('Temps et activités','Time and activities')}
       subtitle={copy('Consultation DEMO · pointage approuvé et coût historisé','DEMO read-only · approved time and recorded cost')}
+      actions={!query.isFetching&&!query.isError&&!employee.isFetching&&!employee.isError&&row&&resource&&
+        <ResourceWeeklyTimeReview organizationId={orgId}
+          resources={fields.resource==='all'||fields.resource===resource.id?[{id:resource.id,label:resource.employee_number+' · '+fullName}]:[]}
+          rows={matches?[{id:row.id,organizationId:orgId,resourceId:resource.id,date:row.activity_date,project:projectCode,hours:row.hours,status:'approved'}]:[]}/>}
       helpAction={<PageHelp title={copy('Temps et activités','Time and activities')} content={{
         objective:copy('Retrouver un pointage approuvé et son coût historisé.','Find an approved time entry and its recorded cost.'),
         audience:[copy('Consultation Founder DEMO','Founder DEMO read-only view')],
         whenToUse:[copy('Contrôler la valorisation du projet sur un mois précis.','Review a project’s recorded costs for a specific month.')],
         whyItMatters:copy('Le coût historisé reste indépendant des taux RH actuels.','The recorded cost does not depend on current HR rates.'),
         howToRead:[copy('Filtrez par projet, ressource ou mois. Ouvrez une ligne pour lire le détail.','Filter by project, resource or month. Open a row to see its details.')],
-        recommendedActions:[copy('Suivez les liens Finance et Pilotage pour retrouver le même périmètre. La saisie hebdomadaire et les validations nécessitent une session métier habilitée.','Follow Finance and Executive Dashboard to the same scope. Weekly entry and approvals require an authorized business session.')],
+        recommendedActions:[copy('Ouvrez Consulter une semaine pour retrouver les heures approuvées de la ressource autorisée. La saisie hebdomadaire et les validations nécessitent une session métier habilitée.','Open Review a time week to view the approved hours for the authorized resource. Weekly entry and approvals require an authorized business session.')],
         commonMistakes:[copy('Les heures en attente ne sont pas couvertes par cette lecture.','Pending hours are outside this read scope.')],
         practicalExample:copy('Sélectionnez novembre 2026 et PRJ-2026-001.','Select November 2026 and PRJ-2026-001.'),
       }}/>}/>,

@@ -17,6 +17,7 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {nexaFounderScope} from '@/lib/hr/nexaFounderRecords';
 import {NexaFounderTimeRegister} from './NexaFounderRecordViews';
+import {ResourceWeeklyTimeReview} from './ResourceWeeklyTimeReview';
 import {projectStaffingTimeOriginKey,staffingTimeContext,staffingTimeEligibleStatuses,staffingOwnTimeScope,staffingOwnTimeScopeMatches,staffingOwnTimeInitialWeek,staffingOwnTimeWeekAllowed,staffingOwnTimeIncludesDay,type StaffingOwnTimeScope} from '@/lib/hr/staffingRecordNavigation';
 import {resource360TimeContext,resource360TimeCopy,resource360TimeDefaults} from '@/lib/hr/resource360TimeNavigation';
 import {currentWeeklyDraftRows,resourceTimeAlertEntry,resourceTimeAlerts,submittedTimeAlertSelection,timeAlertKind,weeklyDraftAlertSelection,weeklyDraftReferences,type TimeAlertKind,type WeeklyDraftReference} from '@/lib/hr/resourceTimeAlerts';
@@ -3236,6 +3237,9 @@ export default function HrTimeActivitiesPage({
   const entries = timeScopeAvailable?filterEntries(data.entries, filters,reporting)
    .filter(row=>!assignmentRequested||Boolean(assignmentContext&&row.activity_date>=assignmentContext.from&&row.activity_date<=assignmentContext.to))
    .filter(row=>!resourceContextRequested||Boolean(resourceContext&&row.employee_id===resourceContext.employeeId&&row.activity_date>=resourceContext.from&&row.activity_date<=resourceContext.to)):[];
+  const reviewResourceId=resourceContext?.employeeId??(filters.resource==='all'?null:filters.resource);
+  const reviewResources=data.employees.filter(employee=>!reviewResourceId||employee.id===reviewResourceId)
+    .map(employee=>({id:employee.id,label:fullName(employee)}));
   const summaries = buildSummaries(entries, data.projects, data.assignmentsAvailable?data.assignments:null);
   const archiveScope=search.toString();
   const visibleArchive=canVerifySubmission&&archive&&archive.summary.organization_id===data.organization.id&&activeTab==='entries'&&(archive.scope===archiveScope||archive.state==='pending'||archive.state==='unconfirmed')?archive:null;
@@ -3454,6 +3458,14 @@ export default function HrTimeActivitiesPage({
               <Clock3 className="h-4 w-4" />
               {english?"HR history":"Historique RH"}
             </P6Button>
+            {timeScopeAvailable&&!query.isFetching&&!query.isPlaceholderData&&<ResourceWeeklyTimeReview
+              organizationId={data.organization.id} resources={reviewResources} rows={entries.flatMap(row=>
+                row.employee_id&&!row.is_availability_row?[{
+                  id:row.id,organizationId:row.organization_id,resourceId:row.employee_id,date:row.activity_date,
+                  project:row.project_designation||row.project_number,hours:row.total_hours,
+                  status:isArchived(row)?'archived':row.validation_manager_status||row.status,
+                }]:[]
+              )}/>}
             {timeScopeAvailable&&<P6Button onClick={()=>setDetailOpen(true)}>{english?'Detailed data':'Données détaillées'}</P6Button>}
             {assignmentReturnHref&&<Link className={goldenSecondaryButtonClassName} href={assignmentReturnHref} prefetch={false}>
              {assignmentContext?.returnModule==='projects'?(english?'Return to the Project assignment':'Revenir à l’affectation Projet'):(english?'Return to staffing assignment':'Revenir à l’affectation')}
