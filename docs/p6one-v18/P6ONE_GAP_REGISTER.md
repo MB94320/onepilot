@@ -1096,7 +1096,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 
 ## V11.2 — Matrice consolidée SIRH
 
-État vérifié le 12 décembre 2026. DEMO sert `2d314567`. Retour arrière `532aa377`, vérifié par le pipeline de promotion. SIRH reste HOSTED_PARTIAL. Les preuves historiques détaillées restent dans `P6ONE_RESOURCES_HR_PROOF_REGISTRY_20261024.json` et dans les lignes précédentes. Les identifiants courts des preuves hébergées renvoient au préfixe `P6ONE_FOUNDER_V11_SIRH_` de `P6ONE_PROOF_REGISTRY.csv`. Les preuves locales et hébergées couvrent les scénarios indiqués. Une qualification partielle conserve le statut PARTIAL.
+État vérifié le 12 décembre 2026. DEMO sert `0cad20cb`. Version précédente `2d314567`. Promotion CI 48967468599. SIRH reste HOSTED_PARTIAL. Les preuves historiques détaillées restent dans `P6ONE_RESOURCES_HR_PROOF_REGISTRY_20261024.json` et dans les lignes précédentes. Les identifiants courts des preuves hébergées renvoient au préfixe `P6ONE_FOUNDER_V11_SIRH_` de `P6ONE_PROOF_REGISTRY.csv`. Les preuves locales et hébergées couvrent les scénarios indiqués. Une qualification partielle conserve le statut PARTIAL.
 
 | ID | Famille | État | Preuves compatibles | Reste à qualifier |
 |---|---|---|---|---|
@@ -1137,7 +1137,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | RH-35 | Backups | NOT TESTED | | Qualifier la désignation et l’éligibilité temporelle du remplaçant sans doubler les engagements. |
 | RH-36 | Prévisions et scénarios | NOT TESTED | | Qualifier hypothèses, écarts et évolution de charge sans mutation avant confirmation. |
 | RH-37 | Planning multi-horizons | PARTIAL | RH_SHARED_PROJECT_CAPACITY_CHART, RH_WORKLOAD_UNITS | Relier année, trimestre, mois, semaine, jour et heure aux mêmes données. |
-| RH-38 | Audit RH | PARTIAL | RH-A01 à RH-A40 et calcul QMS qualifiés localement | Raccorder le moteur QMS aux audits d’organisation, la matrice éditable, les preuves GED et les exports. |
+| RH-38 | Audit RH | PARTIAL | AUDIT_REGISTRY_HOSTED_BOUNDARY, RH-A01 à RH-A40 | Registre QMS d’organisation et questionnaire figé déployés. Refus AAL2 vérifiés. Recette positive avec profil RH et Qualité, saisie des réponses, preuves et exports à qualifier. |
 | RH-39 | Performance processus RH et actions QMS | NOT TESTED | | Relier la flèche RH aux scores, à la couverture et aux actions QMS vérifiables. |
 | RH-40 | Mutualisation SaaS et Services | NOT TESTED | | Qualifier la réutilisation de la recherche bidirectionnelle, de la capacité et des prévisions. |
 
