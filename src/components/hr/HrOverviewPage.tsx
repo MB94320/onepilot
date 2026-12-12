@@ -1,6 +1,6 @@
 "use client";
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
-import {P6Button,P6CoverageNotice,P6EmptyState} from '@/components/p6/P6Primitives';
+import {P6Button,P6CoverageNotice,P6Drawer,P6EmptyState} from '@/components/p6/P6Primitives';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {hasCompleteHrOverview,readHrVisibleHeadcount,type HrVisibleHeadcount} from '@/lib/hr/hrOverviewCoverage';
 import {HrOverviewQualityAlerts} from './HrOverviewQualityAlerts';
@@ -11,6 +11,7 @@ import {ResourceKpiCard} from '@/components/hr/ResourceKpiCard';
 import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
 
 import { use, useMemo } from "react";
+import dynamic from "next/dynamic";
 import {ResourceChartCard} from '@/components/hr/ResourceChartCard';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import { useRouter } from "next/navigation";
@@ -41,6 +42,7 @@ import HrDirectoryFilters, {
 } from "@/components/hr/HrDirectoryFilters";
 
 const supabase = createClient();
+const Resource360=dynamic(()=>import("./Resource360").then(module=>module.Resource360));
 
 type PageParams = {
   orgId: string;
@@ -578,7 +580,7 @@ export default function HrOverviewPage({
   const router = useRouter();
   const english = useP6SelectorLanguage() === "EN";
 
-  const [context,setContext]=useWorkspaceQuery({...initialFilters,tab:'overview'},{search:'rh.search',status:'rh.status',site:'rh.site',department:'rh.department',contract:'rh.contract',tab:'rh.tab'});
+  const [context,setContext]=useWorkspaceQuery({...initialFilters,tab:'overview',resource:''},{search:'rh.search',status:'rh.status',site:'rh.site',department:'rh.department',contract:'rh.contract',tab:'rh.tab',resource:'rh.resource'});
   const activeTab:PageTab=context.tab==='analytics'||context.tab==='quality'?context.tab:'overview';
   const setActiveTab=(tab:PageTab)=>setContext({tab});
   const filters:HrDirectoryFiltersValue=context;
@@ -601,6 +603,7 @@ export default function HrOverviewPage({
 
     enabled: Boolean(orgId),
   });
+  const safeResource=data?.safeDirectory.find(person=>person.id===context.resource);
 
   
 
@@ -1045,6 +1048,7 @@ export default function HrOverviewPage({
             contextKey="hr-safe-directory"
             rows={data.safeDirectory}
             pageSize={15}
+            actions={person=><P6Button variant="ghost" onClick={()=>setContext({resource:person.id})}>{english?"Resource 360":"Ressource 360"}</P6Button>}
             columns={[
               {key:"reference",label:english?"Reference":"Référence",value:person=>person.employee_number??"—"},
               {key:"name",label:english?"Employee":"Collaborateur",value:person=>
@@ -1054,6 +1058,12 @@ export default function HrOverviewPage({
                 : getStatusLabel(person.employment_status)},
             ]}
           />
+          {safeResource&&
+            <P6Drawer title={safeResource.employee_number??(english?"Resource":"Ressource")}
+              size="large" expandable onClose={()=>setContext({resource:""})}>
+              <Resource360 key={safeResource.id} organizationId={data.organization.id} employeeId={safeResource.id}/>
+            </P6Drawer>
+          }
         </section>
       ) : scopedHeadcount ? (
         <P6CoverageNotice title={english ? "Aggregate view" : "Vue agrégée"}>

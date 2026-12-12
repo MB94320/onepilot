@@ -52,7 +52,13 @@ export function Resource360({organizationId,employeeId}:{organizationId:string;e
  const valid=validResource360Period(period.from,period.to);
  const query=useQuery({queryKey:['resource-360','skill-truth-v2',organizationId,employeeId,period.from,period.to],enabled:valid,queryFn:async()=>{
   const results=await Promise.allSettled([
-   db.from('hr_employees').select('id,is_active,employment_status,site_id,country_code,arrival_date,departure_date,site:hr_sites(country_code)').eq('organization_id',organizationId).eq('id',employeeId).single(),
+   (async()=>{
+    const full=await db.from('hr_employees').select('id,is_active,employment_status,site_id,country_code,arrival_date,departure_date,site:hr_sites(country_code)').eq('organization_id',organizationId).eq('id',employeeId).maybeSingle();
+    if(full.error||full.data)return full;
+    return db.from('p6_hr_safe_directory' as never).select('id,is_active,employment_status')
+     .eq('organization_id',organizationId).eq('id',employeeId).maybeSingle()
+     .overrideTypes<{id:string;is_active:boolean|null;employment_status:string|null},{merge:false}>();
+   })(),
    readStaffingContractInputs(organizationId,[employeeId],{from:period.from,to:period.to},
     inputs=>db.rpc(staffingContractInputsRpc as never,inputs as never),
     async()=>{
@@ -95,7 +101,8 @@ export function Resource360({organizationId,employeeId}:{organizationId:string;e
   };
   const resource={...person.value.data,...references?.people[0]};
   return {
-   resourceId:resource.id,eligible:isEligibleEmployee(resource),bookings,skills:skills.status==='fulfilled'?skills.value:null,
+   resourceId:resource.id,eligible:resource.is_active===true&&typeof resource.employment_status==="string"&&
+    isEligibleEmployee({is_active:true,employment_status:resource.employment_status}),bookings,skills:skills.status==='fulfilled'?skills.value:null,
    partial:!scheduleReady||absenceRows===null||bookings===null||actualRows===null||skills.status!=='fulfilled',
    measured:resource360Measurements(resource as unknown as ResourcePerson,period.from,period.to,sources,scheduleReady,bookings,actualRows),
   };

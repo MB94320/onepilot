@@ -4,6 +4,7 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {documentCataloguePath} from '@/lib/business/documentReferences';
 import {useResourceCapabilities} from './ResourceCapabilities';
 import {HrContractAmendmentForm,useHrContractAmendmentContext} from './HrContractAmendmentForm';
+import {resourceCanPlanNotice,resourceEmploymentExitChanged,resourceEmploymentExitConfirmed,resourceEmploymentExitIssue} from '@/lib/hr/resourceEmploymentLifecycle';
 import {ResourceWorkPatternContext} from "./ResourceWorkPatternContext";
 import {referenceOptionLabel} from "@/lib/p6-ui/referenceOptionLabel";
 import {P6DateInput} from "@/components/p6/P6DateInput";
@@ -840,6 +841,7 @@ function ScopedHrEmployeeEditForm({
 }: HrEmployeeEditFormProps) {
   const english=useP6SelectorLanguage()==='EN';
   const [amendmentOpen,setAmendmentOpen]=useState(false);
+  const [exitReadbackRequired,setExitReadbackRequired]=useState(false);
   const amendmentQuery=useHrContractAmendmentContext(organizationId,employeeId,isOpen===true);
   const amendmentContext=amendmentQuery.data?.role==='deposit'?amendmentQuery.data:null;
   const [amendments,setAmendments]=useState<ContractAmendmentReference[]>([]);
@@ -1164,6 +1166,7 @@ function ScopedHrEmployeeEditForm({
     setFormData(createInitialFormData());
     setReferences(null);
     setLoadedEmployee(null);
+    setExitReadbackRequired(false);
     setLoadedContract(null);
     setAddressSuggestions([]);
     setActiveTab("identity");
@@ -1174,7 +1177,15 @@ function ScopedHrEmployeeEditForm({
 
   const originalForm=loadedEmployee?buildFormDataFromRecords(loadedEmployee,loadedContract):null;
   const dirty=!!originalForm&&JSON.stringify(formData)!==JSON.stringify(originalForm);
-  const employmentPeriodError=resourceEmploymentDatesError(loadedEmployee??{},formData.arrivalDate,formData.departureDate);
+  const exit={departureDate:formData.departureDate,status:formData.employmentStatus};
+  const today=new Date().toLocaleDateString('en-CA');
+  const exitIssue=resourceEmploymentExitIssue(loadedEmployee??{},exit,today);
+  const employmentPeriodError=resourceEmploymentDatesError(loadedEmployee??{},formData.arrivalDate,formData.departureDate)
+   ??(exitIssue==='departure-required'
+    ?english?'Enter the last working date before marking the resource as departed.':'Renseignez le dernier jour de mobilisation avant de passer la ressource à Sorti.'
+    :exitIssue==='departure-future'
+     ?english?'Keep the planned departure date and use the notice period until it takes effect.':'Conservez la date de départ prévue et utilisez le préavis jusqu’à sa prise d’effet.'
+     :null);
   const contractInputError=employmentPeriodError??resourceContractInputError(formData.contractStartDate,formData.contractEndDate,formData.activityRatePercent,!!loadedContract);
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -1191,7 +1202,7 @@ function ScopedHrEmployeeEditForm({
       return;
     }
 
-    if(!dirty)return;
+    if(!dirty||exitReadbackRequired)return;
     if(contractInputError){setActiveTab(employmentPeriodError?'identity':'contract');setErrorMessage(contractInputError);return;}
 
     if (!employeeId || !loadedEmployee) {
@@ -1551,6 +1562,16 @@ function ScopedHrEmployeeEditForm({
       const returned = Array.isArray(result.data) ? result.data[0] : result.data;
       if (!returned || (returned as {employee_id?: string}).employee_id !== employeeId) throw new Error("La sauvegarde n’a pas confirmé la ressource attendue.");
       committed=true;
+      if(resourceEmploymentExitChanged(loadedEmployee,exit)){
+        setExitReadbackRequired(true);
+        const readback=await supabase.from('hr_employees').select('id,organization_id,departure_date,employment_status,updated_at')
+          .eq('organization_id',organizationId).eq('id',employeeId).maybeSingle();
+        if(readback.error||!resourceEmploymentExitConfirmed({organizationId,employeeId,expectedVersion:loadedEmployee.updated_at},exit,readback.data)){
+          setErrorMessage(english?'The saved departure could not be verified. Reload the resource before trying again.':'Le départ enregistré n’a pas pu être vérifié. Rechargez la fiche avant de réessayer.');
+          return;
+        }
+        setExitReadbackRequired(false);
+      }
 
       setSuccessMessage(
         contractChanged?"La fiche collaborateur et son contrat ont été mis à jour.":"La fiche ressource a été mise à jour. Le contrat est conservé.",
@@ -1590,7 +1611,7 @@ function ScopedHrEmployeeEditForm({
         setSuccessMessage(english?'The amendment was recorded.':'L’avenant a été enregistré.');}}/>;
   }
   return (
-    <ResourceFormShell title="Modifier la ressource" description="Identité, rattachement et conditions de travail de la ressource." onClose={handleClose} onSubmit={handleSubmit} dirty={dirty} busy={isSaving} valid={dirty&&!!formData.firstName.trim()&&!!formData.lastName.trim()&&!contractInputError} disabledReason={!dirty?'Aucune modification à enregistrer.':contractInputError??undefined} submitLabel="Enregistrer les modifications" context={<ResourceWorkPatternContext summary={weeklyPatternSummary} issue={contractInputError}/>}>
+    <ResourceFormShell title="Modifier la ressource" description="Identité, rattachement et conditions de travail de la ressource." onClose={handleClose} onSubmit={handleSubmit} dirty={dirty} busy={isSaving} valid={dirty&&!exitReadbackRequired&&!!formData.firstName.trim()&&!!formData.lastName.trim()&&!contractInputError} disabledReason={exitReadbackRequired?(english?'Reload the resource before editing again.':'Rechargez la fiche avant toute nouvelle modification.'):!dirty?'Aucune modification à enregistrer.':contractInputError??undefined} submitLabel="Enregistrer les modifications" context={<ResourceWorkPatternContext summary={weeklyPatternSummary} issue={contractInputError}/>}>
       <FormTabs activeTab={activeTab} onChange={setActiveTab}/>
       {activeTab==='contract'&&loadedContract&&<>
        {amendmentContext&&amendmentContext.contractId===loadedContract.id&&!amendmentContext.current?.registered&&
@@ -2105,9 +2126,14 @@ function ScopedHrEmployeeEditForm({
                         />
                       </Field>
 
-                      <Field label="Date de départ" description="Fin de mobilisation de la ressource. Les accès restent gérés par Admin ; aucune révocation implicite.">
+                      <Field label={english?'Departure date':'Date de départ'} description={english?'Last day counted in contractual capacity. Access is managed in Administration.':'Dernier jour compté dans la capacité contractuelle. Les accès se gèrent dans Administration.'}>
                         <P6DateInput aria-label="Date de départ" aria-invalid={!!employmentPeriodError} aria-describedby={employmentPeriodError?"rh-resource-employment-period-error":undefined}  min={formData.arrivalDate||undefined} value={formData.departureDate} onValueChange={value =>updateField("departureDate",value)} className={inputClassName}/>
                         {employmentPeriodError&&<p id="rh-resource-employment-period-error" role="alert" className="mt-1 text-xs text-rose-700 dark:text-rose-300">{employmentPeriodError}</p>}
+                        {resourceCanPlanNotice(formData.arrivalDate,exit,today)&&
+                         <P6Button type="button" variant="secondary" disabled={isSaving||exitReadbackRequired}
+                          onClick={()=>updateField('employmentStatus','notice_period')}>
+                          {english?'Prepare the notice period':'Préparer le préavis'}
+                         </P6Button>}
                       </Field>
 
                       <Field
