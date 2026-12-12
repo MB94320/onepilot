@@ -271,6 +271,7 @@ export default function HrAuditQuestionnaire({ record, endpoint, orgId, english,
     {corrective.error}
     {corrective.success}
     {corrective.form}
+    {corrective.assignment}
     {review.success}
     {review.error}
     {review.dialog}

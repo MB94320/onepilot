@@ -12,6 +12,7 @@ import { P6DateInput } from '@/components/p6/P6DateInput';
 import { P6Button, P6CoverageNotice, P6Drawer } from '@/components/p6/P6Primitives';
 import { executiveQualityActionHref } from '@/lib/pilotage/executiveSignals';
 import { formatP6Date } from '@/lib/p6-ui/formatters';
+import HrAuditActionOwnerForm from './HrAuditActionOwnerForm';
 
 type Translate = (fr: string, en: string) => string;
 type Selection = { questionId: string; revision: number; code: string };
@@ -109,6 +110,8 @@ export function useHrAuditCorrectiveActions({
   const queryKey = ['hr-audit-corrective-actions', endpoint, auditId];
   const [selected, setSelected] = useState<Selection | null>(null);
   const [created, setCreated] = useState(false);
+  const [assigning, setAssigning] = useState<Action | null>(null);
+  const [assigned, setAssigned] = useState(false);
   const query = useQuery({
     queryKey,
     enabled,
@@ -140,6 +143,10 @@ export function useHrAuditCorrectiveActions({
               {action.owner ?? t('Responsable à affecter', 'Assignee to be assigned')}
               {action.dueDate && ` · ${formatP6Date(action.dueDate, { locale: english ? 'en' : 'fr' })}`}
             </span>
+            {data?.canCreate && !['done', 'completed', 'closed', 'cancelled', 'archived'].includes(action.status)
+              && <P6Button onClick={() => { setAssigned(false); setAssigning(action); }}>
+                {action.owner ? t('Modifier le responsable', 'Change owner') : t('Affecter un responsable', 'Assign an owner')}
+              </P6Button>}
           </li>;
         })}
       </ul>}
@@ -155,9 +162,20 @@ export function useHrAuditCorrectiveActions({
       action={<P6Button onClick={() => void query.refetch()}>{t('Réessayer', 'Retry')}</P6Button>}>
       {query.error.message}
     </P6CoverageNotice>,
-    success: created && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">
-      {t('Action corrective créée dans le registre Qualité.', 'Corrective action created in the Quality register.')}
+    success: (created || assigned) && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">
+      {assigned ? t('Responsable affecté dans le registre Qualité.', 'Owner assigned in the Quality register.')
+        : t('Action corrective créée dans le registre Qualité.', 'Corrective action created in the Quality register.')}
     </p>,
+    assignment: assigning && <HrAuditActionOwnerForm key={assigning.id} action={assigning}
+      url={`${endpoint}/actions/owner?${new URLSearchParams({ id: auditId, action: assigning.id })}`}
+      t={t} onClose={() => setAssigning(null)} onSaved={result => {
+        queryClient.setQueryData<ActionList>(queryKey, old => old
+          ? { ...old, actions: old.actions.map(action => action.id === result.actionId
+            ? { ...action, owner: result.ownerName } : action) } : old);
+        setAssigning(null);
+        setAssigned(true);
+        void queryClient.invalidateQueries({ queryKey });
+      }} />,
     form: selected && <ActionForm selection={selected} url={url} auditId={auditId} t={t}
       onClose={() => setSelected(null)} onStale={onStale} onCreated={data => {
         queryClient.setQueryData(queryKey, data);
