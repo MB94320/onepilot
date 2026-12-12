@@ -1110,7 +1110,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | RH-08 | Entretiens et objectifs | LOCAL_SCOPED | RH_ANNUAL_REVIEW_GOLDEN_FORM, RH_REVIEW_UNKNOWN | Qualifier objectifs, revues et actions de suivi sur DEMO. |
 | RH-09 | Développement, mobilité et offboarding | PARTIAL | RH_LIFECYCLE_REMAINING | Fermer les parcours de mobilité, de départ et de suivi de développement. |
 | RH-10 | Ressource 360 | LOCAL_SCOPED | RH_RESOURCE360_SKILL_TRUTH, RH_CANONICAL_WORKFLOW_BADGES_RESOURCE360_DATES | Vérifier cohérence des données, liens et actions sous les acteurs DEMO. |
-| RH-11 | Contrats et avenants | PARTIAL | NEXA_CONTRACT_NOTICE, NEXA_ARRIVAL, CONTRACT_AMENDMENT_LOCAL | EMP-000014 : dépôt privé, revue indépendante, application de 28 h au 01/04/2027 et relecture avant/après. Aucune version GED d’avenant constatée sur NEXA. |
+| RH-11 | Contrats et avenants | PARTIAL | NEXA_CONTRACT_NOTICE, NEXA_ARRIVAL, CONTRACT_AMENDMENT_LOCAL | EMP-000014 : dépôt privé, revue indépendante, application de 28 h au 01/04/2027 et relecture avant/après. Zéro version GED constatée. Le contrôle AAL2 du propriétaire NEXA confirme le refus `resources.READ.reporting` et aucun titulaire synthétique administrateur ou propriétaire n’a de grant actif correspondant. |
 | RH-12 | Référentiels RH | LOCAL_SCOPED | RH_REFERENCE_FORM_GUARD_CONTEXT_IAB, RH_REFERENCE_LABELS_FR_V5_SCOPED | Vérifier les référentiels, leurs dépendances et la responsabilité d’administration sur DEMO. |
 | RH-13 | Coûts historiques des ressources | PARTIAL | RH_COST_CURRENCY, NEXA_TIME_HISTORY | Relire les coûts datés Finance après avenant, avec cloisonnement des données RH. |
 | RH-14 | Besoins projets en ressources | PARTIAL | RH_V9_STAFFING_NEED_FORM_SHELL_BROWSER, PROJECT_ACTORS_NEXA | Vérifier un besoin prévisionnel issu de CRM jusqu’au besoin Projet et à sa couverture. |
@@ -1122,13 +1122,13 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | RH-20 | Validation des temps | PARTIAL | NEXA_TIME_HISTORY | Historique protégé relu. Vérifier la décision indépendante et l’immuabilité du temps approuvé. |
 | RH-21 | Gestion des absences | HOSTED_SCOPED | NEXA_ABSENCE_CYCLE | Cycle Manager et annulation acquis. Compléter les parcours et autorités RH. |
 | RH-22 | Soldes et compteurs | LOCAL_SCOPED | RH_LEAVE_REFERENCE_SERVER, RH_LEAVE_REFERENCE_VALUES | Vérifier les soldes datés, les exceptions et le recalcul DEMO. |
-| RH-23 | Catalogue canonique des compétences | PARTIAL | RH_SKILL_CANONICAL_LIBRARY, NEXA_SKILL_CATALOGUE | Vérifier l’inventaire historique exact de 829 compétences, 16 chapitres et 69 sous-chapitres, avec rapprochement des ajouts. |
+| RH-23 | Catalogue canonique des compétences | PARTIAL | RH_SKILL_CANONICAL_LIBRARY, NEXA_SKILL_CATALOGUE | Source Git vérifiée : 829 compétences, 16 chapitres, 69 sous-chapitres. DEMO : NEXA 2 actives, ASTERIA et ORION 0. Le contrôle d’intégrité exige une classification déjà présente pour chaque nouvelle sous-famille. Raccorder le référentiel canonique en conservant ce contrôle pour les saisies métier. |
 | RH-24 | Matrices modifiables et validations | HOSTED_SCOPED | RH_SKILLS_INLINE_BATCH_UI, NEXA_SKILL_MANAGER, NEXA_RH_APPROVAL | Chaîne de validation à trois acteurs vérifiée. Étendre la recette des éditions et restitutions. |
 | RH-25 | Radars et couverture des compétences | PARTIAL | RH_SKILLS_RADAR, RH_PROJECT_SKILLS_VALIDATED_TRUTH | Vérifier toutes les séries avec données N0 à N4 et écarts calculables. |
 | RH-26 | GPEC, polyvalence et plans de développement | PARTIAL | RH_SKILL_MATRIX_DIMENSIONS, RH_LIFECYCLE_REMAINING | Qualifier l’analyse et l’exécution des plans par rôle et par équipe. |
 | RH-27 | Analyses RH | PARTIAL | RH_ANALYSIS_PERIODS, RH_KPI_PARTIAL_PORTFOLIO_BROWSER | Qualifier regroupements, unités, exports et cas de couverture incomplète. |
 | RH-28 | Intégration intermodules | PARTIAL | NEXA_ARRIVAL, NEXA_STAFFING_WRITE, NEXA_TIME_HISTORY | Rapprocher CRM, ERP, Finance, QMS, GED, Administration, Pilotage et sources IA autorisées par parcours. |
-| RH-29 | Habilitations et licences | PARTIAL | PRIVATE_PLANS, PROJECT_ACTORS_NEXA, NEXA_RH_APPROVAL | Quatre offres actives et responsabilités prouvées sur des périmètres précis. Compléter les rôles permanents sans droits artificiels. |
+| RH-29 | Habilitations et licences | PARTIAL | PRIVATE_PLANS, PROJECT_ACTORS_NEXA, NEXA_RH_APPROVAL | Quatre offres actives. Les cinq sociétés de recette ciblées totalisent 18 adhésions actives sans échéance avec MFA vérifié, dont 16 sur le domaine synthétique historique. Sept rôles d’adhésion observés. Distinguer les responsabilités Projet prouvées des rôles encore à raccorder au catalogue. |
 | RH-30 | Golden UI et qualité produit | PARTIAL | RH_GOLDEN_SWEEP, RECRUITMENT_EN | Qualifier les sept espaces, variantes desktop/mobile, FR/EN, thèmes, F5, actions et exports. |
 
 ### Administration, Profil et Abonnements — écarts commerciaux V11
