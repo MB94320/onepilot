@@ -13,6 +13,7 @@ import { P6Button, P6CoverageNotice, P6Drawer } from '@/components/p6/P6Primitiv
 import { executiveQualityActionHref } from '@/lib/pilotage/executiveSignals';
 import { formatP6Date } from '@/lib/p6-ui/formatters';
 import HrAuditActionOwnerForm from './HrAuditActionOwnerForm';
+import HrAuditActionImplementationForm from './HrAuditActionImplementationForm';
 
 type Translate = (fr: string, en: string) => string;
 type Selection = { questionId: string; revision: number; code: string };
@@ -112,6 +113,8 @@ export function useHrAuditCorrectiveActions({
   const [created, setCreated] = useState(false);
   const [assigning, setAssigning] = useState<Action | null>(null);
   const [assigned, setAssigned] = useState(false);
+  const [implementing, setImplementing] = useState<Action | null>(null);
+  const [implemented, setImplemented] = useState(false);
   const query = useQuery({
     queryKey,
     enabled,
@@ -144,8 +147,12 @@ export function useHrAuditCorrectiveActions({
               {action.dueDate && ` · ${formatP6Date(action.dueDate, { locale: english ? 'en' : 'fr' })}`}
             </span>
             {data?.canCreate && !['done', 'completed', 'closed', 'cancelled', 'archived'].includes(action.status)
-              && <P6Button onClick={() => { setAssigned(false); setAssigning(action); }}>
+              && <P6Button onClick={() => { setImplemented(false); setAssigned(false); setAssigning(action); }}>
                 {action.owner ? t('Modifier le responsable', 'Change owner') : t('Affecter un responsable', 'Assign an owner')}
+              </P6Button>}
+            {data?.canCreate && action.owner && ['draft', 'open', 'todo', 'planned', 'active', 'in_progress', 'pending', 'on_hold', 'blocked', 'review'].includes(action.status)
+              && <P6Button onClick={() => { setImplemented(false); setImplementing(action); }}>
+                {t('Constater la mise en œuvre', 'Record implementation')}
               </P6Button>}
           </li>;
         })}
@@ -162,11 +169,19 @@ export function useHrAuditCorrectiveActions({
       action={<P6Button onClick={() => void query.refetch()}>{t('Réessayer', 'Retry')}</P6Button>}>
       {query.error.message}
     </P6CoverageNotice>,
-    success: (created || assigned) && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">
-      {assigned ? t('Responsable affecté dans le registre Qualité.', 'Owner assigned in the Quality register.')
+    success: (created || assigned || implemented) && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">
+      {implemented ? t('Mise en œuvre enregistrée. La revue d’efficacité reste à réaliser.', 'Implementation recorded. Effectiveness review is pending.')
+        : assigned ? t('Responsable affecté dans le registre Qualité.', 'Owner assigned in the Quality register.')
         : t('Action corrective créée dans le registre Qualité.', 'Corrective action created in the Quality register.')}
     </p>,
-    assignment: assigning && <HrAuditActionOwnerForm key={assigning.id} action={assigning}
+    assignment: implementing ? <HrAuditActionImplementationForm key={implementing.id} action={implementing}
+      url={`${endpoint}/actions/implementation?${new URLSearchParams({ id: auditId, action: implementing.id })}`}
+      snapshotUrl={`${endpoint}/actions/owner?${new URLSearchParams({ id: auditId, action: implementing.id })}`}
+      t={t} onClose={() => setImplementing(null)} onSaved={() => {
+        setImplementing(null);
+        setImplemented(true);
+        void queryClient.invalidateQueries({ queryKey });
+      }} /> : assigning && <HrAuditActionOwnerForm key={assigning.id} action={assigning}
       url={`${endpoint}/actions/owner?${new URLSearchParams({ id: auditId, action: assigning.id })}`}
       t={t} onClose={() => setAssigning(null)} onSaved={result => {
         queryClient.setQueryData<ActionList>(queryKey, old => old
