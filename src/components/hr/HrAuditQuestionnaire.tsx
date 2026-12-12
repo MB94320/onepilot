@@ -12,6 +12,7 @@ import { hrAuditQuestionEnglish } from '@/lib/hr/hrAuditReferenceEnglish';
 import { formatP6Number } from '@/lib/p6-ui/formatters';
 import { type AuditAnswer } from '@/lib/projects/auditAssessment';
 import HrAuditReportActions from './HrAuditReportActions';
+import { useHrAuditReview } from './useHrAuditReview';
 
 type Translate = (fr: string, en: string) => string;
 type Level = AuditAnswer | '';
@@ -144,6 +145,11 @@ export default function HrAuditQuestionnaire({ record, endpoint, english, onClos
   const [savedNotice, setSavedNotice] = useState(false);
   const responses = new Map(data?.responses.map(response => [response.questionId, response]));
   const edits = Object.values(drafts);
+  const review = useHrAuditReview<ResponseData>({
+    endpoint, auditId: record.id, enabled: Boolean(data), english,
+    onReviewed: result => { queryClient.setQueryData(queryKey, result); onSaved(); },
+    onStale: () => void query.refetch(),
+  });
   const assessment = data?.assessment;
   const locale = english ? 'en' : 'fr';
   const assessed = assessment ? assessment.answered - assessment.nonApplicableCount : 0;
@@ -171,6 +177,7 @@ export default function HrAuditQuestionnaire({ record, endpoint, english, onClos
       queryClient.setQueryData(queryKey, result);
       setDrafts({});
       setSavedNotice(true);
+      review.refresh();
       onSaved();
     } catch (error) {
       if (error instanceof ResponseRequestError && error.status === 409) await query.refetch();
@@ -217,6 +224,8 @@ export default function HrAuditQuestionnaire({ record, endpoint, english, onClos
               action={<P6Button onClick={() => discard(question.id)}>{t('Reprendre la réponse enregistrée', 'Use the saved response')}</P6Button>}>
               {t('Réponse enregistrée', 'Saved response')} · {t(...labels[prior?.answer ?? ''])}
             </P6CoverageNotice>}
+            {prior?.status === 'validated' && <P6SemanticBadge
+              label={t('Revue validée', 'Review validated')} semanticValue="validated" tone="success" />}
             {!readOnly ? <ResponseFields value={value} t={t} onChange={patch => edit(question.id, patch)} />
               : data && <>
                 <P6SemanticBadge label={t(...labels[prior?.answer ?? ''])} tone="neutral" />
@@ -226,6 +235,10 @@ export default function HrAuditQuestionnaire({ record, endpoint, english, onClos
                   { label: prior.answer === 'na' ? t('Justification', 'Justification') : t('Commentaire', 'Comment'), value: prior.comment },
                 ]} />}
               </>}
+            {prior && review.control({
+              questionId: prior.questionId, revision: prior.revision, title: label, answer: t(...labels[prior.answer]),
+              evidence: prior.evidence, finding: prior.finding, comment: prior.comment,
+            }, Boolean(drafts[question.id]))}
           </li>;
         })}
       </ol>
@@ -242,6 +255,9 @@ export default function HrAuditQuestionnaire({ record, endpoint, english, onClos
       { label: t('Couverture des questions applicables', 'Coverage of applicable questions'),
         value: assessment.applicable ? `${assessed} / ${assessment.applicable}` : t('Non applicable', 'Not applicable') },
     ]} />}
+    {review.success}
+    {review.error}
+    {review.dialog}
     {data && <HrAuditReportActions endpoint={endpoint} auditId={record.id} english={english} />}
     {query.isPending && <P6Loading label={t('Chargement des réponses', 'Loading responses')} />}
     {query.isError && <P6CoverageNotice title={t('Réponses indisponibles', 'Responses unavailable')} tone="warning"
