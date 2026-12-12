@@ -63,6 +63,11 @@ export default function HrAuditMatrix({ template, responses, english, row, relat
   const themeRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
   const arrow = useRef<HTMLElement>(null);
+  const matrix = useRef<HTMLElement>(null);
+  const matrixLayout = useP6SurfaceLayout(matrix, 32);
+  const [search, setSearch] = useState('');
+  const [answerFilter, setAnswerFilter] = useState<MatrixAnswer | 'all'>('all');
+  const [sort, setSort] = useState<'reference' | 'criticality'>('reference');
   const arrowLayout = useP6SurfaceLayout(arrow, 32);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(template.themes.slice(0, 1).map(theme => theme.id)));
   const themes = useMemo(() => template.themes.map(theme => ({
@@ -81,6 +86,25 @@ export default function HrAuditMatrix({ template, responses, english, row, relat
   const labels = Object.fromEntries(themes.map(theme => [theme.id,
     arrowLabels[theme.key] ? t(...arrowLabels[theme.key]) : english ? theme.name_en : theme.name,
   ]));
+  const searchKey = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const searchTerm = searchKey(search.trim());
+  const filteredThemes = themes.map(theme => ({
+    ...theme,
+    questions: theme.questions.filter(question => {
+      const saved = responses.get(question.id);
+      if (answerFilter !== 'all' && (saved?.answer ?? '') !== answerFilter) return false;
+      if (!searchTerm) return true;
+      const translated = english && template.id === 'P6ONE_HR_AUDIT' && template.version === 1
+        ? hrAuditQuestionEnglish[question.code as keyof typeof hrAuditQuestionEnglish] : undefined;
+      const searchable = [theme.name, theme.name_en, question.code, ...(translated ?? [
+        question.question_text, question.conformity_criteria, question.evidence_examples,
+      ]), saved?.evidence ?? '', saved?.finding ?? ''];
+      return searchable.some(value => searchKey(value).includes(searchTerm));
+    }).sort((left, right) => (sort === 'criticality'
+      ? Number(Boolean(right.critical)) - Number(Boolean(left.critical)) || right.weight - left.weight
+      : 0) || left.code.localeCompare(right.code, locale, { numeric: true })),
+  })).filter(theme => theme.questions.length);
+  const expandMatches = () => setExpanded(new Set(themes.map(theme => theme.id)));
   const formatScore = (value: number | null) => value === null ? '—' : `${formatP6Number(value, { locale, precision: 1 })} %`;
 
   function toggle(id: string) {
@@ -94,6 +118,8 @@ export default function HrAuditMatrix({ template, responses, english, row, relat
 
   function focusTheme(id: string) {
     exitP6FullscreenSurface(arrow.current);
+    setSearch('');
+    setAnswerFilter('all');
     setExpanded(prior => new Set([...prior, id]));
     requestAnimationFrame(() => {
       const target = themeRefs.current[id];
@@ -115,8 +141,37 @@ export default function HrAuditMatrix({ template, responses, english, row, relat
         scores={Object.fromEntries(themes.map(({ id }) => [id, assessments[id].score]))}
         themeLabels={labels} onThemeSelect={focusTheme} />
     </section>
-    <div ref={scrollRef} role="region" aria-label={t('Matrice défilante des contrôles', 'Scrollable control matrix')}
-      tabIndex={0} className="max-h-[55vh] overflow-auto rounded-lg border border-[var(--p6-table-border)]">
+    <section ref={matrix} data-p6-fullscreen-surface className="space-y-2 bg-white p-2 dark:bg-slate-950">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="grid gap-1 text-sm">
+          {t('Rechercher un contrôle', 'Search controls')}
+          <input type="search" className={goldenInputClassName} value={search}
+            onChange={event => { setSearch(event.target.value); expandMatches(); }} />
+        </label>
+        <label className="grid gap-1 text-sm">
+          {t('Filtrer par réponse', 'Filter by answer')}
+          <select className={goldenDatasetSelectClassName} value={answerFilter}
+            onChange={event => { setAnswerFilter(event.target.value as MatrixAnswer | 'all'); expandMatches(); }}>
+            <option value="all">{t('Toutes les réponses', 'All answers')}</option>
+            {(Object.keys(answers) as MatrixAnswer[]).map(answer => <option key={answer} value={answer}>
+              {answerLabel(answer, t)}
+            </option>)}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm">
+          {t('Trier les contrôles', 'Sort controls')}
+          <select className={goldenDatasetSelectClassName} value={sort}
+            onChange={event => setSort(event.target.value === 'criticality' ? 'criticality' : 'reference')}>
+            <option value="reference">{t('Référence', 'Reference')}</option>
+            <option value="criticality">{t('Criticité', 'Criticality')}</option>
+          </select>
+        </label>
+        <ProjectVisualActions targetRef={matrix} fileName="p6one-matrice-audit-rh"
+          label={t('Matrice des contrôles RH', 'HR control matrix')} canCopy={false} />
+      </div>
+      {!filteredThemes.length && <p role="status" className="text-sm">{t('Aucun contrôle dans ce périmètre.', 'No controls match these filters.')}</p>}
+      <div ref={scrollRef} role="region" aria-label={t('Matrice défilante des contrôles', 'Scrollable control matrix')}
+      tabIndex={0} className={(matrixLayout.expanded ? "max-h-[76vh]" : "max-h-[55vh]") + " overflow-auto rounded-lg border border-[var(--p6-table-border)]"}>
       <table className="w-full min-w-[230rem] table-fixed border-separate border-spacing-0">
         <colgroup>{[180, 95, 250, 210, 230, 215, 210, 100, 105, 150, 145, 260, 145, 250, 140, 120, 115, 195]
           .map((width, i) => <col key={i} style={{ width }} />)}</colgroup>
@@ -124,7 +179,7 @@ export default function HrAuditMatrix({ template, responses, english, row, relat
           <tr>{hrAuditMatrixColumns.map(([fr, en], i) => <th key={fr} scope="col"
             className={`${cell} text-start font-semibold ${i === 0 ? 'sticky start-0 bg-[var(--p6-table-header)]' : ''}`}>{t(fr, en)}</th>)}</tr>
         </thead>
-        {themes.map(theme => {
+        {filteredThemes.map(theme => {
           const label = english ? theme.name_en : theme.name;
           const open = expanded.has(theme.id);
           const metrics = assessments[theme.id];
@@ -202,6 +257,7 @@ export default function HrAuditMatrix({ template, responses, english, row, relat
           </tbody>;
         })}
       </table>
-    </div>
+      </div>
+    </section>
   </section>;
 }
