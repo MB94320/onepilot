@@ -1096,11 +1096,11 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 
 ## V11.2 — Matrice consolidée SIRH
 
-État vérifié le 12 décembre 2026. DEMO sert `7f199d12`. Version précédente `39fe908b`. Promotion CI 48971162409. SIRH reste HOSTED_PARTIAL. Les preuves historiques détaillées restent dans `P6ONE_RESOURCES_HR_PROOF_REGISTRY_20261024.json` et dans les lignes précédentes. Les identifiants courts des preuves hébergées renvoient au préfixe `P6ONE_FOUNDER_V11_SIRH_` de `P6ONE_PROOF_REGISTRY.csv`. Les preuves locales et hébergées couvrent les scénarios indiqués. Une qualification partielle conserve le statut PARTIAL.
+État vérifié le 12 décembre 2026. DEMO sert `d442ff9b`. Version précédente `7f199d12`. Promotion CI 48973148596. SIRH reste HOSTED_PARTIAL. Les preuves historiques détaillées restent dans `P6ONE_RESOURCES_HR_PROOF_REGISTRY_20261024.json` et dans les lignes précédentes. Les identifiants courts des preuves hébergées renvoient au préfixe `P6ONE_FOUNDER_V11_SIRH_` de `P6ONE_PROOF_REGISTRY.csv`. Les preuves locales et hébergées couvrent les scénarios indiqués. Une qualification partielle conserve le statut PARTIAL.
 
 | ID | Famille | État | Preuves compatibles | Reste à qualifier |
 |---|---|---|---|---|
-| RH-01 | Cockpit RH | PARTIAL | RH_KPI_PARTIAL_PORTFOLIO_BROWSER | Confirmer sur DEMO les quatre KPI, les renvois et les sources. |
+| RH-01 | Cockpit RH | PARTIAL | RH_KPI_PARTIAL_PORTFOLIO_BROWSER, NEXA_SAFE_COCKPIT | Annuaire restreint visible sous DRH NEXA : 15 fiches, EMP-000014 persistante après F5. Les quatre KPI et leurs renvois sur les sources détaillées restent à qualifier. |
 | RH-02 | Alertes RH | NOT TESTED | RH_SOURCE_FAILURE_DIAGNOSIS_CHROME_SCOPED | Vérifier seuils métier, détails et prise en compte des actions. |
 | RH-03 | Besoins de recrutement | PARTIAL | NEXA_RECRUITMENT_DRAFT, NEXA_RECRUITMENT_ACTIVE | Recette des variantes et des restrictions suivant le rôle. |
 | RH-04 | Candidatures et entretiens | PARTIAL | NEXA_RECRUITMENT_ACTIVE | Compléter les variantes d’entretien et revues distinctes du recrutement initial. |
@@ -1121,7 +1121,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | RH-19 | Saisie des temps | PASS | RH_TIME_WEEK_PROJECT_CONTEXT, RH_UI_TIME_GOLDEN_WEEK, NEXA_TIME_AUTHOR_SUBMISSION | NEXA writer AAL2 a saisi, soumis et relu 0,25 h intercontrat le 11 décembre 2026 après rétablissement des politiques auteur. Création et soumission auditées. |
 | RH-20 | Validation des temps | PASS | NEXA_TIME_HISTORY, NEXA_TIME_AUTHOR_SUBMISSION, NEXA_TIME_MANAGER_APPROVAL | Approbation du pointage de 0,25 h par le manager hiérarchique AAL2 indépendant. État relu, modification après approbation refusée, trois événements d’audit relus. Cloisonnement testé sur PostgreSQL isolé. |
 | RH-21 | Gestion des absences | PARTIAL | NEXA_ABSENCE_CYCLE | Cycle Manager et annulation acquis. Compléter les parcours et autorités RH. |
-| RH-22 | Soldes et compteurs | PARTIAL | RH_LEAVE_REFERENCE_SERVER, RH_LEAVE_REFERENCE_VALUES | Vérifier les soldes datés, les exceptions et le recalcul DEMO. |
+| RH-22 | Soldes et compteurs | PASS | RH_LEAVE_REFERENCE_SERVER, RH_LEAVE_REFERENCE_VALUES, NEXA_LEAVE_BALANCE_READ | Solde 2026 concordant à 0,00 dans le registre gouverné et l’interface après F5. Recalcul confirmé dans la transaction de l’annulation de la demande existante. |
 | RH-23 | Catalogue canonique des compétences | PASS | PORTFOLIO_HISTORICAL_LIBRARY | 829 actives, 16 chapitres, 69 sous-chapitres, identifiants RH et Projets partagés. N0 à N4 relus par API AAL2 en NEXA, ORION et ASTERIA. |
 | RH-24 | Matrices modifiables et validations | PARTIAL | RH_SKILLS_INLINE_BATCH_UI, NEXA_SKILL_MANAGER, NEXA_RH_APPROVAL | Chaîne de validation à trois acteurs vérifiée. Étendre la recette des éditions et restitutions. |
 | RH-25 | Radars et couverture des compétences | PARTIAL | RH_SKILLS_RADAR, RH_PROJECT_SKILLS_VALIDATED_TRUTH, NEXA_RADAR_AND_MISSIONS | Série Niveau initial opérationnelle et sélection persistante NEXA. Vérifier comparaison complète sur un jeu de données représentatif. |
