@@ -10131,6 +10131,14 @@ export type Database = {
       }
     }
     Functions: {
+      p6one_hr_skill_matrix_write_access: {
+        Args: { p_organization_id: string; p_employee_ids: string[] }
+        Returns: string[]
+      }
+      p6one_hr_skill_matrix_save_targets: {
+        Args: { p_organization_id: string; p_edits: Json }
+        Returns: string[]
+      }
       p6_organization_nc_create: {
         Args: {p_tenant: string; p_id: string; p_title: string; p_description: string; p_severity: string}
         Returns: Json
