@@ -183,3 +183,18 @@ export function resourceOnboardingStats(items:readonly OnboardingStep[]){
  return {ok,nok,na,unknown,total:items.length,applicable,progress:applicable>0&&unknown===0?Math.round(ok*100/applicable):null};
 }
 
+function onboardingDate(value:unknown){
+ if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;
+ const date=new Date(value+'T00:00:00Z');
+ return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value?value:null;
+}
+
+export function resourceOnboardingSchedule(items:readonly OnboardingStep[],today:string,active:boolean){
+ return items.map(step=>{
+  const plannedStart=onboardingDate(step.planned_start_date);
+  const due=onboardingDate(step.due_date);
+  const completed=step.status==='OK'?onboardingDate(step.completed_date):null;
+  const overdue=active&&step.status==='NOK'&&due!==null&&due<today;
+  return {step,plannedStart,due,completed,overdue};
+ }).sort((left,right)=>(left.due??'9999-12-31').localeCompare(right.due??'9999-12-31'));
+}

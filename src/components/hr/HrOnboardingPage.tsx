@@ -11,6 +11,9 @@ import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/Hr
 import {P6KpiGrid,P6PageShell,P6PageHeader,P6FilterBar,P6Button,P6EmptyState} from '@/components/p6/P6Primitives';
 import {GoldenBlock} from '@/components/golden/GoldenPage';
 import {ResourceKpiCard} from './ResourceKpiCard';
+import {ResourceDataTable} from './ResourceDataTable';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {GovernedResourceChartCard as HrChartCard} from './ResourceChartCard';
 import {ResourceOperationalRegister} from './ResourceOperationalRegister';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
@@ -21,7 +24,7 @@ import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {hrSelectClassName,hrCancelButtonClassName,hrSaveButtonClassName} from './HrReferenceUi';
 import {createClient} from '@/lib/supabase/client';
 import {assertResourceCollectionComplete} from '@/lib/hr/resourceCollection';
-import {onboardingThemes as themes,resourceOnboardingSteps,resourceOnboardingStats as stats,type OnboardingStep} from '@/lib/hr/resourceOnboarding';
+import {onboardingThemes as themes,resourceOnboardingSteps,resourceOnboardingSchedule,resourceOnboardingStats as stats,type OnboardingStep} from '@/lib/hr/resourceOnboarding';
 type Person={id:string;full_name:string|null;employee_number:string|null;department_name:string|null};
 type OnboardingRow=Record<string,unknown>&{id:string;employee_id:string;organization_id:string;full_name:string;employee_number:string|null;manager_name:string|null;department_name:string|null;status:string;target_end_date:string|null;archived_at:string|null;risk_level:string;updated_at:string;checklist_items:OnboardingStep[]};
 const db=createClient();
@@ -206,6 +209,8 @@ function GraphsPanel({ rows }: { rows: OnboardingRow[] }) {
 
 export default function HrOnboardingPage({params}:{params:Promise<{orgId:string}>}){
  const {orgId}=use(params),cap=useResourceCapabilities(),client=useQueryClient();
+ const english=useP6SelectorLanguage()==='EN';
+ const t=(fr:string,en:string)=>english?en:fr;
  const [scope,setScope]=useWorkspaceQuery(defaults,aliases),[selected,setSelected]=useState<OnboardingRow|null|undefined>(),[history,setHistory]=useState(false);
  const query=useQuery({queryKey:['hr-onboarding',orgId],queryFn:()=>loadData(orgId)});
  const refresh=async()=>{await client.invalidateQueries({queryKey:['hr-onboarding',orgId]});};
@@ -215,15 +220,31 @@ export default function HrOnboardingPage({params}:{params:Promise<{orgId:string}
  const data=query.data;
  if(query.isLoading)return <p role="status">Chargement des plans d’intégration…</p>;
  if(query.error||!data)return <div role="alert" className="space-y-3 rounded-lg border p-4"><p>{query.error?.message??'Les données ne sont pas accessibles.'}</p><button type="button" className={hrCancelButtonClassName} onClick={()=>void query.refetch()}>Réessayer</button></div>;
- const today=new Date().toISOString().slice(0,10);
+ const today=new Date().toLocaleDateString('en-CA');
  const rows=data.rows.filter(row=>(scope.status==='archived'?!!row.archived_at:!row.archived_at)&&(scope.status==='all'||scope.status==='archived'||row.status===scope.status)&&(scope.resource==='all'||row.employee_id===scope.resource)&&(scope.department==='all'||row.department_name===scope.department)&&(scope.risk==='all'||row.risk_level===scope.risk)&&(!scope.search||[row.full_name,row.employee_number,row.manager_name,row.department_name,row.notes].some(value=>String(value??'').toLocaleLowerCase('fr').includes(scope.search.toLocaleLowerCase('fr')))));
  const measured=stats(rows.flatMap(row=>row.checklist_items));
  const late=rows.filter(row=>row.target_end_date&&row.target_end_date<today&&!['completed','cancelled'].includes(row.status));
- const view=['paths','graphs','alerts'].includes(scope.tab)?scope.tab:'paths';
+ const view=['paths','graphs','planning','alerts'].includes(scope.tab)?scope.tab:'paths';
+ const isActive=(row:OnboardingRow)=>!row.archived_at&&!['completed','cancelled'].includes(row.status);
+ const people=new Map(data.employees.map(person=>[person.id,person.full_name??person.employee_number]));
+ const planning=view==='planning'?rows.flatMap(row=>resourceOnboardingSchedule(row.checklist_items,today,isActive(row))
+  .map(({step,...schedule})=>({
+   id:row.id+'/'+step.id,
+   row,
+   step,
+   owner:typeof step.owner_employee_id==='string'?people.get(step.owner_employee_id)??null:null,
+   ...schedule,
+  }))).sort((a,b)=>(a.due??'9999-12-31').localeCompare(b.due??'9999-12-31')):[];
+ const stepState=(row:typeof planning[number])=>row.overdue?t('En retard','Overdue'):
+  row.step.status==='OK'?t('Réalisée','Completed'):row.step.status==='NOK'?t('À réaliser','To do'):
+  row.step.status==='NA'?t('Non applicable','Not applicable'):t('Non qualifiée','Unknown');
+ const displayDate=(date:string|null)=>formatP6Date(date,{locale:english?'en':'fr'});
  const alertRows=view==='alerts'?rows.flatMap(row=>{
   const checklist=stats(row.checklist_items);
   const reasons=[
    late.includes(row)?'Fin cible dépassée.':'',
+   resourceOnboardingSchedule(row.checklist_items,today,isActive(row)).some(step=>step.overdue)
+    ?t('Au moins une étape est en retard.','At least one step is overdue.'):'',
    row.risk_level==='high'?'Risque élevé déclaré.':'',
    !row.manager_employee_id?'Responsable non renseigné.':'',
    !checklist.applicable?'Aucune étape applicable renseignée.':'',
@@ -247,13 +268,32 @@ export default function HrOnboardingPage({params}:{params:Promise<{orgId:string}
   </P6FilterBar>,
   selector: <div className="space-y-3">
    <BusinessWorkflowNav/>
-   <P6WorkflowSelector label="Espace Onboarding" value={view} onChange={tab=>setScope({tab})} items={[{key:'paths',label:'Plans d’intégration'},{key:'graphs',label:'Analyses'},{key:'alerts',label:'Alertes'}]}/>
+   <P6WorkflowSelector label="Espace Onboarding" value={view} onChange={tab=>setScope({tab})} items={[{key:'paths',label:'Plans d’intégration'},{key:'graphs',label:'Analyses'},{key:'planning',label:t('Planning','Schedule')},{key:'alerts',label:'Alertes'}]}/>
   </div>,
  }}>
   {archive.error&&<p role="alert">{archive.error.message}</p>}
   {history&&<ResourceAuditPanel organizationId={data.organization.id} employeeId={scope.resource==='all'?undefined:scope.resource}/>}
   {view==='paths'&&<ResourceOperationalRegister kind="onboarding" rows={rows} onOpen={row=>setSelected(row as OnboardingRow)} onArchive={row=>archive.mutate({row:row as OnboardingRow,restore:false})} onRestore={row=>archive.mutate({row:row as OnboardingRow,restore:true})}/>}
   {view==='graphs'&&<GraphsPanel rows={rows}/>}
+  {view==='planning'&&<ResourceDataTable
+   label={t('Planning des étapes d’intégration','Onboarding step schedule')}
+   contextKey="rh-onboarding-schedule"
+   rows={planning}
+   selectablePageSize
+   emptyDescription={t('Aucune étape enregistrée dans les plans du périmètre sélectionné.','No saved steps in the selected plans.')}
+   exportConfig={{fileName:'onboarding-planning'}}
+   actions={item=><P6Button variant="secondary" onClick={()=>setSelected(item.row)}>{t('Ouvrir le plan','Open plan')}</P6Button>}
+   columns={[
+    {key:'step',label:t('Étape','Step'),value:item=>item.step.label},
+    {key:'employee',label:t('Ressource','Employee'),value:item=>item.row.full_name},
+    {key:'theme',label:t('Thème','Theme'),value:item=>item.step.theme},
+    {key:'owner',label:t('Responsable','Owner'),value:item=>item.owner},
+    {key:'start',label:t('Début prévu','Planned start'),value:item=>item.plannedStart,render:item=>displayDate(item.plannedStart),filter:{kind:'date'}},
+    {key:'due',label:t('Échéance','Due date'),value:item=>item.due,render:item=>displayDate(item.due),filter:{kind:'date'}},
+    {key:'completed',label:t('Date réelle','Completion date'),value:item=>item.completed,render:item=>displayDate(item.completed),filter:{kind:'date'}},
+    {key:'status',label:t('Statut','Status'),value:stepState,render:item=>item.overdue?<strong className="text-rose-700 dark:text-rose-300">{stepState(item)}</strong>:stepState(item)},
+   ]}
+  />}
   {view==='alerts'&&<GoldenBlock semantic="alert" icon={AlertTriangle} title="Points à traiter" counter={alertRows.length}>
    {alertRows.length>0?<ul className="space-y-3">{alertRows.map(({row,reasons})=><li key={row.id} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
     <div className="min-w-0">

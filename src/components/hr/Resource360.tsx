@@ -21,6 +21,7 @@ import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/Hr
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {staffingResourceNeedsHref} from '@/lib/hr/resourceStaffingCandidates';
 import {resource360SkillsCopy,resource360SkillsHref} from '@/lib/hr/resource360SkillsNavigation';
 import {resource360TimeCopy,resource360TimeHref,validResource360Period} from '@/lib/hr/resource360TimeNavigation';
 import {pulseResourceLaunchHref} from '@/lib/business/assistantPreparationContext';
@@ -89,6 +90,7 @@ export function Resource360({organizationId,employeeId}:{organizationId:string;e
    allowedModules.includes('resources')&&resourceId===employeeId?active.slug||active.id:null;
  const timeHref=resourceOrigin?resource360TimeHref(resourceOrigin,employeeId,period.from,period.to,section):null;
  const skillsHref=resourceOrigin?resource360SkillsHref(resourceOrigin,employeeId,period.from,period.to,section):null;
+ const staffingNeedsHref=resourceOrigin&&query.data?.eligible?staffingResourceNeedsHref(resourceOrigin,employeeId):null;
  const assistantHref=resourceOrigin&&allowedModules.includes('documents')
   ?pulseResourceLaunchHref(resourceOrigin,employeeId,period.from,period.to,section):null;
  return <section className="space-y-5" aria-label="Ressource 360">
@@ -128,7 +130,7 @@ export function Resource360({organizationId,employeeId}:{organizationId:string;e
    ]}/>)}
    {section==='history'&&<ResourceAuditPanel organizationId={organizationId} employeeId={employeeId}/>}
   </>}
-  <nav aria-label="Actions Ressource 360" className="flex flex-wrap gap-2 text-sm"><Link className={goldenSecondaryButtonClassName} href={`${prefix}/charge?charge_view=employees&charge_resource=${encodeURIComponent(employeeId)}`}>Staffing & capacité</Link>{skillsHref&&<Link className={goldenSecondaryButtonClassName} href={skillsHref} prefetch={false}>{skillsCopy.open}</Link>}{timeHref&&<Link className={goldenSecondaryButtonClassName} href={timeHref} prefetch={false}>{timeCopy.open}</Link>}<Link className={goldenSecondaryButtonClassName} href={`${prefix}/onboarding?resource=${encodeURIComponent(employeeId)}`}>Plan d’intégration</Link><Link className={goldenSecondaryButtonClassName} href={`${prefix}/entretiens?resource=${encodeURIComponent(employeeId)}`}>Entretiens</Link>
+  <nav aria-label="Actions Ressource 360" className="flex flex-wrap gap-2 text-sm"><Link className={goldenSecondaryButtonClassName} href={`${prefix}/charge?charge_view=employees&charge_resource=${encodeURIComponent(employeeId)}`}>Staffing & capacité</Link>{staffingNeedsHref&&<Link className={goldenSecondaryButtonClassName} href={staffingNeedsHref} prefetch={false}>{english?'Find staffing needs':'Rechercher des missions'}</Link>}{skillsHref&&<Link className={goldenSecondaryButtonClassName} href={skillsHref} prefetch={false}>{skillsCopy.open}</Link>}{timeHref&&<Link className={goldenSecondaryButtonClassName} href={timeHref} prefetch={false}>{timeCopy.open}</Link>}<Link className={goldenSecondaryButtonClassName} href={`${prefix}/onboarding?resource=${encodeURIComponent(employeeId)}`}>Plan d’intégration</Link><Link className={goldenSecondaryButtonClassName} href={`${prefix}/entretiens?resource=${encodeURIComponent(employeeId)}`}>Entretiens</Link>
    {assistantHref&&<Link className={goldenSecondaryButtonClassName} href={assistantHref} prefetch={false}><P6PulseIcon className="h-4 w-4" aria-hidden/>{english?'Prepare leave review with P6ONE Pulse':'Préparer la lecture des absences avec P6ONE Pulse'}</Link>}
   </nav>
  </section>;

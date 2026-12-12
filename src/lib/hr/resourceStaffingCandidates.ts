@@ -1,10 +1,10 @@
-import {isEligibleEmployee} from '../projects/resourceWorkloadEngine.ts';
+import {isEligibleEmployee,type ResourceAssignment} from '../projects/resourceWorkloadEngine.ts';
 import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
 import {resourceAnalysisPeriod} from './resourceAnalysisPeriod.ts';
 import {staffingAssignmentPeriodIssue} from './resourceStaffing.ts';
 import {staffingNeedHref,staffingRecordId,visibleStaffingNeed} from './staffingRecordNavigation.ts';
 
-export type CandidateNeed = {id:string;project_id:string;start_date:string;end_date:string;requested_hours:unknown;staffing_status:string};
+export type CandidateNeed = {id:string;project_id:string;start_date:string;end_date:string;requested_hours:unknown;staffing_status:string;priority?:string};
 export type CandidateSkillMatch = {
  organization_id:string;
  staffing_need_id:string;
@@ -121,6 +121,28 @@ export function staffingCandidateDecision(
  return {...basis,capacity,remaining} as const;
 }
 
+/** The dated sources must cover both the need and the full duration of
+ * commitments the workload engine prorates across the need. */
+export function staffingCandidateWithinPeriod(
+ need:CandidateNeed|null,period:{from:string;to:string},employeeId:string,assignments:readonly ResourceAssignment[],
+){
+ if(!need||!period.from||!period.to||need.start_date<period.from||need.end_date>period.to)return false;
+ return !assignments.some(assignment=>assignment.employee_id===employeeId&&
+  ['planned','confirmed','active'].includes(assignment.assignment_status)&&assignment.planned_hours!==0&&
+  assignment.start_date<=need.end_date&&assignment.end_date>=need.start_date&&
+  (assignment.start_date<period.from||assignment.end_date>period.to));
+}
+
+export function staffingCandidateMeasuredFit(decision:ReturnType<typeof staffingCandidateDecision>){
+ return decision.capacity==='capacityCovered'&&['skillCovered','noRequirements'].includes(decision.skill);
+}
+
+export function staffingResourceNeedsHref(orgId:string,employeeId:string){
+ const resource=staffingRecordId(employeeId);
+ if(!orgId||!resource)return null;
+ const query=new URLSearchParams({charge_view:'skills',charge_resource:resource});
+ return `/${encodeURIComponent(orgId)}/rh/charge?${query}`;
+}
 export const staffingCandidateNeedDefaults={staffingCandidateNeedId:''};
 type CandidateNeedSearch=Pick<URLSearchParams,'getAll'|'has'>;
 

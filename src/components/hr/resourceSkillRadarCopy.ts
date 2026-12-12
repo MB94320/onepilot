@@ -1,5 +1,5 @@
 const fr={
- series:{declared:'Niveau déclaré',gap:'Écart moyen prouvé',coverage:'Couverture prouvée',current:'Niveau validé connu',target:'Cible renseignée',required:'Exigence Staffing',recorded:'Niveau enregistré (non certifié)'},
+ series:{initial:'Niveau initial',declared:'Niveau déclaré',gap:'Écart moyen prouvé',coverage:'Couverture prouvée',current:'Niveau validé connu',target:'Cible renseignée',required:'Exigence Staffing',recorded:'Niveau enregistré (non certifié)'},
  visualization:'Visualisation des niveaux',radar:'Radar',bars:'Barres',axis:'Axe',axes:'Axes',chapters:'Chapitres',categories:'Sous-chapitres d’un chapitre',skills:'Compétences détaillées',
  visibleAxes:'Axes affichés',allAxes:'Tous les axes du périmètre',completeAxes:'Axes calculables pour les séries',chapter:'Chapitre',allChapters:'Tous les chapitres',subcategory:'Sous-chapitre',allCategories:'Tous les sous-chapitres',
  project:'Exigences du projet',allNeeds:'Tous les besoins ouverts',seriesLegend:'Séries du radar',missingGroup:'Non renseigné',previous:'Axes précédents',next:'Axes suivants',
@@ -12,11 +12,11 @@ const fr={
  emptyTitle:'Aucun axe affichable dans ce périmètre',emptyDetail:'Ajustez les séries ou ouvrez la vue Barres pour consulter les valeurs partielles.',
  showSources:'Afficher la couverture des sources',hideSources:'Masquer la couverture des sources',sources:'Couverture des sources du radar',
  chapterDown:'Voir les sous-chapitres',categoryDown:'Voir les compétences',openSkill:'Ouvrir la fiche compétence',
- columns:{observations:'Observations canoniques',declaredCount:'Niveaux déclarés connus',comparable:'Paires comparables',covered:'Paires couvertes',expected:'Paires attendues (exigences connues)',coverage:'Couverture prouvée (%)',currentCount:'Niveaux validés connus',recordedCount:'Niveaux enregistrés connus',targetCount:'Cibles connues',requiredCount:'Compétences requises',unvalidated:'Validation non exploitable',conflicts:'Paires en conflit',unknownRequirements:'Exigences inconnues'},
+ columns:{initialCount:'Niveaux initiaux connus',observations:'Observations canoniques',declaredCount:'Niveaux déclarés connus',comparable:'Paires comparables',covered:'Paires couvertes',expected:'Paires attendues (exigences connues)',coverage:'Couverture prouvée (%)',currentCount:'Niveaux validés connus',recordedCount:'Niveaux enregistrés connus',targetCount:'Cibles connues',requiredCount:'Compétences requises',unvalidated:'Validation non exploitable',conflicts:'Paires en conflit',unknownRequirements:'Exigences inconnues'},
  method:'Une moyenne utilise les niveaux connus de la série et de l’axe. La couverture divise les paires couvertes par les paires attendues pour les exigences connues. Les écarts utilisent les paires comparables à l’échéance du besoin. Une observation absente, déclarée, expirée ou en conflit ne devient pas N0. La série enregistrée et les cibles ne certifient aucune compétence.',
 };
 const en:typeof fr={
- series:{declared:'Declared level',gap:'Proven average gap',coverage:'Proven coverage',current:'Known validated level',target:'Recorded target',required:'Staffing requirement',recorded:'Recorded level (unverified)'},
+ series:{initial:'Starting level',declared:'Declared level',gap:'Proven average gap',coverage:'Proven coverage',current:'Known validated level',target:'Recorded target',required:'Staffing requirement',recorded:'Recorded level (unverified)'},
  visualization:'Level visualisation',radar:'Radar',bars:'Bars',axis:'Axis',axes:'Axes',chapters:'Chapters',categories:'Subchapters within a chapter',skills:'Individual skills',
  visibleAxes:'Displayed axes',allAxes:'All axes in scope',completeAxes:'Axes with values for the selected series',chapter:'Chapter',allChapters:'All chapters',subcategory:'Subchapter',allCategories:'All subchapters',
  project:'Project requirements',allNeeds:'All open needs',seriesLegend:'Radar series',missingGroup:'Not provided',previous:'Previous axes',next:'Next axes',
@@ -29,7 +29,7 @@ const en:typeof fr={
  emptyTitle:'No axes available in this scope',emptyDetail:'Adjust the series or open the bar chart to review partial values.',
  showSources:'Show source coverage',hideSources:'Hide source coverage',sources:'Radar source coverage',
  chapterDown:'View subchapters',categoryDown:'View skills',openSkill:'Open skill definition',
- columns:{observations:'Canonical observations',declaredCount:'Known declared levels',comparable:'Comparable pairs',covered:'Covered pairs',expected:'Expected pairs (known requirements)',coverage:'Proven coverage (%)',currentCount:'Known validated levels',recordedCount:'Known recorded levels',targetCount:'Known targets',requiredCount:'Required skills',unvalidated:'Unusable validation',conflicts:'Conflicting pairs',unknownRequirements:'Unknown requirements'},
+ columns:{initialCount:'Known starting levels',observations:'Canonical observations',declaredCount:'Known declared levels',comparable:'Comparable pairs',covered:'Covered pairs',expected:'Expected pairs (known requirements)',coverage:'Proven coverage (%)',currentCount:'Known validated levels',recordedCount:'Known recorded levels',targetCount:'Known targets',requiredCount:'Required skills',unvalidated:'Unusable validation',conflicts:'Conflicting pairs',unknownRequirements:'Unknown requirements'},
  method:'Averages use known levels for the series and axis. Coverage divides covered pairs by expected pairs for known requirements. Gaps use comparable pairs at the staffing need deadline. Missing, declared, expired or conflicting observations do not become N0. The recorded series and targets do not certify skills.',
 };
 export const resourceSkillRadarCopy=(english:boolean)=>english?en:fr;

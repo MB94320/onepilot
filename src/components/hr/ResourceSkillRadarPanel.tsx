@@ -23,7 +23,7 @@ import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {staffingNeedHref} from '@/lib/hr/staffingRecordNavigation';
 import {resourceSkillRadarCopy} from './resourceSkillRadarCopy';
 type Skill={id:string;name?:string;code?:string|null;family?:string|null;category?:string|null};
-const series=[{key:'declared',color:p6ChartColors.indigo},{key:'gap',color:p6ChartColors.rose},{key:'coverage',color:p6ChartColors.emerald},{key:'current',color:p6ChartColors.emerald},{key:'target',color:p6ChartColors.sky},{key:'required',color:p6ChartColors.amber},{key:'recorded',color:p6ChartColors.slate}] as const;
+const series=[{key:'declared',color:p6ChartColors.indigo},{key:'gap',color:p6ChartColors.rose},{key:'coverage',color:p6ChartColors.emerald},{key:'current',color:p6ChartColors.emerald},{key:'target',color:p6ChartColors.sky},{key:'required',color:p6ChartColors.amber},{key:'recorded',color:p6ChartColors.slate},{key:'initial',color:'var(--p6-table-text)'}] as const;
 const axesPerPage=12;
 const missingGroup='Non renseigné';
 
@@ -54,7 +54,7 @@ export function ResourceSkillRadarPanel({catalog,rows,needs,links,requirementsAv
  const availableSeries=series.filter(item=>requirementsAvailable||!['required','gap','coverage'].includes(item.key)).map(item=>({...item,label:copy.series[item.key],...(item.key==='coverage'?{unit:'%'}:{})}));
  const requested=scope.radar_series.split(',');
  const matching=availableSeries.filter(item=>requested.includes(item.key));
- const levelKeys=['declared','current','target','required','recorded'] as const;
+ const levelKeys=['declared','current','target','required','recorded','initial'] as const;
  const initialKey=resourceSkillRadarDefaultSeries(levelKeys.filter(key=>availableSeries.some(item=>item.key===key)),data);
  const compareRequirement=requirementsAvailable&&scope.radar_project!=='all'
   &&data.some(row=>row.current!==null&&row.required!==null);
@@ -65,7 +65,7 @@ export function ResourceSkillRadarPanel({catalog,rows,needs,links,requirementsAv
  const pageCount=Math.max(1,Math.ceil(filteredAxes.length/axesPerPage));
  const page=Math.min(Math.max(0,Number.parseInt(scope.radar_page,10)||0),pageCount-1);
  const plotData=filteredAxes.slice(page*axesPerPage,(page+1)*axesPerPage).map(row=>({...row,axis:labelGroup(row.axis)}));
- const chartData=plotData.map(row=>({axis:row.axis,...Object.fromEntries(selected.map(item=>[item.key,row[item.key]])),observations:row.observations,declaredCount:row.declaredCount,currentCount:row.currentCount,comparable:row.comparable,covered:row.covered,expected:row.expected,unknownRequirements:row.unknownRequirements}));
+ const chartData=plotData.map(row=>({axis:row.axis,...Object.fromEntries(selected.map(item=>[item.key,row[item.key]])),observations:row.observations,initialCount:row.initialCount,declaredCount:row.declaredCount,currentCount:row.currentCount,comparable:row.comparable,covered:row.covered,expected:row.expected,unknownRequirements:row.unknownRequirements}));
  const radarComplete=plotData.length>=3&&p6RadarComplete(plotData,selected.map(item=>item.key));
  const view=resourceSkillRadarView(scope.radar_view,scope.radar_project,radarComplete);
  const hasValues=(rows:typeof data)=>rows.some(row=>selected.some(item=>typeof row[item.key]==='number'));
