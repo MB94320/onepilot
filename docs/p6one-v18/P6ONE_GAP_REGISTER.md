@@ -1101,7 +1101,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | ID | Famille | État | Preuves compatibles | Reste à qualifier |
 |---|---|---|---|---|
 | RH-01 | Cockpit RH | PARTIAL | RH_KPI_PARTIAL_PORTFOLIO_BROWSER, NEXA_SAFE_COCKPIT | Annuaire restreint visible sous DRH NEXA : 15 fiches, EMP-000014 persistante après F5. Les quatre KPI et leurs renvois sur les sources détaillées restent à qualifier. |
-| RH-02 | Alertes RH | NOT TESTED | RH_SOURCE_FAILURE_DIAGNOSIS_CHROME_SCOPED | Vérifier seuils métier, détails et prise en compte des actions. |
+| RH-02 | Alertes RH | PARTIAL | NEXA_HR_ALERTS_SOURCE_LINK | Cinq alertes visibles sous NEXA writer AAL2. Le lien rejoint la fiche source dans le tenant actif. Vérifier la disparition d’une alerte après correction légitime. |
 | RH-03 | Besoins de recrutement | PARTIAL | NEXA_RECRUITMENT_DRAFT, NEXA_RECRUITMENT_ACTIVE | Recette des variantes et des restrictions suivant le rôle. |
 | RH-04 | Candidatures et entretiens | PARTIAL | NEXA_RECRUITMENT_ACTIVE | Compléter les variantes d’entretien et revues distinctes du recrutement initial. |
 | RH-05 | Embauche et ressource active | PASS | NEXA_RECRUITMENT_ACTIVE, NEXA_ARRIVAL | Candidature acceptée après décision collégiale, ressource et contrat de 35 h créés, plan d’intégration rattaché et arrivée datée. État actif persisté et onze événements relus. Tutorat et période d’essai suivis dans RH-07. |
