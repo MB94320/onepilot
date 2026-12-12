@@ -328,6 +328,13 @@ export function CanonicalQualityContextForm({orgId,table,row,projects,onClose,on
  if(table==='project_nonconformities'&&isOrganizationNonconformity(row))return <OrganizationNonconformityDrawer row={row} onClose={onClose} onSaved={onSaved}/>;
  if(table==='project_nonconformities'&&!row.id&&projectId==='organization')return <OrganizationNonconformityDrawer onClose={onClose} onSaved={onSaved}/>;
  if(table==='project_actions'&&!row.project_id&&(row.source_entity_type??row.origin_type)==='avv'&&(row.source_entity_id??row.origin_id))return <P6Drawer title="Action liée au post-mortem AVV" onClose={onClose}><p className="text-sm">Cette action canonique est rattachée à une opportunité, sans projet. Son responsable, son échéance, son statut et sa preuve se modifient dans le post-mortem du dossier d’origine, avec les mêmes droits Qualité.</p><Link className={goldenSecondaryButtonClassName} href={`/${encodeURIComponent(orgId)}/commerce/workflow?postMortemId=${encodeURIComponent(String(row.source_entity_id??row.origin_id))}`}>Ouvrir le post-mortem et l’action</Link></P6Drawer>;
+ if(table==='project_actions'&&row.id&&!row.project_id&&row.origin_type==='audit'&&row.source_entity_type==='audit_response'&&row.origin_id){
+  const href=`/${encodeURIComponent(orgId)}/rh/audit?${new URLSearchParams({'hrAudit.id':String(row.origin_id)})}`;
+  return <P6Drawer title={`${String(row.code??'')} · ${english?'Corrective action':'Action corrective'}`} onClose={onClose}>
+   <p className="text-sm">{String(row.title??'')}</p>
+   <Link className={goldenSecondaryButtonClassName} href={href}>{english?'Open the source HR audit':'Ouvrir l’audit RH source'}</Link>
+  </P6Drawer>;
+ }
  if(projectId)return <CanonicalQualityRecordForm initialMode={initialMode} key={projectId} orgId={orgId} projectId={projectId} table={table} row={row} selectedActionId={selectedActionId} onSelectedActionIdChange={onSelectedActionIdChange} onClose={onClose} onSaved={onSaved}/>;
  const options=projects.map(project=>({value:project.id,label:`${project.code} · ${project.name}`}));
  if(table==='project_nonconformities'&&!row.id)options.unshift({value:'organization',label:english?'Organization · no project':'Organisation · sans projet'});

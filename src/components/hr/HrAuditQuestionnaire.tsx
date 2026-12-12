@@ -13,6 +13,7 @@ import { formatP6Number } from '@/lib/p6-ui/formatters';
 import { type AuditAnswer } from '@/lib/projects/auditAssessment';
 import HrAuditReportActions from './HrAuditReportActions';
 import { useHrAuditReview } from './useHrAuditReview';
+import { useHrAuditCorrectiveActions } from './useHrAuditCorrectiveActions';
 
 type Translate = (fr: string, en: string) => string;
 type Level = AuditAnswer | '';
@@ -29,6 +30,7 @@ type ResponseData = {
     answered: number;
     nonApplicableCount: number;
     provisionalScore: number | null;
+    openActions: number;
   };
 };
 type AuditQuestion = { id: string; code: string; theme_id: string; question_text: string;
@@ -128,8 +130,8 @@ function ResponseFields({ value, t, onChange }: { value: Draft; t: Translate; on
   </div>;
 }
 
-export default function HrAuditQuestionnaire({ record, endpoint, english, onClose, onSaved }: {
-  record: HrAuditQuestionnaireRecord; endpoint: string; english: boolean; onClose: () => void; onSaved: () => void;
+export default function HrAuditQuestionnaire({ record, endpoint, orgId, english, onClose, onSaved }: {
+  record: HrAuditQuestionnaireRecord; endpoint: string; orgId: string; english: boolean; onClose: () => void; onSaved: () => void;
 }) {
   const t: Translate = (fr, en) => english ? en : fr;
   const queryClient = useQueryClient();
@@ -149,6 +151,11 @@ export default function HrAuditQuestionnaire({ record, endpoint, english, onClos
     endpoint, auditId: record.id, enabled: Boolean(data), english,
     onReviewed: result => { queryClient.setQueryData(queryKey, result); onSaved(); },
     onStale: () => void query.refetch(),
+  });
+  const corrective = useHrAuditCorrectiveActions({
+    endpoint, orgId, auditId: record.id, enabled: Boolean(data), english,
+    onStale: () => void query.refetch(),
+    onCreated: () => { void query.refetch(); onSaved(); },
   });
   const assessment = data?.assessment;
   const locale = english ? 'en' : 'fr';
@@ -239,6 +246,11 @@ export default function HrAuditQuestionnaire({ record, endpoint, english, onClos
               questionId: prior.questionId, revision: prior.revision, title: label, answer: t(...labels[prior.answer]),
               evidence: prior.evidence, finding: prior.finding, comment: prior.comment,
             }, Boolean(drafts[question.id]))}
+            {prior && corrective.control(
+              { questionId: prior.questionId, revision: prior.revision, code: question.code },
+              ['no','partial'].includes(prior.answer) && Boolean(prior.finding?.trim()),
+              Boolean(drafts[question.id]),
+            )}
           </li>;
         })}
       </ol>
@@ -254,7 +266,11 @@ export default function HrAuditQuestionnaire({ record, endpoint, english, onClos
         value: assessment.provisionalScore === null ? t('Non évalué', 'Not assessed') : formatScore(assessment.provisionalScore) },
       { label: t('Couverture des questions applicables', 'Coverage of applicable questions'),
         value: assessment.applicable ? `${assessed} / ${assessment.applicable}` : t('Non applicable', 'Not applicable') },
+      { label: t('Actions Qualité ouvertes', 'Open Quality actions'), value: assessment.openActions },
     ]} />}
+    {corrective.error}
+    {corrective.success}
+    {corrective.form}
     {review.success}
     {review.error}
     {review.dialog}

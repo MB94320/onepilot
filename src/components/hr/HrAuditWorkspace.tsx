@@ -206,7 +206,7 @@ export default function HrAuditWorkspace({ params }: { params: Promise<{ orgId: 
     {context.audit && <P6Drawer onClose={() => setContext({ audit: '' })} size="large" expandable
       title={record?.title ?? title} subtitle={record?.number}
       status={record && <AuditStage stage={record.stage} t={t} />}>
-      {record ? <HrAuditQuestionnaire key={record.id} record={record} endpoint={endpoint} english={english}
+      {record ? <HrAuditQuestionnaire key={record.id} record={record} endpoint={endpoint} orgId={orgId} english={english}
         onClose={() => setContext({ audit: '' })} onSaved={() => {
           void queryClient.invalidateQueries({ queryKey: ['hr-audit-registry', orgId] });
           void queryClient.invalidateQueries({ queryKey: ['hr-audit-detail', orgId, record.id] });
