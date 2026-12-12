@@ -69,6 +69,11 @@ export function HrOnboardingForm({organizationId,employees,row,initialEmployeeId
  const valid=!!person&&!!manager&&!!start&&!!end&&end>=start&&!tutoringError&&!stepIssues&&!decisionIssue&&!closureBlocked;
  const input=hrInputClassName+' w-full',select=hrSelectClassName+' w-full';
  const people=employees.map(p=><option key={p.id} value={p.id}>{p.full_name??p.employee_number??p.id}</option>);
+ const existingReference=(field:'employee_id'|'manager_employee_id'|'recruiter_employee_id',label:unknown,fallback:string)=>{
+  const reference=row?.[field];
+  if(typeof reference!=='string'||!reference||employees.some(person=>person.id===reference))return null;
+  return <option value={reference}>{typeof label==='string'&&label.trim()?label:fallback}</option>;
+ };
  async function save(e:React.FormEvent){
   e.preventDefault();if(disabled||pending.current||!dirty)return;
   if(decisionIssue||tutoringError||closureBlocked){setError(decisionIssue||tutoringError||closureMessage);return;}
@@ -104,9 +109,9 @@ export function HrOnboardingForm({organizationId,employees,row,initialEmployeeId
    {row&&<div className="flex flex-wrap gap-2"><P6SemanticBadge label={'Manager : '+(decisionLabels[String(row.manager_validation_status)]??'Non renseigné')}/><P6SemanticBadge label={'RH : '+(decisionLabels[String(row.hr_validation_status)]??'Non renseigné')}/><P6SemanticBadge label={t('Essai','Probation')+' · '+(decisionLabels[String(row.probation_validation_status)]??t('Non renseigné','Not provided'))}/></div>}
    <P6WorkflowSelector presentation="segmented" label="Rubriques du plan d’intégration" value={section} onChange={setSection} items={[{key:'context',label:'Contexte'},{key:'steps',label:'Matrice des étapes'},{key:'decisions',label:'Décisions'}]}/>
    <fieldset disabled={disabled||decisionChanged} className={section==='context'?'grid gap-4 sm:grid-cols-2':'hidden'}><legend className="mb-3 text-sm font-semibold">Ressource et période</legend>
-    <label className="text-sm">Ressource<select aria-label="Ressource du plan" required disabled={!!row} value={person} onChange={e=>setPerson(e.target.value)} className={select}><option value="">Sélectionner</option>{people}</select></label>
-    <label className="text-sm">Responsable du plan<select aria-label="Responsable du plan" required value={manager} onChange={e=>setManager(e.target.value)} className={select}><option value="">Sélectionner</option>{people}</select></label>
-    <label className="text-sm">Référent recrutement<select aria-label="Référent recrutement" value={recruiter} onChange={e=>setRecruiter(e.target.value)} className={select}><option value="">Non renseigné</option>{people}</select></label>
+    <label className="text-sm">Ressource<select aria-label="Ressource du plan" required disabled={!!row} value={person} onChange={e=>setPerson(e.target.value)} className={select}><option value="">Sélectionner</option>{existingReference('employee_id',row?.full_name,t('Ressource enregistrée','Saved employee'))}{people}</select></label>
+    <label className="text-sm">Responsable du plan<select aria-label="Responsable du plan" required value={manager} onChange={e=>setManager(e.target.value)} className={select}><option value="">Sélectionner</option>{existingReference('manager_employee_id',row?.manager_name,t('Responsable enregistré','Saved manager'))}{people}</select></label>
+    <label className="text-sm">Référent recrutement<select aria-label="Référent recrutement" value={recruiter} onChange={e=>setRecruiter(e.target.value)} className={select}><option value="">Non renseigné</option>{existingReference('recruiter_employee_id',null,t('Référent enregistré','Saved recruiter'))}{people}</select></label>
     <label className="text-sm">Statut<select aria-label="Statut du plan" value={status} onChange={e=>setStatus(e.target.value)} className={select}>{Object.entries(labels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
     {closureBlocked&&<div role="status" className="text-sm text-slate-700 sm:col-span-2 dark:text-slate-200">
      <p className="font-medium">{closureMessage}</p>

@@ -1,6 +1,6 @@
 import {resourceSkillLevel,resourceSkillGap,resourceSkillValidation} from './resourceSkills.ts';
 export type ResourceSkillMatrixDimension='initial'|'declared'|'current'|'validated'|'target'|'required'|'gap';
-export type ResourceSkillMatrixAssessment={id?:string;employee_id?:string|null;canonical_skill_id?:string|null;initial_level?:unknown;self_assessed_level?:unknown;current_level?:unknown;target_level?:unknown;validation_status?:string|null;validated_at?:string|null;validated_by_employee_id?:string|null;archived_at?:string|null;status?:string|null;valid_until?:string|null};
+export type ResourceSkillMatrixAssessment={id?:string;updated_at?:string|null;employee_id?:string|null;canonical_skill_id?:string|null;initial_level?:unknown;self_assessed_level?:unknown;current_level?:unknown;target_level?:unknown;validation_status?:string|null;validated_at?:string|null;validated_by_employee_id?:string|null;archived_at?:string|null;status?:string|null;valid_until?:string|null};
 export type ResourceSkillNeed={id:string;project_id:string;title:string;staffing_status:string;start_date?:string|null;end_date?:string|null};
 export type ResourceSkillNeedLink={staffing_need_id:string;canonical_skill_id:string|null;required_level:unknown};
 export const resourceSkillNeedIsOpen=(need:ResourceSkillNeed)=>!['cancelled','closed','archived'].includes(need.staffing_status);
