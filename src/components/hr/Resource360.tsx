@@ -9,6 +9,7 @@ import {resourceSkillReadProjection,type ResourceSkillProjectionSource} from '@/
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {readStaffingContractInputs,staffingContractInputsRpc} from '@/lib/hr/resourceStaffingContractInputs';
 import {resource360Measurements} from '@/lib/hr/resource360Measurements';
+import {readStaffingAssignmentPage} from '@/lib/hr/staffingAssignmentRead';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {ResourceKpiCard} from './ResourceKpiCard';
@@ -71,7 +72,23 @@ export function Resource360({organizationId,employeeId}:{organizationId:string;e
      return {contracts:contractRows,schedules:scheduleRows};
     }),
    db.rpc('p6one_hr_capacity_absences' as never,{p_organization_id:organizationId,p_employee_id:employeeId,p_from:period.from,p_to:period.to} as never),
-   db.from('project_staffing_assignments').select('id,employee_id,project_id,assignment_status,start_date,end_date,planned_hours,allocation_percent,assignment_reason,project:project_projects(name,code)').eq('organization_id',organizationId).eq('employee_id',employeeId).lte('start_date',period.to).gte('end_date',period.from).limit(1000),
+   (async()=>{
+    type Booking=Omit<Assignment,'project'>&{project?:Assignment['project']};
+    const scope={organizationId,employeeId,period:{from:period.from,to:period.to}};
+    const assignments=await readStaffingAssignmentPage<Booking>(db,scope,0,999,()=>db.from('project_staffing_assignments')
+     .select('id,employee_id,project_id,assignment_status,start_date,end_date,planned_hours,allocation_percent,assignment_reason,project:project_projects(name,code)',{count:'exact'})
+     .eq('organization_id',organizationId).eq('employee_id',employeeId).lte('start_date',period.to).gte('end_date',period.from).order('id').range(0,999)
+     .overrideTypes<Booking[],{merge:false}>());
+    if(assignments.error||!assignments.data)return assignments;
+    const projectIds=[...new Set(assignments.data.filter(row=>row.project===undefined).map(row=>row.project_id))];
+    const projects=new Map<string,NonNullable<Assignment['project']>>();
+    for(let start=0;start<projectIds.length;start+=100){
+     const result=await db.from('project_projects').select('id,name,code')
+      .eq('organization_id',organizationId).in('id',projectIds.slice(start,start+100));
+     for(const project of result.data??[])projects.set(project.id,project);
+    }
+    return {...assignments,data:assignments.data.map(row=>({...row,project:row.project??projects.get(row.project_id)??null}))};
+   })(),
    db.from('hr_time_activity_entries').select('employee_id,canonical_project_id,activity_date,total_hours,validation_manager_status,manager_validated_at,archived_at').eq('organization_id',organizationId).eq('employee_id',employeeId).gte('activity_date',period.from).lte('activity_date',period.to).limit(1000),
    resourcePagedCollection<Skill>(async(from,to)=>{const result=await db.from('hr_employee_skills').select('id,employee_id,canonical_skill_id,initial_level,self_assessed_level,current_level,level,target_level,validation_status,validated_at,validated_by_employee_id,valid_until,archived_at,status,evidence,catalog:hr_skill_catalog(name,criticality)',{count:'exact'}).eq('organization_id',organizationId).eq('employee_id',employeeId).is('archived_at',null).order('id').range(from,to);return {data:result.data as unknown as Skill[]|null,count:result.count,error:result.error};},row=>row.id),
   ]);
