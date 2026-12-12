@@ -106,6 +106,7 @@ export function navigationModules(allowedModules:readonly string[],project:Scope
 }
 
 export function businessNavigationRouteVisible(path:string,module:string,allowedModules:readonly string[],canAccessPilotageRegistry=false) {
+ if(path==='/rh/audit')return allowedModules.includes('resources')&&allowedModules.includes('quality');
  return path===PILOTAGE_ACCESS_REGISTRY_PATH ? canAccessPilotageRegistry : allowedModules.includes(module);
 }
 

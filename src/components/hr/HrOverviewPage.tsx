@@ -3,7 +3,8 @@ import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import {P6Button,P6CoverageNotice,P6EmptyState} from '@/components/p6/P6Primitives';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {hasCompleteHrOverview,readHrVisibleHeadcount,type HrVisibleHeadcount} from '@/lib/hr/hrOverviewCoverage';
-import {ResourceHistoryAction} from './ResourceAuditPanel';
+import {HrOverviewQualityAlerts} from './HrOverviewQualityAlerts';
+import {hrOverviewAlertFindings} from '@/lib/hr/hrOverviewAlerts';
 import {ResourceDecisionSummary} from '@/components/hr/ResourceDecisionSummary';
 import {ResourceKpiCard} from '@/components/hr/ResourceKpiCard';
 import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
@@ -20,16 +21,12 @@ import {
   CalendarClock,
   CircleAlert,
   Clock3,
-  ContactRound,
-  FileQuestion,
   Gauge,
   MapPin,
-  Network,
   Settings2,
   UserCheck,
   Users,
   UserX,
-  WalletCards,
 } from "lucide-react";
 import {Bar,BarChart,CartesianGrid,ResponsiveContainer} from 'recharts';
 import {P6ChartTooltip as Tooltip,P6ChartXAxis as XAxis,P6ChartYAxis as YAxis} from '@/components/p6/P6ChartFormatting';
@@ -129,20 +126,6 @@ type Accent =
 type DistributionItem = {
   name: string;
   value: number;
-};
-
-type QualityAlert = {
-  id: string;
-  label: string;
-  description: string;
-  count: number;
-
-  icon: React.ComponentType<{
-    className?: string;
-    strokeWidth?: number;
-  }>;
-
-  accent: Accent;
 };
 
 const initialFilters: HrDirectoryFiltersValue = {
@@ -559,10 +542,6 @@ function SettingsValue({
   );
 }
 
-function QualityIssueCard({alert,href}:{alert:QualityAlert;href:string}){
- return <article className="rounded-lg border border-slate-200 p-4 dark:border-slate-700"><div className="flex items-start justify-between gap-3"><h3 className="text-sm font-semibold">{alert.label}</h3><span className={alert.count>0?'text-sm font-semibold text-amber-700 dark:text-amber-300':'text-sm text-slate-500'}>{alert.count}</span></div><p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{alert.description}</p><a className="mt-3 inline-block text-xs font-medium text-indigo-700 underline dark:text-indigo-300" href={href}>Consulter les ressources</a></article>;
-}
-
 function SummaryCard({title,description,value,icon,progress}:{title:string;description:string;value:number|string;icon:React.ComponentType<{className?:string;strokeWidth?:number}>;accent:Accent;progress?:number}){
  return <div className="min-w-0 space-y-2"><ResourceKpiCard label={title} value={value} description={description} icon={icon}/>{progress!==undefined&&Number.isFinite(progress)&&<progress aria-label={title} className="h-1.5 w-full accent-indigo-600" value={Math.max(0,Math.min(100,progress))} max={100}/>}</div>;
 }
@@ -683,6 +662,8 @@ export default function HrOverviewPage({
       filters,
     ]);
 
+  const qualityFindings=useMemo(()=>hrOverviewAlertFindings(filteredEmployees),[filteredEmployees]);
+
   const metrics = useMemo(() => {
     const employees =
       filteredEmployees;
@@ -721,56 +702,10 @@ export default function HrOverviewPage({
             "departed",
       ).length;
 
-    const missingAttachment =
-      employees.filter(
-        (employee) =>
-          isBlank(
-            getEmployeeSite(employee),
-          ) ||
-          isBlank(
-            getEmployeeDepartment(employee),
-          ),
-      ).length;
-
-    const missingContract =
-      employees.filter(
-        (employee) =>
-          isBlank(
-            employee.contract_type_name,
-          ),
-      ).length;
-
     const missingCost =
       employees.filter(
         (employee) =>
           !hasCompensation(employee),
-      ).length;
-
-    const missingManager =
-      employees.filter(
-        (employee) =>
-          isBlank(
-            employee.manager_name,
-          ),
-      ).length;
-
-    const missingContact =
-      employees.filter(
-        (employee) =>
-          isBlank(
-            employee.professional_email,
-          ) ||
-          isBlank(
-            employee.professional_phone,
-          ),
-      ).length;
-
-    const missingWorkSchedule =
-      employees.filter(
-        (employee) =>
-          isBlank(
-            employee.work_schedule_name,
-          ),
       ).length;
 
     const requiredFieldsPerEmployee =
@@ -838,24 +773,13 @@ export default function HrOverviewPage({
       probationEmployees,
       departures,
 
-      missingAttachment,
-      missingContract,
       missingCost,
-      missingManager,
-      missingContact,
-      missingWorkSchedule,
 
       completionRate,
 
-      totalAlerts:
-        missingAttachment +
-        missingContract +
-        missingCost +
-        missingManager +
-        missingContact +
-        missingWorkSchedule,
+      totalAlerts:qualityFindings.length+missingCost,
     };
-  }, [filteredEmployees]);
+  }, [filteredEmployees,qualityFindings]);
 
   const distributions =
     useMemo(() => {
@@ -892,6 +816,7 @@ export default function HrOverviewPage({
             "Service non renseigné",
           ),
 
+        jobs:createDistribution(filteredEmployees,getEmployeeJob,english?'Job not provided':'Métier non renseigné'),
         contracts:
           createDistribution(
             filteredEmployees,
@@ -902,109 +827,7 @@ export default function HrOverviewPage({
             "Type de contrat non renseigné",
           ),
       };
-    }, [filteredEmployees]);
-
-  const qualityAlerts =
-    useMemo<QualityAlert[]>(
-      () => [
-        {
-          id: "attachment",
-
-          label:
-            "Rattachement manquant",
-
-          description:
-            "Collaborateurs sans site ou sans service de rattachement.",
-
-          count:
-            metrics.missingAttachment,
-
-          icon: Network,
-          accent: "indigo",
-        },
-
-        {
-          id: "contract",
-
-          label:
-            "Contrat manquant",
-
-          description:
-            "Collaborateurs sans type de contrat renseigné.",
-
-          count:
-            metrics.missingContract,
-
-          icon: FileQuestion,
-          accent: "violet",
-        },
-
-        {
-          id: "cost",
-
-          label:
-            "Coût manquant",
-
-          description:
-            "Collaborateurs sans rémunération ni coût exploitable.",
-
-          count:
-            metrics.missingCost,
-
-          icon: WalletCards,
-          accent: "amber",
-        },
-
-        {
-          id: "manager",
-
-          label:
-            "Manager manquant",
-
-          description:
-            "Collaborateurs sans responsable hiérarchique identifié.",
-
-          count:
-            metrics.missingManager,
-
-          icon: UserCheck,
-          accent: "rose",
-        },
-
-        {
-          id: "contact",
-
-          label:
-            "Coordonnées manquantes",
-
-          description:
-            "Collaborateurs sans email ou téléphone professionnel.",
-
-          count:
-            metrics.missingContact,
-
-          icon: ContactRound,
-          accent: "cyan",
-        },
-
-        {
-          id: "work-schedule",
-
-          label:
-            "Rythme de travail manquant",
-
-          description:
-            "Collaborateurs sans rythme horaire ou forfait de travail.",
-
-          count:
-            metrics.missingWorkSchedule,
-
-          icon: Clock3,
-          accent: "emerald",
-        },
-      ],
-      [metrics],
-    );
+    }, [filteredEmployees,english]);
 
   const overviewTitle = english ? "HR overview" : "Vue d’ensemble RH";
 
@@ -1064,7 +887,7 @@ export default function HrOverviewPage({
   return (
     <div className="space-y-6">
       <PageHeader
-        title={activeTab === 'analytics' ? (english ? 'HR analytics' : 'Analyses RH') : overviewTitle}
+        title={activeTab === 'analytics' ? (english ? 'HR analytics' : 'Analyses RH') : activeTab === 'quality' ? (english ? 'HR alerts' : 'Alertes RH') : overviewTitle}
         subtitle={english
           ? `Headcount, structure, capacity and HR data quality for ${data.organization.name}.`
           : `Effectifs, structure, capacité et qualité des données RH de ${data.organization.name}.`}
@@ -1078,7 +901,6 @@ export default function HrOverviewPage({
           "Identifier les périodes d’essai et les départs à anticiper.",
           "Analyser la répartition des collaborateurs dans l’organisation.",
           "Repérer les informations manquantes qui limitent les processus RH, projets et finance.",
-          "Ouvrir Historique RH pour consulter les derniers événements serveur accessibles dans l’organisation et les filtrer par date, objet, action ou auteur.",
         ]}
         steps={[
           {
@@ -1110,7 +932,7 @@ export default function HrOverviewPage({
               "Contrôler la qualité",
 
             description:
-              "L’onglet Qualité des données identifie les dossiers incomplets et les actions prioritaires.",
+              "La vue Alertes RH montre les informations manquantes et permet d’ouvrir les fiches concernées.",
           },
 
           {
@@ -1153,7 +975,6 @@ export default function HrOverviewPage({
           "Maintenir les paramètres hr_settings cohérents avec les règles de l’organisation.",
         ]}
       /> </>} actions={<>
-        <ResourceHistoryAction organizationId={data.organization.id}/>
         <P6Button variant="primary" onClick={()=>router.push("/"+encodeURIComponent(orgId)+"/rh/ressources")}>
           <Users aria-hidden className="h-3.5 w-3.5"/>{english ? "View resources" : "Voir les ressources"}
         </P6Button>
@@ -1212,7 +1033,7 @@ export default function HrOverviewPage({
             onChange={setFilters}
             resultCount={filteredEmployees.length}
           />
-<P6WorkflowSelector<PageTab> label="Espace Ressources" value={activeTab} onChange={setActiveTab} items={[{key:'overview',label:'Synthèse RH'},{key:'analytics',label:'Analyses'},{key:'quality',label:'Qualité des données'}]}/>
+<P6WorkflowSelector<PageTab> label={english?"HR workspace":"Espace RH"} value={activeTab} onChange={setActiveTab} items={[{key:'overview',label:english?'Overview':'Synthèse RH'},{key:'analytics',label:english?'Analytics':'Analyses'},{key:'quality',label:english?'HR alerts':'Alertes RH'}]}/>
 
       {hasVisibleEmployees ? (
         <>
@@ -1444,113 +1265,24 @@ export default function HrOverviewPage({
                 icon={Building2}
                 accent="amber"
               />
+              <BarDistributionCard
+                title={english?'Headcount by job':'Répartition par métier'}
+                description={english?'Visible HR records grouped by their recorded job.':'Fiches RH visibles, regroupées par métier enregistré.'}
+                data={distributions.jobs}
+                icon={BriefcaseBusiness}
+                accent="violet"
+              />
             </P6ChartGrid>
           )}
 
-          {activeTab ===
-            "quality" && (
-            <div className="space-y-5">
-              <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
-                <PanelHeader
-                  icon={CircleAlert}
-                  title="Actions recommandées"
-                  description="Ordre de traitement conseillé pour fiabiliser les données RH."
-                  accent="amber"
-                />
+          {activeTab === "quality" && <HrOverviewQualityAlerts
+           findings={qualityFindings}
+           missingCost={metrics.missingCost}
+           complete={metrics.completionRate}
+           people={filteredEmployees.length}
+           organizationReference={orgId}
+          />}
 
-                <div className="grid gap-4 p-5 lg:grid-cols-2">
-                  <div className="rounded-xl border border-rose-100 bg-rose-50/60 p-4 dark:border-rose-900/50 dark:bg-rose-950/20">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300">
-                      Priorité haute
-                    </p>
-
-                    <p className="mt-2 text-sm font-semibold text-slate-950 dark:text-white">
-                      Coûts et contrats
-                    </p>
-
-                    <p className="mt-2 text-xs leading-5 text-slate-600 dark:text-slate-400">
-                      Ces informations conditionnent les calculs de coûts, de marges et de capacité.
-                    </p>
-                  </div>
-
-                  <div className="rounded-xl border border-amber-100 bg-amber-50/60 p-4 dark:border-amber-900/50 dark:bg-amber-950/20">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
-                      Priorité moyenne
-                    </p>
-
-                    <p className="mt-2 text-sm font-semibold text-slate-950 dark:text-white">
-                      Rattachements et managers
-                    </p>
-
-                    <p className="mt-2 text-xs leading-5 text-slate-600 dark:text-slate-400">
-                      Ils sécurisent les workflows de validation et les futures affectations projet.
-                    </p>
-                  </div>
-
-                  <div className="rounded-xl border border-cyan-100 bg-cyan-50/60 p-4 dark:border-cyan-900/50 dark:bg-cyan-950/20">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-cyan-700 dark:text-cyan-300">
-                      Suivi continu
-                    </p>
-
-                    <p className="mt-2 text-sm font-semibold text-slate-950 dark:text-white">
-                      Coordonnées et rythmes
-                    </p>
-
-                    <p className="mt-2 text-xs leading-5 text-slate-600 dark:text-slate-400">
-                      Ces données sont indispensables aux notifications, au staffing et aux calculs de disponibilité.
-                    </p>
-                  </div>
-                </div>
-              </section>
-
-              <section className="grid gap-5 md:grid-cols-2 xl:grid-cols-2">
-                {qualityAlerts.map(
-                  (alert) => (
-                    <QualityIssueCard href={`/${encodeURIComponent(orgId)}/rh/ressources`} key={
-                        alert.id
-                      }
-                      alert={
-                        alert
-                      }
-                    />
-                  ),
-                )}
-              </section>
-
-              <section className="grid gap-5 lg:grid-cols-2">
-                <SummaryCard
-                  title="Niveau de complétude"
-                  description="Taux calculé selon le périmètre et les filtres actuellement appliqués."
-                  value={metrics.completionRate===null?'Non disponible':`${formatPercentage(metrics.completionRate)} %`}
-                  icon={BadgeCheck}
-                  accent="emerald"
-                  progress={
-                    metrics.completionRate??undefined
-                  }
-                />
-
-                <SummaryCard
-                  title="Alertes détectées"
-                  description="Nombre cumulé d’informations manquantes sur les fiches affichées."
-                  value={
-                    metrics.totalAlerts
-                  }
-                  icon={CircleAlert}
-                  accent="amber"
-                />
-
-                <SummaryCard
-                  title="Périmètre analysé"
-                  description={`Population filtrée sur ${data.employees.length} collaborateur(s) enregistré(s).`}
-                  value={
-                    filteredEmployees.length
-                  }
-                  icon={Users}
-                  accent="indigo"
-                />
-              </section>
-            </div>
-          )}
         </>
       ) : (
         <P6EmptyState

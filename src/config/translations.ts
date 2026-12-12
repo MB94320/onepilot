@@ -238,6 +238,7 @@ const translations: Record<
       "hr-time":
         "Temps & activités",
       "hr-skills": "Compétences",
+      "hr-audit": "Audit RH",
       "hr-onboarding": "Onboarding",
       "hr-interviews":
         "Entretiens & objectifs",
@@ -387,6 +388,7 @@ const translations: Record<
       "hr-time":
         "Time & activities",
       "hr-skills": "Skills",
+      "hr-audit": "HR audit",
       "hr-onboarding": "Onboarding",
       "hr-interviews":
         "Reviews & objectives",
@@ -541,6 +543,7 @@ const translations: Record<
       "hr-time":
         "Tiempo y actividades",
       "hr-skills": "Competencias",
+      "hr-audit": "Auditoría de RR. HH.",
       "hr-onboarding":
         "Incorporación",
       "hr-interviews":

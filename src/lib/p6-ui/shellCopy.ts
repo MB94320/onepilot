@@ -45,6 +45,7 @@ export const SHELL_LOCAL_ROUTE_KEYS = [
   "/rh/onboarding",
   "/rh/entretiens",
   "/rh?rh.tab=analytics",
+  "/rh/audit",
   "/qualite",
   "/qualite/actions",
   "/qualite/risques",
@@ -74,7 +75,8 @@ export type ResourcePrimaryRoute =
   | "/rh/charge"
   | "/rh/temps-activites"
   | "/rh/competences"
-  | "/rh?rh.tab=analytics";
+  | "/rh?rh.tab=analytics"
+  | "/rh/audit";
 export type ResourceSecondaryRoute =
   | "/rh/recrutement"
   | "/rh/onboarding"
@@ -275,6 +277,7 @@ const fr = {
       "/rh/onboarding": "Onboarding",
       "/rh/entretiens": "Entretiens & objectifs",
       "/rh?rh.tab=analytics": "Analyses",
+      "/rh/audit": "Audit RH",
       "/qualite": "Vue d’ensemble",
       "/qualite/actions": "Actions",
       "/qualite/risques": "Risques",
@@ -303,6 +306,7 @@ const fr = {
       "/rh/temps-activites": "Temps & absences",
       "/rh/competences": "Compétences",
       "/rh?rh.tab=analytics": "Analyses",
+      "/rh/audit": "Audit RH",
     },
     resourceSecondaryLabels: {
       "/rh/recrutement": "Recrutement",
@@ -440,6 +444,7 @@ const en = {
       "/rh/onboarding": "Onboarding",
       "/rh/entretiens": "Reviews & objectives",
       "/rh?rh.tab=analytics": "Analytics",
+      "/rh/audit": "HR audit",
       "/qualite": "Overview",
       "/qualite/actions": "Actions",
       "/qualite/risques": "Risks",
@@ -468,6 +473,7 @@ const en = {
       "/rh/temps-activites": "Time & leave",
       "/rh/competences": "Skills",
       "/rh?rh.tab=analytics": "Analytics",
+      "/rh/audit": "HR audit",
     },
     resourceSecondaryLabels: {
       "/rh/recrutement": "Recruitment",

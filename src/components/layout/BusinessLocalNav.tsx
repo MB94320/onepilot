@@ -33,10 +33,12 @@ export function BusinessLocalNav({inRoleSimulation=false}:{inRoleSimulation?:boo
  const registered=active?.key==='commerce'||active?.key==='projects'
   ? BusinessLocalNavigation[active.key]
   : navigationSections.find(section=>navigationModuleAliases[section.id as keyof typeof navigationModuleAliases]===active?.module)?.chapters.map(({label,href})=>({label,href}));
- const registeredAllowed=wholeModule?registered?.filter(link=>businessNavigationRouteVisible(link.href,active!.module,modules,canAccessPilotageRegistry))??[]:[];
+ const registeredAllowed=wholeModule?registered?.filter(link=>
+  (!inRoleSimulation||link.href!=='/rh/audit')&&businessNavigationRouteVisible(link.href,active!.module,modules,canAccessPilotageRegistry)
+ )??[]:[];
  const registeredPaths=new Set(registeredAllowed.map(link=>link.href));
  const allowedLinks=[...registeredAllowed,...scopedLinks.filter(link=>!registeredPaths.has(link.href))];
- const resource=active?.key==='resources'&&wholeModule&&registered?resourceWorkspaceNavigation(relative,registered,search.get('rh.tab')):null;
+ const resource=active?.key==='resources'&&wholeModule?resourceWorkspaceNavigation(relative,registeredAllowed,search.get('rh.tab')):null;
  const links=resource
   ? resource.primary.map(link=>({...link,label:getResourcePrimaryLabel(copy,link.href,link.label)}))
   : allowedLinks?.map(link=>({...link,label:getShellRouteLabel(copy,link.href,link.label)}));
@@ -98,7 +100,8 @@ export function BusinessWorkflowNav(){
  const relative=path.slice(base.length);
  if(relative!=='/rh'&&!relative.startsWith('/rh/'))return null;
  const links=navigationSections.find(section=>section.id==='rh')?.chapters.map(c=>({label:c.label,href:c.href}))??navigationSections.find(section=>navigationModuleAliases[section.id as keyof typeof navigationModuleAliases]==='resources')?.chapters.map(c=>({label:c.label,href:c.href}))??[];
- const resource=resourceWorkspaceNavigation(relative,links,search.get('rh.tab'));
+ const allowedLinks=links.filter(link=>businessNavigationRouteVisible(link.href,'resources',ctx.allowedModules));
+ const resource=resourceWorkspaceNavigation(relative,allowedLinks,search.get('rh.tab'));
  if(resource.secondary.length<2)return null;
  const workflowLabel=copy.localNavigation.resourceWorkflows;
  return <nav aria-label={workflowLabel} data-p6-page-workflow className="mt-3"><P6WorkflowSelector presentation="select" label={workflowLabel} value={resource.selectedSecondary??''} items={resource.secondary.map(link=>({key:link.href,label:getResourceSecondaryLabel(copy,link.href,link.label)}))} onChange={href=>{if(resource.secondary.some(link=>link.href===href))router.push(`${base}${href}`);}}/></nav>;

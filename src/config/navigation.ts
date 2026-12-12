@@ -376,6 +376,14 @@ const navigationSectionsBase: NavigationSection[] = [
         ],
       },
       {
+        id: "hr-audit",
+        label: "Audit RH",
+        href: "/rh/audit",
+        icon: ClipboardCheck,
+        exact: true,
+        keywords: ["audit RH", "questionnaire", "conformité"],
+      },
+      {
         id: "hr-interviews",
         label: "Entretiens & objectifs",
         href: "/rh/entretiens",
