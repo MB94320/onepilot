@@ -933,7 +933,7 @@ export default function StaffingCapacityPage({
   function openDailyWorkload(from:string,to:string){
    const daily=resourceDayDrilldown(from,to);
    if(!daily||!resourceDayDrilldownSourceWindow(daily,{from:sourceFrom,to:sourceTo}))return false;
-   setDayZoom({daily,previous:{granularity:workspace.granularity,periodMode:workspace.periodMode,
+   setDayZoom({daily,previous:{granularity:filters.granularity,periodMode,
     periodFrom:workspace.periodFrom,periodTo:workspace.periodTo,offset:workspace.offset,sourceFrom:workspace.sourceFrom,sourceTo:workspace.sourceTo}});
    setWorkspace({granularity:'day',periodMode:'custom',periodFrom:daily.from,periodTo:daily.to,offset:'0',sourceFrom,sourceTo});
    return true;
