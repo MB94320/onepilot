@@ -25,8 +25,8 @@ export default function HrAuditReportActions({ endpoint, auditId, english }: {
       const response = await fetch(`${target}?${new URLSearchParams({ id: auditId })}`, {
         method: 'HEAD', credentials: 'same-origin', cache: 'no-store', signal,
       });
-      if ([401, 403, 404].includes(response.status)) return false;
-      if (!response.ok) throw new Error('HR_AUDIT_EXPORT_ACCESS_UNAVAILABLE');
+      if (response.status === 403) return false;
+      if (response.status !== 204) throw new Error('HR_AUDIT_EXPORT_ACCESS_UNAVAILABLE');
       return true;
     },
     gcTime: 0,
@@ -82,6 +82,7 @@ export default function HrAuditReportActions({ endpoint, auditId, english }: {
     action={<P6Button onClick={() => void access.refetch()}>{t('Réessayer', 'Retry')}</P6Button>}>
     {t('Le service de restitution n’a pas confirmé votre accès.', 'The export service could not confirm your access.')}
   </P6CoverageNotice>;
+  if (access.data === false) return <p role="status" className="text-sm text-slate-600 dark:text-slate-300">{denied}</p>;
   if (access.data !== true) return null;
   return <section aria-label={t('Restitution Audit RH', 'HR audit export')} className="space-y-2">
     <div className="flex flex-wrap gap-2">

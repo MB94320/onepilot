@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { createElement, type ComponentType, type ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import test from 'node:test';
 import { PDFDocument } from 'pdf-lib';
 import ts from 'typescript';
@@ -214,4 +216,47 @@ test('weighting input permits canonical codes and integers from one to three', (
   for (const invalid of [null, [], { 'RH-A01': '2' }, { 'RH-A01': 1.5 }, { 'RH-A41': 1 }, { 'RH-A02': 4 }]) {
     assert.equal(isHrAuditWeighting(invalid), false);
   }
+});
+
+test('the audit export explains confirmed denial without presenting a download button', async () => {
+  const path = new URL('../../src/components/hr/HrAuditReportActions.tsx', import.meta.url);
+  const compiled = ts.transpileModule(readFileSync(path, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+  const requireModule = createRequire(import.meta.url);
+  let cap: { data?: boolean; isError?: boolean } = { data: false };
+  let check: (() => Promise<boolean>) | undefined;
+  const deps: Record<string, unknown> = {
+    '@tanstack/react-query': { useQuery: (options: { queryFn: (context: { signal: AbortSignal }) => Promise<boolean> }) => { check = () => options.queryFn({ signal: new AbortController().signal }); return cap; } },
+    '@/components/p6/P6Primitives': {
+      P6Button: ({ children }: { children: ReactNode }) => createElement('button', null, children),
+      P6CoverageNotice: ({ children }: { children: ReactNode }) => createElement('p', { role: 'alert' }, children),
+    },
+    '@/components/p6/useP6ExportScope': { useP6ExportScope: () => ({ key: 'test' }) },
+  };
+  const exports = {} as { default: ComponentType<{ endpoint: string; auditId: string; english: boolean }> };
+  new Function('require', 'exports', compiled)((key: string) => deps[key] ?? requireModule(key), exports);
+  const view = (english: boolean) => renderToStaticMarkup(createElement(exports.default, { endpoint: '/audit', auditId: id, english }));
+  assert.match(view(false), /droit de restitution Qualité/);
+  assert.match(view(true), /Quality export permission/);
+  assert.doesNotMatch(view(false), /<button/);
+  cap = { data: true };
+  assert.match(view(false), /<button[^>]*>.*Rapport PDF/);
+  assert.match(view(false), /Classeur Excel/);
+
+  const nativeFetch = globalThis.fetch;
+  try {
+    let code = 403;
+    globalThis.fetch = async (_url, input) => {
+      assert.equal(input?.method, 'HEAD');
+      return new Response(null, { status: code });
+    };
+    assert.equal(await check?.(), false);
+    code = 204;
+    assert.equal(await check?.(), true);
+    for (const invalid of [200, 401, 404, 503]) {
+      code = invalid;
+      await assert.rejects(check!, /HR_AUDIT_EXPORT_ACCESS_UNAVAILABLE/);
+    }
+  } finally { globalThis.fetch = nativeFetch; }
 });
