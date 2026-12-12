@@ -8,25 +8,21 @@ import {createClient} from '@/lib/supabase/client';
 import {useAuth} from '@/lib/AuthContext';
 import {resourceSkillAssessmentIndex,resourceSkillLevel,resourceSkillValidation} from '@/lib/hr/resourceSkills';
 import type {ResourceSkillMatrixAssessment} from '@/lib/hr/resourceSkillMatrixPresentation';
-import {resolveP6Country,type P6GeographicMeasure} from '@/lib/p6-ui/worldGeography';
+import type {P6GeographicMeasure} from '@/lib/p6-ui/worldGeography';
+import {resourceProfessionalCountryPopulation,resourceProfessionalCountryMinimumGroup,resourcePublishedCountryPlanningScope,type ResourceProfessionalSite} from '@/lib/hr/resourceSkillCountryPlanning';
+import {ResourceCountryPlanning} from './ResourceCountryPlanning';
 
-type ProfessionalSite={id:string;site:{country_code:string|null}|null};
 type Skill={id:string;is_active?:boolean|null;archived_at?:string|null};
-const minimumGroupSize=5;
 const sourceLimit=500;
 
 export function resourceSkillProfessionalCoverage(
  people:readonly {id:string}[],
- sites:readonly ProfessionalSite[],
+ sites:readonly ResourceProfessionalSite[],
  assessments:readonly ResourceSkillMatrixAssessment[],
  catalog:readonly Skill[],
-):{measures:P6GeographicMeasure[];partial:boolean}{
+):{measures:P6GeographicMeasure[];partial:boolean;countryByPerson:ReadonlyMap<string,string>}{
  const population=new Set(people.map(person=>person.id));
- const countryByPerson=new Map<string,string>();
- for(const record of sites){
-  const country=resolveP6Country(record.site?.country_code)?.alpha3;
-  if(country&&population.has(record.id))countryByPerson.set(record.id,country);
- }
+ const countryByPerson=resourceProfessionalCountryPopulation(people,sites);
  const activeSkills=new Set(catalog.filter(skill=>skill.is_active!==false&&!skill.archived_at).map(skill=>skill.id));
  const index=resourceSkillAssessmentIndex(assessments);
  const proven=new Set<string>();
@@ -45,13 +41,13 @@ export function resourceSkillProfessionalCoverage(
  const measures:P6GeographicMeasure[]=[];
  let partial=population.size>countryByPerson.size;
  for(const [country,group] of counts){
-  if(group.proven<minimumGroupSize||group.cohort-group.proven<minimumGroupSize){
+  if(group.proven<resourceProfessionalCountryMinimumGroup||group.cohort-group.proven<resourceProfessionalCountryMinimumGroup){
    partial=true;
    continue;
   }
   measures.push({country,count:group.cohort,value:group.proven});
  }
- return {measures,partial};
+ return {measures,partial,countryByPerson};
 }
 
 export function ResourceSkillsMap({organizationId,people,assessments,catalog,eligible,canExport,onOpenMatrix}:{
@@ -73,7 +69,7 @@ export function ResourceSkillsMap({organizationId,people,assessments,catalog,eli
    .eq('organization_id',organizationId).eq('is_active',true)
    .order('id').limit(sourceLimit).abortSignal(signal);
   if(result.error||result.count===null||result.count!==result.data?.length)throw Error('HR_PROFESSIONAL_SITE_SOURCE_UNAVAILABLE');
-  return result.data as unknown as ProfessionalSite[];
+  return result.data as unknown as ResourceProfessionalSite[];
  }});
  const coverage=eligible&&open&&actorId&&query.isSuccess&&!query.isFetching?resourceSkillProfessionalCoverage(people,query.data,assessments,catalog):null;
  const source=t('Ouvrir la matrice des compétences','Open the skills matrix');
@@ -91,6 +87,11 @@ export function ResourceSkillsMap({organizationId,people,assessments,catalog,eli
       partialSource={coverage.partial}
       metricLabel={t('Ressources avec une compétence validée','Resources with a validated skill')}
       metricFormat={{unit:'count'}}
+      renderSelection={scope=>{
+       const planning=resourcePublishedCountryPlanningScope(scope,coverage.measures,coverage.countryByPerson);
+       return planning&&actorId?<ResourceCountryPlanning key={planning.country.alpha3} organizationId={organizationId}
+        actorId={actorId} country={planning.country} employeeIds={planning.employeeIds}/>:null;
+      }}
       canExport={canExport}/>}
    <P6Button variant="secondary" onClick={onOpenMatrix}>{source}</P6Button>
   </div>}

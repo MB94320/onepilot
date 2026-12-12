@@ -26,7 +26,7 @@ export function resourceLocalizedWorkloadSeries(english:boolean){
 }
 
 const frChart={
- view:'Vue',scenario:'Scénario de charge',forecast:'Prévisionnel',operational:'Réel opérationnel',comparison:'Comparaison prévu / réel',
+ view:'Vue',chartLabel:'Graphique',representation:'Représentation du plan de charge',shapeCombined:'Combiné',shapeBars:'Barres',shapeLines:'Courbes',scenario:'Scénario de charge',forecast:'Prévisionnel',operational:'Réel opérationnel',comparison:'Comparaison prévu / réel',
  unit:'Unité',workloadUnit:'Unité du plan de charge',hours:'Heures',days:'Jours contractuels',fte:'ETP',
  unitLabels:{hours:'h',days:'j contractuels',fte:'ETP de référence'},unitShort:{hours:'h',days:'j contractuels',fte:'ETP'},
  hideDelta:'Masquer les sous/surcharges',showDelta:'Afficher les sous/surcharges',
@@ -52,7 +52,7 @@ const frChart={
  tooltipCoverage:(known:string,total:string)=>`Capacité et affecté calculables pour ${known}/${total} ressources. Plan et temps approuvé issus des sources disponibles.`,
 };
 const enChart:typeof frChart={
- view:'View',scenario:'Workload scenario',forecast:'Forecast',operational:'Operational actuals',comparison:'Forecast and actuals',
+ view:'View',chartLabel:'Chart',representation:'Workload chart representation',shapeCombined:'Combined',shapeBars:'Bars',shapeLines:'Lines',scenario:'Workload scenario',forecast:'Forecast',operational:'Operational actuals',comparison:'Forecast and actuals',
  unit:'Unit',workloadUnit:'Workload unit',hours:'Hours',days:'Contractual days',fte:'FTE',
  unitLabels:{hours:'h',days:'contractual days',fte:'reference FTE'},unitShort:{hours:'h',days:'contractual days',fte:'FTE'},
  hideDelta:'Hide workload gaps',showDelta:'Show workload gaps',

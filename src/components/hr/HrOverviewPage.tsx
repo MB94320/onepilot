@@ -4,6 +4,7 @@ import {P6Button,P6CoverageNotice,P6EmptyState} from '@/components/p6/P6Primitiv
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {hasCompleteHrOverview,readHrVisibleHeadcount,type HrVisibleHeadcount} from '@/lib/hr/hrOverviewCoverage';
 import {HrOverviewQualityAlerts} from './HrOverviewQualityAlerts';
+import {ResourceDataTable} from './ResourceDataTable';
 import {hrOverviewAlertFindings} from '@/lib/hr/hrOverviewAlerts';
 import {ResourceDecisionSummary} from '@/components/hr/ResourceDecisionSummary';
 import {ResourceKpiCard} from '@/components/hr/ResourceKpiCard';
@@ -1039,31 +1040,20 @@ export default function HrOverviewPage({
             {english ? "This view shows authorised names, references and employment statuses. Detailed profiles, analytics and data-quality checks require their own permissions."
               : "Cette vue affiche les noms, références et statuts autorisés. Les fiches détaillées, les analyses et les contrôles de qualité exigent leurs propres habilitations."}
           </P6CoverageNotice>
-          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
-            <table className="w-full text-left text-sm">
-              <caption className="sr-only">{english ? "Authorised HR directory" : "Annuaire RH autorisé"}</caption>
-              <thead className="border-b border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900">
-                <tr>
-                  <th scope="col" className="px-4 py-3">{english ? "Reference" : "Référence"}</th>
-                  <th scope="col" className="px-4 py-3">{english ? "Employee" : "Collaborateur"}</th>
-                  <th scope="col" className="px-4 py-3">{english ? "Status" : "Statut"}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {data.safeDirectory.map((person) => (
-                  <tr key={person.id}>
-                    <td className="px-4 py-3">{person.employee_number ?? "—"}</td>
-                    <th scope="row" className="px-4 py-3 font-medium">
-                      {[person.first_name, person.last_name].filter(Boolean).join(" ") || "—"}
-                    </th>
-                    <td className="px-4 py-3">{english
-                      ? ({active:"Active",probation:"Probation",preboarding:"Preboarding",notice_period:"Notice period",departed:"Departed",inactive:"Inactive",archived:"Archived"} as Record<string,string>)[person.employment_status ?? ""] ?? "—"
-                      : getStatusLabel(person.employment_status)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResourceDataTable
+            label={english ? "Authorised HR directory" : "Annuaire RH autorisé"}
+            contextKey="hr-safe-directory"
+            rows={data.safeDirectory}
+            pageSize={15}
+            columns={[
+              {key:"reference",label:english?"Reference":"Référence",value:person=>person.employee_number??"—"},
+              {key:"name",label:english?"Employee":"Collaborateur",value:person=>
+                [person.first_name,person.last_name].filter(Boolean).join(" ")||"—"},
+              {key:"status",label:english?"Status":"Statut",value:person=>english
+                ? ({active:"Active",probation:"Probation",preboarding:"Preboarding",notice_period:"Notice period",departed:"Departed",inactive:"Inactive",archived:"Archived"} as Record<string,string>)[person.employment_status??""]??"—"
+                : getStatusLabel(person.employment_status)},
+            ]}
+          />
         </section>
       ) : scopedHeadcount ? (
         <P6CoverageNotice title={english ? "Aggregate view" : "Vue agrégée"}>
