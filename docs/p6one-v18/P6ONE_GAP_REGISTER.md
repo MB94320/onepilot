@@ -1096,7 +1096,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 
 ## V11.2 — Matrice consolidée SIRH
 
-État vérifié le 12 décembre 2026. DEMO sert `4db0247e`. Retour arrière `343f19e9`. Les preuves historiques détaillées restent dans `P6ONE_RESOURCES_HR_PROOF_REGISTRY_20261024.json` et dans les lignes précédentes. Les identifiants courts des preuves hébergées renvoient au préfixe `P6ONE_FOUNDER_V11_SIRH_` de `P6ONE_PROOF_REGISTRY.csv`. Les preuves locales et hébergées couvrent les scénarios indiqués. Une qualification partielle conserve le statut PARTIAL.
+État vérifié le 12 décembre 2026. DEMO sert `532aa377`. Retour arrière `4db0247e`, vérifié par le pipeline de promotion. SIRH reste HOSTED_PARTIAL. Les preuves historiques détaillées restent dans `P6ONE_RESOURCES_HR_PROOF_REGISTRY_20261024.json` et dans les lignes précédentes. Les identifiants courts des preuves hébergées renvoient au préfixe `P6ONE_FOUNDER_V11_SIRH_` de `P6ONE_PROOF_REGISTRY.csv`. Les preuves locales et hébergées couvrent les scénarios indiqués. Une qualification partielle conserve le statut PARTIAL.
 
 | ID | Famille | État | Preuves compatibles | Reste à qualifier |
 |---|---|---|---|---|
@@ -1105,7 +1105,7 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | RH-03 | Besoins de recrutement | PARTIAL | NEXA_RECRUITMENT_DRAFT, NEXA_RECRUITMENT_ACTIVE | Recette des variantes et des restrictions suivant le rôle. |
 | RH-04 | Candidatures et entretiens | PARTIAL | NEXA_RECRUITMENT_ACTIVE | Compléter les variantes d’entretien et revues distinctes du recrutement initial. |
 | RH-05 | Embauche et ressource active | PARTIAL | NEXA_RECRUITMENT_ACTIVE, NEXA_ARRIVAL | Scénario sans période d’essai acquis. Qualification des variantes restantes. |
-| RH-06 | Onboarding et matrice de 28 étapes | PARTIAL | RH_ONBOARDING_MATRIX_GOLDEN, NEXA_RECRUITMENT_ACTIVE et planning des étapes datées qualifié localement | Relire les 28 étapes, les responsables et la persistance sur DEMO. |
+| RH-06 | Onboarding et matrice de 28 étapes | PARTIAL | NEXA_ONBOARDING_28, RH_ONBOARDING_MATRIX_GOLDEN | 28 étapes persistées dans le brouillon, audit et planning relus sous AAL2. Qualifier modification d’une étape et décision indépendante sur le build servi. |
 | RH-07 | Tutorat et période d’essai | PARTIAL | RH_LIFECYCLE_REMAINING | Vérifier en situation une affectation de tutorat et une décision d’essai distincte. |
 | RH-08 | Entretiens et objectifs | PARTIAL | RH_ANNUAL_REVIEW_GOLDEN_FORM, RH_REVIEW_UNKNOWN | Qualifier objectifs, revues et actions de suivi sur DEMO. |
 | RH-09 | Développement, mobilité et offboarding | PARTIAL | RH_LIFECYCLE_REMAINING | Fermer les parcours de mobilité, de départ et de suivi de développement. |
@@ -1122,16 +1122,16 @@ Exigences F-01 à F-28 reprises sans changement de périmètre. Les qualificatio
 | RH-20 | Validation des temps | PARTIAL | NEXA_TIME_HISTORY | Historique protégé relu. Vérifier la décision indépendante et l’immuabilité du temps approuvé. |
 | RH-21 | Gestion des absences | PARTIAL | NEXA_ABSENCE_CYCLE | Cycle Manager et annulation acquis. Compléter les parcours et autorités RH. |
 | RH-22 | Soldes et compteurs | PARTIAL | RH_LEAVE_REFERENCE_SERVER, RH_LEAVE_REFERENCE_VALUES | Vérifier les soldes datés, les exceptions et le recalcul DEMO. |
-| RH-23 | Catalogue canonique des compétences | PARTIAL | RH_SKILL_CANONICAL_LIBRARY, NEXA_SKILL_CATALOGUE | Source Git vérifiée : 829 compétences, 16 chapitres, 69 sous-chapitres. DEMO : NEXA 2 actives, ASTERIA et ORION 0. Le contrôle d’intégrité exige une classification déjà présente pour chaque nouvelle sous-famille. Raccorder le référentiel canonique en conservant ce contrôle pour les saisies métier. |
+| RH-23 | Catalogue canonique des compétences | PARTIAL | RH_SKILL_CANONICAL_LIBRARY, NEXA_HISTORICAL_LIBRARY | NEXA : 829 actives, 16 chapitres, 69 sous-chapitres, N0 à N4, identifiants RH et Projets partagés. Migration 20261212100300, API AAL2 relue. Étendre aux autres tenants DEMO concernés. |
 | RH-24 | Matrices modifiables et validations | PARTIAL | RH_SKILLS_INLINE_BATCH_UI, NEXA_SKILL_MANAGER, NEXA_RH_APPROVAL | Chaîne de validation à trois acteurs vérifiée. Étendre la recette des éditions et restitutions. |
-| RH-25 | Radars et couverture des compétences | PARTIAL | RH_SKILLS_RADAR, RH_PROJECT_SKILLS_VALIDATED_TRUTH et niveau initial du radar qualifié localement | Vérifier toutes les séries avec données N0 à N4 et écarts calculables. |
+| RH-25 | Radars et couverture des compétences | PARTIAL | RH_SKILLS_RADAR, RH_PROJECT_SKILLS_VALIDATED_TRUTH, NEXA_RADAR_AND_MISSIONS | Série Niveau initial opérationnelle et sélection persistante NEXA. Vérifier comparaison complète sur un jeu de données représentatif. |
 | RH-26 | GPEC, polyvalence et plans de développement | PARTIAL | RH_SKILL_MATRIX_DIMENSIONS, RH_LIFECYCLE_REMAINING | Qualifier l’analyse et l’exécution des plans par rôle et par équipe. |
 | RH-27 | Analyses RH redistribuées | PARTIAL | RH_ANALYSIS_PERIODS, RH_KPI_PARTIAL_PORTFOLIO_BROWSER | Raccorder les analyses à leurs espaces métier et qualifier regroupements, unités et exports. |
 | RH-28 | Intégration intermodules | PARTIAL | NEXA_ARRIVAL, NEXA_STAFFING_WRITE, NEXA_TIME_HISTORY | Rapprocher CRM, ERP, Finance, QMS, GED, Administration, Pilotage et sources IA autorisées par parcours. |
 | RH-29 | Habilitations et licences | PARTIAL | PRIVATE_PLANS, PROJECT_ACTORS_NEXA, NEXA_RH_APPROVAL | Quatre offres actives. Les cinq sociétés de recette ciblées totalisent 18 adhésions actives sans échéance avec MFA vérifié, dont 16 sur le domaine synthétique historique. Six rôles d’adhésion observés. Distinguer les responsabilités Projet prouvées des rôles encore à raccorder au catalogue. |
 | RH-30 | Golden UI et qualité produit | PARTIAL | RH_GOLDEN_SWEEP, RECRUITMENT_EN | Qualifier les sept espaces, variantes desktop/mobile, FR/EN, thèmes, F5, actions et exports. |
 | RH-31 | Recherche Besoin vers Ressources | PARTIAL | NEXA_STAFFING_WRITE | Qualifier le classement avec plusieurs ressources éligibles sur DEMO. |
-| RH-32 | Recherche Ressource vers Missions | PARTIAL | Raccord Ressource 360 qualifié localement | Recetter la recherche et la sélection du besoin exact. |
+| RH-32 | Recherche Ressource vers Missions | PARTIAL | NEXA_RADAR_AND_MISSIONS | Route et périmètre conservés après rechargement en AAL2. Recetter un besoin compatible et son ouverture depuis la liste. |
 | RH-33 | Moteur de compatibilité | PARTIAL | Projection Staffing commune | Qualifier compétences validées, capacité datée et justification du classement sur DEMO. |
 | RH-34 | Affectation intelligente | PARTIAL | NEXA_STAFFING_WRITE | Qualifier la proposition, sa simulation et l’enregistrement avec contrôle des conflits. |
 | RH-35 | Backups | NOT TESTED | | Qualifier la désignation et l’éligibilité temporelle du remplaçant sans doubler les engagements. |
