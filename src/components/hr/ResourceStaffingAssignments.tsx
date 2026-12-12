@@ -16,6 +16,7 @@ import {useResourceCapabilities} from './ResourceCapabilities';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
 import {refreshStaffingReadModels,staffingAllocationPercent,staffingAssignmentAuthorityIssue,staffingAssignmentEditMatches,staffingAssignmentFunctionId,staffingAssignmentInRegister,staffingAssignmentPeriodIssue,staffingAssignmentReceiptHref,staffingAssignmentValidationRequired,staffingAssignmentWriteMatches,staffingQuantityStep,type StaffingAssignmentAttempt,type StaffingAssignmentEditAttempt,type StaffingAssignmentStored} from '@/lib/hr/resourceStaffing';
 import {missingResourceRpc} from '@/lib/hr/resourceSourceCompatibility';
+import {readStaffingAssignmentPage} from '@/lib/hr/staffingAssignmentRead';
 import {staffingAssignmentCopy,staffingAssignmentError} from '@/lib/hr/staffingAssignmentCopy';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
@@ -57,11 +58,17 @@ export function ResourceStaffingAssignments({orgId,organizationId,employeeId,pro
  const canReadRegister=capabilities.canRead&&currentTenant;
  const periodUnavailable=Boolean(period?.error);
  const query=useQuery({queryKey:['resource-assignment-register',organizationId,employeeId,projectId,needScopeId,period?.from,period?.to],enabled:canReadRegister&&!periodUnavailable&&(!scopeRequested||Boolean(needScopeId&&projectScopeId)),queryFn:async()=>{
-  let assignments=db.from('project_staffing_assignments').select('*').eq('organization_id',organizationId).order('start_date',{ascending:false}).limit(1001);
-  if(employeeId&&employeeId!=='all')assignments=assignments.eq('employee_id',employeeId);
-  if(projectId&&projectId!=='all')assignments=assignments.eq('project_id',projectId);
-  if(needScopeId)assignments=assignments.eq('staffing_need_id',needScopeId);
-  if(period)assignments=assignments.lte('start_date',period.to).gte('end_date',period.from);
+  const scope={organizationId,employeeId:employeeId&&employeeId!=='all'?employeeId:undefined,
+   projectId:projectId&&projectId!=='all'?projectId:undefined,needId:needScopeId??undefined,period:period??undefined};
+  const assignments=readStaffingAssignmentPage<Assignment>(db,scope,0,999,()=>{
+   let query=db.from('project_staffing_assignments').select(assignmentWriteFields,{count:'exact'})
+    .eq('organization_id',organizationId).order('start_date',{ascending:false}).order('id').range(0,999);
+   if(scope.employeeId)query=query.eq('employee_id',scope.employeeId);
+   if(scope.projectId)query=query.eq('project_id',scope.projectId);
+   if(scope.needId)query=query.eq('staffing_need_id',scope.needId);
+   if(scope.period)query=query.lte('start_date',scope.period.to).gte('end_date',scope.period.from);
+   return query;
+  },true);
   const [rows,people,projects,roles,needs]=await Promise.all([
    assignments,
    db.from('hr_employee_overview').select('id,full_name,employee_number,is_active,employment_status').eq('organization_id',organizationId).limit(1001),
@@ -192,11 +199,14 @@ function AssignmentForm({organizationId,initialEmployeeId,initialProjectId,initi
  async function verifyEdit(attempt:StaffingAssignmentEditAttempt){
   if(!canReadEdit||!row||attempt.id!==row.id||attempt.values.organization_id!==organizationId||
      attempt.values.project_id!==row.project_id||attempt.values.employee_id!==row.employee_id)return;
-  const result=await db.from('project_staffing_assignments').select(assignmentWriteFields)
-   .eq('organization_id',organizationId).eq('project_id',row.project_id).eq('employee_id',row.employee_id).eq('id',attempt.id).maybeSingle();
-  if(result.error||!result.data||!staffingAssignmentEditMatches(attempt,result.data)){setError(copy.editUnconfirmed);return;}
+  const result=await readStaffingAssignmentPage<Assignment>(db,{
+   organizationId,projectId:row.project_id,employeeId:row.employee_id,assignmentId:attempt.id,
+  },0,0,()=>db.from('project_staffing_assignments').select(assignmentWriteFields,{count:'exact'})
+   .eq('organization_id',organizationId).eq('project_id',row.project_id).eq('employee_id',row.employee_id).eq('id',attempt.id).range(0,0));
+  const observed=result.data?.[0];
+  if(result.error||!observed||!staffingAssignmentEditMatches(attempt,observed)){setError(copy.editUnconfirmed);return;}
   void cache.invalidateQueries({queryKey:['resource-server-audit',organizationId]});
-  await onSaved(result.data);
+  await onSaved(observed);
   setUnconfirmedEdit(null);
  }
  async function recoverEdit(attempt:StaffingAssignmentEditAttempt){
@@ -222,12 +232,14 @@ function AssignmentForm({organizationId,initialEmployeeId,initialProjectId,initi
    if(row)editAttempt={id,values:payload,expectedUpdatedAt:row.updated_at};
    if(previous){
     if(!staffingAssignmentWriteMatches(previous.values,payload)){setError(copy.restoreAttempt);return;}
-    const existing=await db.from('project_staffing_assignments')
-     .select(assignmentWriteFields)
-     .eq('organization_id',organizationId).eq('id',previous.id).maybeSingle();
+    const existing=await readStaffingAssignmentPage<Assignment>(db,{
+     organizationId,projectId:payload.project_id,employeeId:payload.employee_id,assignmentId:previous.id,
+    },0,0,()=>db.from('project_staffing_assignments').select(assignmentWriteFields,{count:'exact'})
+     .eq('organization_id',organizationId).eq('project_id',payload.project_id).eq('employee_id',payload.employee_id)
+     .eq('id',previous.id).range(0,0));
     if(existing.error){setError(copy.resultUncertain);return;}
-    if(existing.data){
-     const returned=existing.data;
+    const returned=existing.data?.[0];
+    if(returned){
      if(returned.id!==previous.id||!staffingAssignmentWriteMatches(previous.values,returned)){setError(copy.stale);return;}
      unconfirmedCreate.current=null;
      void cache.invalidateQueries({queryKey:['resource-server-audit',organizationId]});

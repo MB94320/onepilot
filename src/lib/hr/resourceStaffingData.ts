@@ -7,6 +7,7 @@ import {readStaffingContractInputs,staffingContractInputsRpc} from './resourceSt
 import {resourceTimeEntries} from './resourceTime';
 import type {ResourceTaskPlanSource,ResourceTaskPlan} from './resourceTaskPlans';
 import {resourcePagedCollection} from './resourcePagedCollection';
+import {readStaffingAssignmentPage} from './staffingAssignmentRead';
 import {staffingAssignmentCollection} from './staffingAssignmentCollection';
 import type {StaffingProfileEvidence} from './resourceStaffingScore';
 import {staffingRecordId} from './staffingRecordNavigation';
@@ -126,11 +127,6 @@ export type StaffingAssignment = {
   end_date: string;
   allocation_percent: number;
   planned_hours: number;
-  planned_hourly_cost: number | null;
-  planned_daily_cost: number | null;
-  planned_daily_rate: number | null;
-  billable: boolean;
-  margin_rate: number | null;
 };
 
 export type StaffingNeed = {
@@ -243,14 +239,14 @@ async function readStaffingSources(
 ): Promise<StaffingData> {
   if(period)resourcePeriodDates(period.from,period.to);
   const organization = await resolveOrganization(slugOrId);
-  const assignmentColumns="id, organization_id, project_id, employee_id, assignment_status, start_date, end_date, allocation_percent, planned_hours, planned_hourly_cost, planned_daily_cost, planned_daily_rate, billable, margin_rate";
+  const assignmentColumns="id, organization_id, project_id, employee_id, assignment_status, start_date, end_date, allocation_percent, planned_hours";
   let assignmentNeedLinksAvailable=true;
   const readAssignments=(from:number,to:number,withNeed:boolean)=>{
     if(!withNeed)assignmentNeedLinksAvailable=false;
-    return supabase.from("project_staffing_assignments")
+    return readStaffingAssignmentPage<StaffingAssignment>(supabase,{organizationId:organization.id,period},from,to,()=>supabase.from("project_staffing_assignments")
       .select(withNeed?`${assignmentColumns}, staffing_need_id`:assignmentColumns,{count:'exact'})
       .eq("organization_id",organization.id).order('id').range(from,to)
-      .overrideTypes<StaffingAssignment[],{merge:false}>();
+      .overrideTypes<StaffingAssignment[],{merge:false}>());
   };
 
   let historicalTimeProjection = false;

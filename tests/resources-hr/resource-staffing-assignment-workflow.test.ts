@@ -82,6 +82,12 @@ test('the exact need prefills its active role, rejects a stale role and saves th
    },
    useQueryClient:()=>({invalidateQueries:async()=>{}}),
   },
+  '@/lib/hr/staffingAssignmentRead':{
+   async readStaffingAssignmentPage(_db:unknown,scope:{organizationId:string;projectId:string;employeeId:string;assignmentId:string}){
+    editReads.push({organization_id:scope.organizationId,project_id:scope.projectId,employee_id:scope.employeeId,id:scope.assignmentId});
+    return editReadAvailable?{data:persistedEdit?[persistedEdit]:[],error:null}:{data:null,error:{code:'NETWORK'}};
+   },
+  },
   '@/lib/supabase/client':{createClient:()=>({
    async rpc(name:string,args:{p_id:string;p_organization_id:string;p_expected_updated_at:string|null;p_values:Record<string,unknown>}){
     assert.equal(name,'p6one_hr_staffing_assignment_write');
@@ -352,7 +358,7 @@ test('retrying an uncertain creation keeps the attempt ID and confirms only the 
  }
  assert.match(source,/id=row\?\.id\?\?previous\?\.id\?\?crypto\.randomUUID\(\)/);
  assert.match(source,/if\(previous\)\{[\s\S]+existing\.error\)\{setError\(copy\.resultUncertain\);return;\}/);
- assert.match(source,/\.eq\('organization_id',organizationId\)\.eq\('id',previous\.id\)\.maybeSingle\(\)/);
+ assert.match(source,/readStaffingAssignmentPage<Assignment>\(db,\{\s*organizationId,projectId:payload\.project_id,employeeId:payload\.employee_id,assignmentId:previous\.id,/);
  assert.match(source,/returned\.id!==previous\.id\|\|!staffingAssignmentWriteMatches\(previous\.values,returned\)/);
  assert.match(source,/if\(!row\)unconfirmedCreate\.current=\{id,values:payload\}/);
  assert.match(source,/db\.rpc\('p6one_hr_staffing_assignment_write' as never/);
